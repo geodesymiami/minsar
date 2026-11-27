@@ -26,6 +26,7 @@ File-type rules (Bash, Python CLIs and AOI arguments, tests, overlay debug table
 ## Working rules
 
 - **Implement without asking.** Outside plan mode, do the requested work; do not ask whether to implement or wait for plan approval. In plan mode, present a short plan (summary, files affected, steps, risks) and wait.
+- **In plan mode, answer questions in chat.** When the user asks a question (also as a plan rejection reason), answer it in the chat message, not only in the plan file.
 - **`scripts/…` and `utils/…` mean `minsar/scripts/…` and `minsar/utils/…`.** Do not create a top-level `scripts/` or `utils/` unless explicitly asked.
 - **Do not create or update `PLAN.md`** or other git-tracked plan files. They cause merge conflicts across servers. Plan in chat only.
 - **Do not create or extend tests** unless explicitly asked in this request: no new `test_*.py` / `test_*.bash`, no new cases or fixtures in existing files, no registering suites in `run_all_tests.bash` or `tests/run_bash_tests.bash`. A shell smoke check (`--help`, `--dry-run`) is fine, and so is running an existing suite that already covers the change.
