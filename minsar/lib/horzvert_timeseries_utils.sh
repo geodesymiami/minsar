@@ -186,10 +186,10 @@ hv_promote_short_he5_to_corner_filename() {
     # --- MiaplPy: long form with corner suffix + optional filt*DS suffix ---
     long_prefix=""
     long_suffix=""
-    if [[ "$base" =~ ^(S1_[^_]+_[^_]+_miaplpy_[0-9]{8}_[0-9]{8})_N[^_]+_N[^_]+_N[^_]+_N[^_]+_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
+    if [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_miaplpy_[0-9]{8}_[0-9]{8})_[NS][^_]+_[NS][^_]+_[NS][^_]+_[NS][^_]+_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
         long_prefix="${BASH_REMATCH[1]}"
         long_suffix="${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
-    elif [[ "$base" =~ ^(S1_[^_]+_[^_]+_miaplpy_[0-9]{8}_XXXXXXXX)_N[^_]+_N[^_]+_N[^_]+_N[^_]+_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
+    elif [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_miaplpy_[0-9]{8}_XXXXXXXX)_[NS][^_]+_[NS][^_]+_[NS][^_]+_[NS][^_]+_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
         long_prefix="${BASH_REMATCH[1]}"
         long_suffix="${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
     fi
@@ -201,9 +201,9 @@ hv_promote_short_he5_to_corner_filename() {
 
     # --- MintPy: long form with corner suffix (no filt*DS token) ---
     mintpy_prefix=""
-    if [[ "$base" =~ ^(S1_[^_]+_[^_]+_mintpy_[0-9]{8})_(XXXXXXXX)_N[^_]+_N[^_]+_N[^_]+_N[^_]+$ ]]; then
+    if [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_mintpy[-0-9]*_[0-9]{8})_(XXXXXXXX)_[NS][^_]+_[NS][^_]+_[NS][^_]+_[NS][^_]+$ ]]; then
         mintpy_prefix="${BASH_REMATCH[1]}_${BASH_REMATCH[2]}"
-    elif [[ "$base" =~ ^(S1_[^_]+_[^_]+_mintpy_[0-9]{8}_[0-9]{8})_N[^_]+_N[^_]+_N[^_]+_N[^_]+$ ]]; then
+    elif [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_mintpy[-0-9]*_[0-9]{8}_[0-9]{8})_[NS][^_]+_[NS][^_]+_[NS][^_]+_[NS][^_]+$ ]]; then
         mintpy_prefix="${BASH_REMATCH[1]}"
     fi
     if [[ -n "$mintpy_prefix" ]]; then
@@ -220,11 +220,11 @@ hv_promote_short_he5_to_corner_filename() {
     fi
 
     # Corner-suffix basename without a matching promote rule: leave as-is.
-    if [[ "$base" =~ _miaplpy_[0-9]{8}_[0-9]{8}_N ]] || [[ "$base" =~ _miaplpy_[0-9]{8}_XXXXXXXX_N ]]; then
+    if [[ "$base" =~ _miaplpy_[0-9]{8}_[0-9]{8}_[NS] ]] || [[ "$base" =~ _miaplpy_[0-9]{8}_XXXXXXXX_[NS] ]]; then
         echo "$f"
         return 0
     fi
-    if [[ "$base" =~ _mintpy_[0-9]{8}_(XXXXXXXX|[0-9]{8})_N ]]; then
+    if [[ "$base" =~ _mintpy[-0-9]*_[0-9]{8}_(XXXXXXXX|[0-9]{8})_[NS] ]]; then
         echo "$f"
         return 0
     fi
@@ -232,17 +232,17 @@ hv_promote_short_he5_to_corner_filename() {
     # --- MiaplPy: short form only ---
     prefix=""
     suffix=""
-    if [[ "$base" =~ ^(S1_[^_]+_[^_]+_miaplpy_[0-9]{8}_[0-9]{8})_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
+    if [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_miaplpy_[0-9]{8}_[0-9]{8})_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
         prefix="${BASH_REMATCH[1]}"
         suffix="${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
-    elif [[ "$base" =~ ^(S1_[^_]+_[^_]+_miaplpy_[0-9]{8}_XXXXXXXX)_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
+    elif [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_miaplpy_[0-9]{8}_XXXXXXXX)_(filt.*DS|filtSingDS)(_[^_]+)?$ ]]; then
         prefix="${BASH_REMATCH[1]}"
         suffix="${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
     fi
     if [[ -n "$prefix" && -n "$suffix" && "$base" == "${prefix}_${suffix}" ]]; then
         n_matches=0
         picked=""
-        for c in "$dir/${prefix}_N"*"_${suffix}.he5"; do
+        for c in "$dir/${prefix}_"[NS]*"_${suffix}.he5"; do
             [[ -f "$c" ]] || continue
             n_matches=$((n_matches + 1))
             picked="$c"
@@ -267,17 +267,17 @@ hv_promote_short_he5_to_corner_filename() {
 
     # --- MintPy: short form only (no corner segments) ---
     mintpy_prefix=""
-    if [[ "$base" =~ ^(S1_[^_]+_[^_]+_mintpy_[0-9]{8})_(XXXXXXXX)$ ]]; then
+    if [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_mintpy[-0-9]*_[0-9]{8})_(XXXXXXXX)$ ]]; then
         mintpy_prefix="${BASH_REMATCH[1]}_${BASH_REMATCH[2]}"
-    elif [[ "$base" =~ ^(S1_[^_]+_[^_]+_mintpy_[0-9]{8})_([0-9]{8})$ ]]; then
+    elif [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_mintpy[-0-9]*_[0-9]{8})_([0-9]{8})$ ]]; then
         mintpy_prefix="${BASH_REMATCH[1]}_${BASH_REMATCH[2]}"
-    elif [[ "$base" =~ ^(S1_[^_]+_[^_]+_mintpy_[0-9]{8}_XXXXXXXX)_XXXXXXXX$ ]]; then
+    elif [[ "$base" =~ ^([A-Za-z0-9]+_[^_]+_[^_]+_mintpy[-0-9]*_[0-9]{8}_XXXXXXXX)_XXXXXXXX$ ]]; then
         mintpy_prefix="${BASH_REMATCH[1]}"
     fi
     if [[ -n "$mintpy_prefix" && ( "$base" == "$mintpy_prefix" || "$base" == "${mintpy_prefix}_XXXXXXXX" ) ]]; then
         n_matches=0
         picked=""
-        for c in "$dir/${mintpy_prefix}_N"*.he5; do
+        for c in "$dir/${mintpy_prefix}_"[NS]*.he5; do
             [[ -f "$c" ]] || continue
             n_matches=$((n_matches + 1))
             picked="$c"

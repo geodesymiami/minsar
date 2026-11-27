@@ -146,7 +146,7 @@ if [[ $ifgram_flag == "1" ]]; then
 fi
 
 if [[ $mintpy_flag == "1" ]]; then
-    rm -rf mintpy 
+    rm -rf mintpy mintpy_*
 fi
 
 if [[ $miaplpy_flag == "1" ]]; then

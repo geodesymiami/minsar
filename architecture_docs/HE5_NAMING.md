@@ -13,7 +13,7 @@ MinSAR uses MintPy’s `save_hdfeos5.py` (`additions/mintpy/save_hdfeos5.py`) fo
 | `mission` | `sensor.get_unavco_mission_name()` → e.g. `S1` |
 | `asc` / `desc` | `get_orbit_direction_str()` from `ORBIT_DIRECTION` or `HEADING` |
 | `orbit` | `relative_orbit`, zero-padded 3 digits → `124` |
-| `method` | `post_processing_method` lowercased → `mintpy`, `miaplpy`, or `sarvey` (SARvey Insarmaps ingest) |
+| `method` | `post_processing_method` lowercased → `mintpy`, `miaplpy`, or `sarvey` (SARvey Insarmaps ingest). MintPy with looks: `mintpy-<azimuthLooks>-<rangeLooks>` |
 | `start` | first acquisition date → `YYYYMMDD` |
 | `end` | last acquisition date → `YYYYMMDD` or `XXXXXXXX` (see below) |
 | `corners` | optional subset footprint (see below) |
@@ -22,6 +22,8 @@ MinSAR uses MintPy’s `save_hdfeos5.py` (`additions/mintpy/save_hdfeos5.py`) fo
 **Functions:** `prep_metadata()` → `metadata_mintpy2unavco()` → `get_output_filename()` → `write_hdf5_file()`.
 
 `post_processing_method` comes from input metadata when set; otherwise inferred from cwd / geometry path (`miaplpy` → `MiaplPy`, else `MintPy`).
+
+The looks of the MintPy token are read from the directory of the time-series file (`mintpy_dir_looks()`): a path component `mintpy_56_10[_...]` (looks of 1-3 digits, so dated `mintpy_201801_201810` does not count) gives `mintpy-56-10` and is stored as `post_processing_looks`. Outside such a directory the stored `post_processing_looks` of the input is kept; without either the token is plain `mintpy`. PlotData's `get_output_filename()` uses the same attribute for horz/vert names.
 
 ## Template flags (`mintpy.save.hdfEos5.*`)
 
@@ -55,6 +57,7 @@ Corners are inserted **before** the optional dataset suffix:
 **MintPy** (step in `smallbaselineApp.py`): one HE5 per run, usually **no** `--suffix`.
 
 ```text
+S1_desc_124_mintpy-4-16_20141031_20151231_N0151W07849_…_N0034W07849.he5   # in mintpy_4_16[_...]/
 S1_desc_124_mintpy_20141031_20151231_N0151W07849_…_N0034W07849.he5
 S1_desc_124_mintpy_20140904_20240904_XXXXXXXX.he5          # update mode, recent stack
 ```

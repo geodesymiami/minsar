@@ -158,7 +158,7 @@ test_mintpy_dir_name_looks() {
     assert_equals "mintpy_5_20_SN_201411_202606" "$out" "name: looks before the name"
     template[minsar.mintpyDir.addition]="auto"
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy" "$out" "auto: no looks"
+    assert_equals "mintpy_5_20" "$out" "auto: looks only"
     template[minsar.miaplpyDir.addition]="date"
     out=$(get_miaplpy_dir_name)
     assert_equals "miaplpy_201411_202606" "$out" "miaplpy dir has no looks"

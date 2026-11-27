@@ -87,6 +87,14 @@ def prep_metadata(ts_file, geom_file, template=None, print_msg=True):
 
     # update metadata from unavco metadata
     meta.update(unavco_meta)
+
+    # the directory wins over looks inherited from an input HDFEOS file
+    if he5_method_filename_token(meta['post_processing_method']) == 'mintpy':
+        looks = mintpy_dir_looks(ts_file) or meta.get('post_processing_looks')
+        if looks:
+            meta['post_processing_looks'] = looks
+    else:
+        meta.pop('post_processing_looks', None)
     meta['FILE_TYPE'] = 'HDFEOS'
 
     return meta
@@ -352,6 +360,16 @@ def he5_method_filename_token(value) -> str:
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
 
 
+def mintpy_dir_looks(path):
+    """<azimuthLooks>-<rangeLooks> from a mintpy_<az>_<rg>[_...] directory in path, or None."""
+    for part in os.path.abspath(path).split(os.sep):
+        # 1-3 digits: dated legacy directories (mintpy_201801_201810) carry no looks
+        match = re.match(r'mintpy_([0-9]{1,3})_([0-9]{1,3})(_|$)', part)
+        if match:
+            return f'{match.group(1)}-{match.group(2)}'
+    return None
+
+
 def get_output_filename(
     metadata,
     template,
@@ -365,6 +383,8 @@ def get_output_filename(
     SW = metadata['beam_mode']
     orbit_direction_str = get_orbit_direction_str(metadata)
     method_str = he5_method_filename_token(metadata.get('post_processing_method', 'MintPy'))
+    if method_str == 'mintpy' and metadata.get('post_processing_looks'):
+        method_str = f"mintpy-{metadata['post_processing_looks']}"
     if metadata['beam_swath']:
         SW += str(metadata['beam_swath'])
     RELORB = "{:03d}".format(int(metadata['relative_orbit']))

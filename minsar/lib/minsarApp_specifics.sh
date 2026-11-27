@@ -539,7 +539,7 @@ function print_summary() {
             fi
             if [[ -z "$insarmaps_log" ]]; then
                 ingest_data_dir="$network_dir"
-                [[ -z "$ingest_data_dir" && -d mintpy ]] && ingest_data_dir="mintpy"
+                [[ -z "$ingest_data_dir" ]] && ingest_data_dir=$(ls -td mintpy mintpy_* 2>/dev/null | head -1 || true)
                 if [[ -n "$ingest_data_dir" ]]; then
                     insarmaps_log=$(minsar_insarmaps_log_path "$ingest_data_dir" "$wd" 2>/dev/null || true)
                 fi
@@ -767,13 +767,13 @@ echo "${azimuth}_${range}"
 }
 ###########################################
 function get_mintpy_dir_name() {
-# assign mintpyDir.addition  lalo, date, name, or 'mintpy' for 'auto'
-# date, lalo and name carry the looks: mintpy_<azimuthLooks>_<rangeLooks>_... (get_looks_str)
+# mintpy_<azimuthLooks>_<rangeLooks> (get_looks_str), followed by date, lalo or name per mintpyDir.addition; nothing for 'auto'
+# save_hdfeos5.py reads the looks for the he5 name from this directory name.
 # Appends _exMMDD-MMDD when excludeSeason is set (template only; not from disk).
 # Appends get_product_suffix (minsar.product.suffix) after that.
 date_str=$(get_mintpy_date_str)
 if [ -z ${template[minsar.mintpyDir.addition]} ] || [ ${template[minsar.mintpyDir.addition]} == "auto" ]; then
-   mintpy_dir_name="mintpy"
+   mintpy_dir_name=mintpy_$(get_looks_str)
 elif [ ${template[minsar.mintpyDir.addition]} == "date" ]; then
    mintpy_dir_name=mintpy_$(get_looks_str)_${date_str}
 elif [ ${template[minsar.mintpyDir.addition]} == "lalo" ]; then
