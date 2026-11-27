@@ -159,6 +159,7 @@ minsar.insarmaps_dataset = DS
 - The section name is matched against the template name. `[GalapagosSenD128]` applies to that track only. `[Galapagos]` applies to every Galapagos track. If several sections match, the longest name wins.
 - Template keys are written into the `$ATE` template each time it is created, replacing the defaults.
 - `mintpy.subset.lalo` is the area (`S:N,W:E`) and is required. `run_minsar.bash` passes it to `minsarApp.bash` as the AOI, so the dataset can be rerun by name alone, with `minsarApp.bash` flags added on the command line when needed: `run_minsar.bash GalapagosSenD128`
+- `run_minsar.bash` takes track and flight direction from the dataset name, so no coverage search is run. A single-burst dataset needs `topsStack.coregistration = geometry` in its section; `save_custom_options.py` writes that line for you.
 - Each key takes a single value without spaces. Key names are checked.
 
 ## 6. Keeping options you are happy with

@@ -20,7 +20,9 @@ exists for the AOI, a note is printed and a single template is written for that
 pass (equivalent to ``--flight-dir asc`` or ``desc``). With explicit single-pass
 ``--flight-dir asc`` or ``desc``, only that pass is written.
 ``--asf.relativeOrbit N`` uses orbit N instead of the selected one and writes
-one template; the direction comes from the coverage of that orbit.
+one template; the direction comes from the coverage of that orbit. For Sentinel-1
+with ``--flight-dir asc`` or ``desc`` as well, get_sar_coverage.py is not run and
+coregistration stays NESD unless given.
 
 AOI may be lat_min:lat_max,lon_min:lon_max (S:N,W:E), WKT POLYGON((lon lat,...)),
 or other formats accepted by convert_bbox.py (e.g. GoogleEarth points).
@@ -667,7 +669,7 @@ Examples:
         help="Comma-separated YYYYMMDD to exclude (sets minsar.excludeDates and topsStack.excludeDates)",
     )
     parser.add_argument("--flight-dir", dest="flight_dir", default="asc,desc", type=normalize_flight_dir, metavar="DIR", help="asc, desc, asc,desc, desc,asc, both (Default: asc,desc)")
-    parser.add_argument("--asf.relativeOrbit", "--relative-orbit", dest="relative_orbit", type=int, metavar="N", help="use this relative orbit (one template; direction from coverage)")
+    parser.add_argument("--asf.relativeOrbit", "--relative-orbit", dest="relative_orbit", type=int, metavar="N", help="use this relative orbit (one template; direction from coverage). S1 with --flight-dir asc or desc: no coverage search")
     parser.add_argument("--platform", default="S1", metavar="NAME", help="get_sar_coverage sensor (default S1). S1 or ALOS2 (NISAR is unsupported)")
     parser.add_argument(
         "--coregistration", "--topsstack.coregistration", "--topsStack.coregistration",
@@ -822,18 +824,27 @@ def main(
     is_alos2 = platform_for_coverage == "ALOS2"
     sensor_name = "ALOS-2" if is_alos2 else "Sentinel-1"
 
-    try:
-        coverage = _run_get_sar_coverage(
-            aoi,
-            platform_for_coverage,
-            flight_dir=inps.flight_dir,
-            start_date=start_date,
-            end_date=end_date,
-            relative_orbit=inps.relative_orbit,
-        )
-    except RuntimeError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1, None, None, ""
+    if platform_for_coverage == "S1" and inps.relative_orbit is not None and inps.flight_dir in ("asc", "desc"):
+        # Orbit and direction are given, so there is nothing to select. No burst count: coregistration stays NESD unless given.
+        print(f"Orbit {inps.relative_orbit} ({inps.flight_dir}) given; get_sar_coverage.py not run", file=sys.stderr)
+        letter = "A" if inps.flight_dir == "asc" else "D"
+        coverage = {
+            f"{inps.flight_dir}_relorbit": inps.relative_orbit,
+            f"{inps.flight_dir}_label": f"Sen{letter}{inps.relative_orbit}",
+        }
+    else:
+        try:
+            coverage = _run_get_sar_coverage(
+                aoi,
+                platform_for_coverage,
+                flight_dir=inps.flight_dir,
+                start_date=start_date,
+                end_date=end_date,
+                relative_orbit=inps.relative_orbit,
+            )
+        except RuntimeError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1, None, None, ""
 
     if inps.relative_orbit is not None:
         orbit_dir = "asc" if _coverage_has_asc(coverage) else "desc"

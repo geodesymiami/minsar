@@ -33,7 +33,6 @@ SKIP_SAVE_KEYS = frozenset(
         "asf.relativeOrbit",
         "asf.startDate",
         "asf.endDate",
-        "topsStack.coregistration",
         "alos2Stack.boundingBox",
         "mintpy.plot",
     }
@@ -137,13 +136,13 @@ def parse_template_assignments(text: str) -> dict[str, str]:
     return found
 
 
-def parse_dataset_name(stem: str) -> tuple[str, str]:
-    """Return (project, flight-dir) from a SenA/SenD or SenAT/SenDT stem."""
+def parse_dataset_name(stem: str) -> tuple[str, str, str]:
+    """Return (project, flight-dir, relative orbit) from a SenA/SenD or SenAT/SenDT stem."""
     match = _STEM_RE.match(stem)
     if not match:
         raise ValueError(f"{stem} has no SenA or SenD orbit label")
     flight = "asc" if match.group("letter") == "A" else "desc"
-    return match.group("project"), flight
+    return match.group("project"), flight, match.group("orbit")
 
 
 _ASSIGN_KEY_RE = re.compile(r"^\s*([A-Za-z][\w.]*)\s*=")
@@ -251,7 +250,7 @@ def plan_commands(argv: list[str], template_dir: Path) -> list[str]:
     groups, global_flags = _split_run_args(argv)
     commands: list[str] = []
     for stem, flags in groups:
-        project, flight = parse_dataset_name(stem)
+        project, flight, orbit = parse_dataset_name(stem)
         name = select_section(sections, stem)
         if name is None:
             raise ValueError(f"no custom section is contained in {stem}")
@@ -265,6 +264,8 @@ def plan_commands(argv: list[str], template_dir: Path) -> list[str]:
             project,
             "--flight-dir",
             flight,
+            "--asf.relativeOrbit",
+            orbit,
             "--template-dir",
             str(template_dir),
         ]

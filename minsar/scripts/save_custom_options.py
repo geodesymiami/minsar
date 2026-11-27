@@ -179,7 +179,7 @@ def _parser() -> argparse.ArgumentParser:
             "Replace one dataset section from a finished template. A second run replaces that section. "
             "Keys are compared to processing_Sentinel1.template or processing_Alos2.template. Order, extra spaces, and comments do not matter. "
             "mintpy.subset.lalo is always saved (it is the AOI for run_minsar.bash), from miaplpy.subset.lalo when the template has none; miaplpy.subset.lalo only when it differs. "
-            "Orbit, dates, coregistration, alos2Stack.boundingBox, and mintpy.plot stay with create_template."
+            "Orbit, dates, alos2Stack.boundingBox, and mintpy.plot stay with create_template."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,
