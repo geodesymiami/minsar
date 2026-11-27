@@ -44,10 +44,10 @@ _HEADER_RE = re.compile(r"^\[([^\]]+)\]$")
 
 _EXAMPLES = """Examples:
   custom_template_options.py apply $TE/GalapagosSenA106.template
-  custom_template_options.py plan --template-dir $ATE GalapagosSenA106 --start-date 20260101
-  custom_template_options.py plan --template-dir $ATE GalapagosSenA106.template --start-date 20260101
-  custom_template_options.py plan --template-dir $ATE $TE/GalapagosSenA106 --start-date 20260101
-  custom_template_options.py plan --template-dir $ATE GalapagosSenA106.template --start-date 20260101 CerroAzulSenA106 -- --queue pvc
+  custom_template_options.py plan GalapagosSenA106 --start-date 20260101
+  custom_template_options.py plan GalapagosSenA106.template --start-date 20260101
+  custom_template_options.py plan $TE/GalapagosSenA106 --start-date 20260101
+  custom_template_options.py plan GalapagosSenA106.template --start-date 20260101 CerroAzulSenA106 -- --queue pvc
 """
 
 
@@ -239,7 +239,7 @@ def _split_run_args(argv: list[str]) -> tuple[list[tuple[str, list[str]]], list[
     return groups, global_flags
 
 
-def plan_commands(argv: list[str], template_dir: Path) -> list[str]:
+def plan_commands(argv: list[str]) -> list[str]:
     """Shell-quoted minsarApp commands. Does not read or write $TE."""
     custom = resolve_custom_path()
     if custom is None:
@@ -266,8 +266,6 @@ def plan_commands(argv: list[str], template_dir: Path) -> list[str]:
             flight,
             "--asf.relativeOrbit",
             orbit,
-            "--template-dir",
-            str(template_dir),
         ]
         cmd.extend(flags)
         cmd.extend(global_flags)
@@ -290,7 +288,6 @@ def _parser() -> argparse.ArgumentParser:
     apply_p = sub.add_parser("apply", help="write the matching section onto TEMPLATE", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     apply_p.add_argument("template", type=Path, help="template to update")
     plan_p = sub.add_parser("plan", help="print one minsarApp command per dataset", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    plan_p.add_argument("--template-dir", required=True, type=Path, metavar="DIR", help="directory for the generated template")
     plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] [flags] [STEM[.template] [flags] ...] [-- flags]")
     return parser
 
@@ -304,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         datasets = list(args.datasets)
         if datasets[:1] == ["--"]:
             datasets = datasets[1:]
-        for line in plan_commands(datasets, args.template_dir.expanduser()):
+        for line in plan_commands(datasets):
             print(line)
         return 0
     except (OSError, ValueError) as exc:

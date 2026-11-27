@@ -64,7 +64,7 @@ timestamp="$(date +"%Y%m%d:%H-%M")"
 } | tee -a "$LOG"
 
 planner="${SCRIPT_DIR}/../utils/custom_template_options.py"
-plan_out="$(python3 "$planner" plan --template-dir "$ATE" "$@")"
+plan_out="$(python3 "$planner" plan "$@")"
 mapfile -t commands <<< "$plan_out"
 if [[ ${#commands[@]} -eq 0 ]]; then
     echo "Error: no minsarApp commands were planned." >&2
