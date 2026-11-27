@@ -23,10 +23,11 @@ from minsar.utils.set_template_options import FAMILIES, check_keys, family_of
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 
 ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapStack.", "alos2Stack.", "asf.", "ssaraopt.")
-LAUNCHER_KEYS = frozenset({"aoi", "defaults"})
-FREEFORM_KEYS = frozenset({"aoi"})
+# run_minsar passes this key to minsarApp as the AOI. apply also writes it: processing_Sentinel1.template has no mintpy.subset.lalo line.
+AOI_KEY = "mintpy.subset.lalo"
+LAUNCHER_KEYS = frozenset({"defaults"})
 EXCLUDE_KEYS = frozenset({"minsar.excludeDates", "topsStack.excludeDates"})
-# create_template rewrites these on every AOI run. aoi is also stored from subset.lalo.
+# create_template rewrites these on every AOI run.
 SKIP_SAVE_KEYS = frozenset(
     {
         "asf.relativeOrbit",
@@ -37,7 +38,6 @@ SKIP_SAVE_KEYS = frozenset(
         "mintpy.plot",
     }
 )
-SUBSET_LALO_KEYS = ("miaplpy.subset.lalo", "mintpy.subset.lalo")
 _STEM_RE = re.compile(r"^(?P<project>.+?)Sen(?P<letter>[AD])T?(?P<orbit>\d+)$")
 _TEMPLATE_SUFFIX = ".template"
 _ASSIGN_RE = re.compile(r"^(?P<key>[A-Za-z][\w.]*)\s*=\s*(?P<val>\S+)\s*$")
@@ -103,11 +103,10 @@ def parse_sections(text: str) -> dict[str, dict[str, str]]:
         val = val.strip()
         if not key:
             raise ValueError(f"line {lineno}: empty key")
-        if key not in FREEFORM_KEYS:
-            parts = val.split()
-            if len(parts) != 1:
-                raise ValueError(f"line {lineno}: {key} value must be one token")
-            val = parts[0]
+        parts = val.split()
+        if len(parts) != 1:
+            raise ValueError(f"line {lineno}: {key} value must be one token")
+        val = parts[0]
         sections[current][key] = val
     return sections
 
@@ -257,9 +256,9 @@ def plan_commands(argv: list[str], template_dir: Path) -> list[str]:
         if name is None:
             raise ValueError(f"no custom section is contained in {stem}")
         section = sections[name]
-        aoi = section.get("aoi", "").strip()
+        aoi = section.get(AOI_KEY, "")
         if not aoi:
-            raise ValueError(f"[{name}] has no aoi")
+            raise ValueError(f"[{name}] has no {AOI_KEY}")
         cmd = [
             "minsarApp.bash",
             aoi,

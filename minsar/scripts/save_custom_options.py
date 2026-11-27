@@ -17,8 +17,8 @@ def _ensure_repo_on_path() -> None:
 _ensure_repo_on_path()
 
 from minsar.utils.custom_template_options import (
+    AOI_KEY,
     SKIP_SAVE_KEYS,
-    SUBSET_LALO_KEYS,
     parse_template_assignments,
     resolve_custom_path,
 )
@@ -47,9 +47,9 @@ def _defaults_path(template_text: str) -> Path:
     return Path(__file__).resolve().parents[1] / "defaults" / name
 
 
-# Prefix order follows the blocks in the processing skeletons. aoi is first.
+# Prefix order follows the blocks in the processing skeletons. The AOI key is first.
 _GROUP_ORDER = ("asf", "ssaraopt", "alos2Stack", "topsStack", "mintpy", "miaplpy", "minsar")
-_LAUNCHER_FIRST = ("aoi",)
+_LAUNCHER_FIRST = (AOI_KEY,)
 _LAUNCHER_LAST = ("defaults",)
 
 
@@ -77,7 +77,7 @@ def _section_text(stem: str, fields: list[tuple[str, str]], key_order: dict[str,
     if first:
         groups.append(first)
     for prefix in _GROUP_ORDER:
-        keys = _sort_group([key for key in values if _prefix(key) == prefix], key_order)
+        keys = _sort_group([key for key in values if _prefix(key) == prefix and key not in first], key_order)
         if keys:
             groups.append(keys)
     known = set(_GROUP_ORDER) | set(_LAUNCHER_FIRST) | set(_LAUNCHER_LAST)
@@ -149,16 +149,20 @@ def save(template: Path) -> Path:
     template_text = template.read_text(encoding="utf-8")
     defaults = parse_template_assignments(_defaults_path(template_text).read_text(encoding="utf-8"))
     current = parse_template_assignments(template_text)
-    subset = current.get("miaplpy.subset.lalo") or current.get("mintpy.subset.lalo", "")
-    if not subset:
-        raise ValueError(f"{template} has no miaplpy.subset.lalo or mintpy.subset.lalo")
-    fields: list[tuple[str, str]] = [("aoi", subset)]
+    # create_template fills only miaplpy.subset.lalo for Sentinel-1.
+    aoi = current.get(AOI_KEY) or current.get("miaplpy.subset.lalo", "")
+    if not aoi:
+        raise ValueError(f"{template} has no {AOI_KEY} or miaplpy.subset.lalo")
+    fields: list[tuple[str, str]] = [(AOI_KEY, aoi)]
     for key, val in current.items():
-        if key in SKIP_SAVE_KEYS:
+        if key in SKIP_SAVE_KEYS or key == AOI_KEY:
             continue
-        if defaults.get(key) == val and key not in SUBSET_LALO_KEYS:
+        if key == "miaplpy.subset.lalo":
+            if val != aoi:
+                fields.append((key, val))
             continue
-        fields.append((key, val))
+        if defaults.get(key) != val:
+            fields.append((key, val))
     key_order = {key: index for index, key in enumerate(defaults)}
     block = _section_text(template.stem, fields, key_order)
     previous = custom.read_text(encoding="utf-8") if custom.is_file() else ""
@@ -174,8 +178,8 @@ def _parser() -> argparse.ArgumentParser:
         description=(
             "Replace one dataset section from a finished template. A second run replaces that section. "
             "Keys are compared to processing_Sentinel1.template or processing_Alos2.template. Order, extra spaces, and comments do not matter. "
-            "aoi comes from miaplpy.subset.lalo, or mintpy.subset.lalo when that line is absent. "
-            "Those subset lines are saved too. Orbit, dates, coregistration, alos2Stack.boundingBox, and mintpy.plot stay with create_template."
+            "mintpy.subset.lalo is always saved (it is the AOI for run_minsar.bash), from miaplpy.subset.lalo when the template has none; miaplpy.subset.lalo only when it differs. "
+            "Orbit, dates, coregistration, alos2Stack.boundingBox, and mintpy.plot stay with create_template."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,
