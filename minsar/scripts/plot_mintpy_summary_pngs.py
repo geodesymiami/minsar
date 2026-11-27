@@ -213,7 +213,7 @@ def _build_view_jobs(work_dir: str, template_file: str | None, dpi: int, max_plo
     ]
 
     iargs_list0: list[list[str]] = [
-        ['velocity.h5', 'velocity', '--dem', geom_file, '--mask', mask_file],
+        ['velocity.h5', 'velocity', '--nosearch', '--dem', geom_file, '--mask', mask_file],
         ['temporalCoherence.h5', '-c', 'gray', '-v', '0', '1'],
         ['temporalCoherence_lowpass_gaussian.h5', '-c', 'gray', '-v', '0', '1'],
         ['maskTempCoh.h5', '-c', 'gray', '-v', '0', '1'],
@@ -232,9 +232,9 @@ def _build_view_jobs(work_dir: str, template_file: str | None, dpi: int, max_plo
         [os.path.join(geo_dir, 'geo_temporalCoherence.h5'), '-c', 'gray', '-v', '0', '1'],
         [os.path.join(geo_dir, 'geo_temporalCoherence_lowpass_gaussian.h5'), '-c', 'gray', '-v', '0', '1'],
         [os.path.join(geo_dir, 'geo_avgSpatialCoh.h5'), '-c', 'gray', '-v', '0', '1'],
-        [os.path.join(geo_dir, 'geo_velocity.h5'), 'velocity'],
+        [os.path.join(geo_dir, 'geo_velocity.h5'), 'velocity', '--nosearch'],
         [os.path.join(geo_dir, 'geo_timeseries*.h5')] + opt4ts,
-        [f'velocity{tropo_model}.h5', 'velocity', '--mask', 'no'],
+        [f'velocity{tropo_model}.h5', 'velocity', '--nosearch', '--mask', 'no'],
     ]
 
     # MiaplPy PS mask (parent dir) and geocoded PS mask
