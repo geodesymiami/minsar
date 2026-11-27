@@ -4,6 +4,8 @@
 Sentinel-1 (topsStack): rewrites range_looks / azimuth_looks / rlks / alks in configs/config_*.
   stackSentinel.py cannot be run again on a processed stack, and the run files do not change.
 ALOS-2 (alos2Stack): rewrites -nrlks2 / -nalks2, -nrlks R -nalks A and the _<R>rlks_<A>alks file names in run_files/ and run_files/tasks/.
+  Removes the products of other final looks in pairs/*/insar/ and dates_resampled/*/insar/: the looks are part of
+  the file names, and MintPy picks the looks from the names, so only one set may be there.
 Job files are not touched; they do not contain looks.
 
 Both: removes the MintPy metadata cached with the old looks (data.rsc next to the reference metadata, and for
@@ -103,6 +105,22 @@ def remove_stale_metadata(work_dir, prefix):
     return len(paths)
 
 
+def remove_other_looks_products(work_dir, looks1, new_looks):
+    """Remove the alosStack products whose looks are neither looks 1 nor the new final looks. Returns the number removed.
+
+    looks1 and new_looks are (range, azimuth). Looks 1 products are the inputs of diff_look_filt.
+    """
+    keep = {tuple(looks1), tuple(new_looks)}
+    removed = 0
+    for pattern in ("pairs/*-*/insar/*rlks_*alks*", "dates_resampled/*/insar/*rlks_*alks*"):
+        for path in work_dir.glob(pattern):
+            match = re.search(r"_(\d+)rlks_(\d+)alks", path.name)
+            if match and (int(match.group(1)), int(match.group(2))) not in keep and (path.is_file() or path.is_symlink()):
+                path.unlink()
+                removed += 1
+    return removed
+
+
 def first_looks_step(work_dir, prefix):
     """Number of the first run file that depends on looks, or None when it is not found."""
     for path in sorted((work_dir / "run_files").glob(f"run_[0-9][0-9]_{FIRST_LOOKS_STEP[prefix]}")):
@@ -150,6 +168,9 @@ def main(argv=None):
             path.write_text(new)
             changed += 1
     print(f"updated looks in {changed} {kind}")
+    if prefix == "alos2Stack":
+        new_looks = (looks["rangeLooks"], looks["azimuthLooks"])
+        print(f"removed {remove_other_looks_products(work_dir, looks1, new_looks)} products with other looks")
     print(f"removed {remove_stale_metadata(work_dir, prefix)} MintPy metadata files (*.rsc) made with the earlier looks")
     return 0
 
