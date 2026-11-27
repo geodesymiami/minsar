@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(squeue *)",
+      "Bash(sacct *)",
+      "Read(//scratch/05861/tg851601/**)"
+    ]
+  }
+}
