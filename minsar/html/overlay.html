@@ -1259,9 +1259,6 @@
                     colorscale: q.get('colorscale'),
                     colormap: q.get('colormap'),
                     reverseColormap: q.get('reverseColormap'),
-                    profile: q.get('profile'),
-                    profileWidth: q.get('profileWidth'),
-                    profileTopography: q.get('profileTopography'),
                     refPointLat: q.get('refPointLat'),
                     refPointLon: q.get('refPointLon'),
                     pointLat: q.get('pointLat'),
@@ -2134,6 +2131,15 @@
                 if (label === 'Vertical') vertical = name;
             }
             return horizontal && vertical ? { horizontal, vertical } : null;
+        }
+
+        // An insarmaps.log URL loaded as it is (no view to build one from) with the pair's names, as buildInsarmapsUrl
+        // adds them: insarmaps reads them only at load.
+        function withProfilePair(url) {
+            const pair = profilePair();
+            if (!pair || /[?&]profileHorizontal=/.test(url)) return url;
+            return url + (url.includes('?') ? '&' : '?') + 'profileHorizontal=' + encodeURIComponent(pair.horizontal) +
+                '&profileVertical=' + encodeURIComponent(pair.vertical);
         }
 
         // ===== AUTO PIXEL RESIZE =====
@@ -4034,8 +4040,8 @@
                     `ds${index}`, false, false
                 );
             } else {
-                const url = urlsList[index];
-                if (!url) return;
+                if (!urlsList[index]) return;
+                const url = withProfilePair(urlsList[index]);
                 newUrl = url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
             }
             if (setIframeSrc(iframe, newUrl, { label: iframeLabelForLog(index), reason })) {
@@ -4468,8 +4474,9 @@
                     colorscale: initialParams.colorscale ?? firstLogDefaults?.colorscale ?? INSARMAP_URL_DEFAULTS.colorscale,
                     colormap: initialParams.colormap ?? firstLogDefaults?.colormap ?? null,
                     reverseColormap: initialParams.reverseColormap ?? firstLogDefaults?.reverseColormap ?? null,
-                    // the link's profile, with its width and topography; else the log's first line's
-                    ...profileParams(initialParams.profile ? initialParams : firstLogDefaults),
+                    // the link's profile only: a profile of the log's first line would come back after being removed,
+                    // as the overlay's address then has none
+                    ...profileParams(initialParams),
                     refPointLat: initialParams.refPointLat ?? firstLogDefaults?.refPointLat ?? null,
                     refPointLon: initialParams.refPointLon ?? firstLogDefaults?.refPointLon ?? null,
                     pointLat: initialParams.pointLat ?? firstLogDefaults?.pointLat ?? null,
@@ -4591,7 +4598,8 @@
                                 false
                             );
                         } else {
-                            iframeSrc = url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+                            const logUrl = withProfilePair(url);
+                            iframeSrc = logUrl + (logUrl.includes('?') ? '&' : '?') + '_t=' + Date.now();
                         }
                     }
                     
@@ -5288,6 +5296,45 @@
                         }
                     }
                     
+                    // Time Controls' period maps are not synced from their posts (that loops; see the debounced
+                    // handler below), except their point selection and their profile, handled here, at once: the
+                    // profile drawn, moved or removed in the period map shown becomes the overlay's (the dataset maps
+                    // get it when Time Controls closes) and goes to the other period maps by message; a period map
+                    // that posts another one (it missed it while it loaded) is sent the overlay's again.
+                    if (typeof periodPanels !== 'undefined' && periodPanels && periodPanels.size > 0) {
+                        let fromPeriodIdx = -1;
+                        periodPanels.forEach((panel, idx) => {
+                            const ifr = panel && panel.querySelector('iframe');
+                            if (ifr && event.source === ifr.contentWindow) fromPeriodIdx = idx;
+                        });
+                        const q = new URLSearchParams((event.data.url || '').split('?')[1] || '');
+                        const posted = profileParams({
+                            profile: q.get('profile'), profileWidth: q.get('profileWidth'),
+                            profileTopography: q.get('profileTopography')
+                        });
+                        if (fromPeriodIdx >= 0 && !profileParamsEqual(posted, currentMapParams)) {
+                            const sendProfile = (idx) => {
+                                const ifr = periodPanels.get(idx) && periodPanels.get(idx).querySelector('iframe');
+                                if (ifr && ifr.contentWindow) {
+                                    ifr.contentWindow.postMessage({
+                                        type: 'insarmaps-set-profile', ...profileParams(currentMapParams)
+                                    }, '*');
+                                }
+                            };
+                            if (isFromActiveIframe && trustedDisplayPost) {
+                                Object.assign(currentMapParams, posted);
+                                Object.assign(overlayUserDisplay, posted);
+                                updateOverlayUrl(currentViewCode, currentMapParams, currentDataset, true,
+                                    typeof periods !== 'undefined' && periods.length > 0 ? periods : undefined);
+                                periodPanels.forEach((_, idx) => {
+                                    if (idx !== fromPeriodIdx) sendProfile(idx);
+                                });
+                            } else if (!isFromActiveIframe) {
+                                sendProfile(fromPeriodIdx);
+                            }
+                        }
+                    }
+
                     // Only apply cooldown to messages from non-active iframes (prevents sync loops)
                     // Active iframe messages are always processed (user actions)
                     const now = Date.now();
