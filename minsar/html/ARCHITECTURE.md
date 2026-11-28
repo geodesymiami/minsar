@@ -1,10 +1,10 @@
 # overlay.html Architecture Documentation
 
-**Last updated:** 2026-11-27 (Colormap: insarmaps' Colormap menu and Reverse Colormap box carry from one dataset to the others by the display channel, and are in the overlay URL; see §6, §8)
+**Last updated:** 2026-11-28 (Profile: insarmaps' line A–A′ with its horizontal and vertical arrows carries from one dataset to the others by the display channel, every map draws the arrows of the Horizontal and Vertical datasets, and the line is in the overlay URL; see §6, §8, §21)
 
 ## Overview
 
-`overlay.html` is a multi-dataset InSAR map viewer. It embeds one **insarmaps** iframe per dataset (Descending, Ascending, Horizontal, Vertical) and keeps their **view state** in sync: map position, color scale, colormap, time period, pixel size, contours, time-series point, and custom reference point. With **Auto Pixel Resize** on (§20), the Horizontal and Vertical maps draw their points larger than the Pixel Size where it would leave white space between them.
+`overlay.html` is a multi-dataset InSAR map viewer. It embeds one **insarmaps** iframe per dataset (Descending, Ascending, Horizontal, Vertical) and keeps their **view state** in sync: map position, color scale, colormap, time period, pixel size, contours, time-series point, custom reference point, and the profile line A–A′ whose horizontal and vertical motion insarmaps draws as arrows (§21). With **Auto Pixel Resize** on (§20), the Horizontal and Vertical maps draw their points larger than the Pixel Size where it would leave white space between them.
 
 The overlay page is served from the **data server** (e.g. `http://149.165.154.65/data/HDF5EOS/.../overlay.html`). Each iframe loads **insarmaps** from a separate origin (e.g. `http://149.165.153.50`). That cross-origin split is central to the design.
 
@@ -91,7 +91,8 @@ overlay.html#/start/0.7480/-77.9687/9.8000?startDataset=S1_desc_...&minScale=-3&
 insarmaps; a link without them takes them from the first insarmaps.log line, if it has them.
 `autoPixelResize=true` is there while Auto Pixel Resize is on (§20); a page loaded with it starts with the button on.
 `colormap` and `reverseColormap=true` are there when the maps' colormap is not Jet, or is reversed (insarmaps' names, §6),
-and every map loads with them.
+and every map loads with them. `profile` (with `profileWidth` and `profileTopography=false` when the map has them) is
+there while a profile line is drawn (§21), and every map loads with it.
 
 ---
 
@@ -137,7 +138,7 @@ Latest debug-table example (from this debugging session):
 
 | Variable | Purpose |
 |----------|---------|
-| `currentMapParams` | Authoritative overlay state: view, scales, dates, point, ref, pixelSize, contour, colorscale, background, opacity, `autoColorScale`, colormap, `reverseColormap` |
+| `currentMapParams` | Authoritative overlay state: view, scales, dates, point, ref, pixelSize, contour, colorscale, background, opacity, `autoColorScale`, colormap, `reverseColormap`, `profile`, `profileWidth`, `profileTopography` |
 | `userNarrowedDateRange` | User's intentionally narrowed period; survives iframe "widen" noise during refSwitch |
 | `periodSelectionSource` | How period was set: `'slider'`, `'chart-dot'`, `'iframe-sync'`, or null |
 | `baselineMissionDateRange` | Mission-wide first/last date (union of all datasets); used to detect "full period" vs narrowed |
@@ -146,7 +147,7 @@ Latest debug-table example (from this debugging session):
 | `iframeLiveUrl` | index → last URL the iframe posted via `insarmaps-url-update` (absolute). `iframe.src` freezes at load time while the user interacts inside the iframe; staleness checks use `iframeEffectiveUrl()` = live URL ?? src. Cleared on reload; bare early-life URLs (no `startDataset`) are never recorded. `canonicalInsarmapsUrl()` normalizes insarmaps URL conventions (`autoColorScale=true` explicit, `minScale`/`maxScale` omitted at defaults, number formatting) so live URLs compare equal to overlay-built URLs |
 | `bgAppliedDates` | index → `{ startDate, endDate }` last applied to that iframe via `insarmaps-set-dates` (cleared on any reload of that iframe) |
 | `bgAppliedScale` | index → `{ autoColorScale, minScale, maxScale }` last sent via `insarmaps-set-auto-color-scale` (cleared on reload). Scale params are ignored in URL staleness compares; changes propagate as a repaint postMessage, never a reload |
-| `bgAppliedDisplay` | index → `{ pixelSize, opacity, contour, background, colormap, reverseColormap }` last sent via `insarmaps-set-pixelSize`/`-opacity`/`-contour`/`-background`/`-colormap` (cleared on reload). Same rule as scale: ignored in URL compares, synced by in-page postMessages |
+| `bgAppliedDisplay` | index → `{ pixelSize, opacity, contour, background, colormap, reverseColormap, profile, profileWidth, profileTopography }` last sent via `insarmaps-set-pixelSize`/`-opacity`/`-contour`/`-background`/`-colormap`/`-profile` (cleared on reload). Same rule as scale: ignored in URL compares, synced by in-page postMessages |
 | `autoPixelResize` (2026-11) | The Auto Pixel Resize button (§20); in the overlay URL as `autoPixelResize=true` |
 | `bgAppliedAutoPixelSize` (2026-11) | index → `autoPixelSize` last sent via `insarmaps-set-auto-pixel-size` (cleared on reload: the load URL's `autoPixelSize=true` says it then, `autoPixelSizeOnIframe`). Wanted: on for a Horizontal or Vertical map while the button is on (`wantAutoPixelSize`) |
 | `bgAppliedView` | index → `{ lat, lon, zoom, acked }` last view sent via `insarmaps-set-view` (cleared on reload, and for the active iframe on each of its own posts: the user moves it). The view is ignored in URL compares and compared numerically (`viewsClose`, one unit of insarmaps' 4th decimal). The switch path counts a sent view only once acked (`viewOnIframe`): a target with a set-view still unanswered is reloaded, not revealed |
@@ -275,6 +276,7 @@ Done: Asc has custom ref + narrowed period
 | `insarmaps-set-opacity` (2026-07) | `{ value }` 0-100 (URL/slider scale) — paint-property opacity update on all insar layers, no reload; no-op when unchanged | `mainPage.js` → `opacitySlideFunction(null, { value })` |
 | `insarmaps-set-background` (2026-07) | `{ value: 'streets'\|'satellite'\|'hillshade' }` — in-page basemap swap, insar layers carried over; no-op when unchanged | `mainPage.js` → `switchLayer({ target: { id } })` |
 | `insarmaps-set-colormap` (2026-11) | `{ colormap, reverseColormap: 'true'\|'false' }` — the Colormap menu's value and the Reverse Colormap box, as insarmaps' URL has them (`colormap` absent at Jet): in-page recolor; no-op when unchanged; no ack (the iframe's next `insarmaps-url-update` carries them, except at their defaults). Rides the display channel. An insarmaps without the handler ignores it: its map keeps its own colormap | `mainPage.js` → `chooseInsarColormap(colormap, reversed)` |
+| `insarmaps-set-profile` (2026-11) | `{ profile, profileWidth, profileTopography }` — the profile line A–A′ (`latA,lonA,latB,lonB`), the corridor's width typed in and `'false'` for arrows on a flat line, as insarmaps' URL has them (absent: no line, the automatic width, the topography shown): the map draws the line and its arrows; no-op when unchanged; no ack (the iframe's next `insarmaps-url-update` carries them). Rides the display channel (§21). An insarmaps without the handler ignores it | `mainPage.js` → `ProfileVectors.setFromParent()` |
 | `insarmaps-set-point` (2026-07) | `{ pointLat, pointLon }` — apply time-series point on the loaded map, no reload. Ack: `insarmaps-set-point-applied` `{ ok, reason }` (`not-ready` → overlay retries; no ack → overlay marks server unsupported and falls back to URL reloads) | `mainPage.js` → `mainMap.applyOverlayPointSelection(lat, lon, false)` |
 | `insarmaps-set-ref` (2026-07) | `{ refPointLat, refPointLon }` — apply custom ref on the loaded map (warm tiles, so more reliable than load-time URL ref). Receipt: `insarmaps-set-ref-received`; outcome via existing `insarmaps-ref-applied` / `insarmaps-ref-failed`. No receipt within 20s → overlay falls back to a URL reload | `mainPage.js` → `mainMap.applyOverlayPointSelection(lat, lon, true)` |
 | `insarmaps-set-view` (2026-11) | `{ lat, lon, zoom }` — the `/start/` path's values: move the loaded map there (camera jump, no reload). Ack: `insarmaps-set-view-applied` `{ lat, lon, zoom, ok, reason }` (`not-ready` while the dataset load has not started → overlay retries every second; no ack within 8 s → overlay marks the server unsupported, or that iframe unresponsive, and reloads at the new view) | `mainPage.js` → `mainMap.applyOverlayView(lat, lon, zoom)` (ends in `afterDoneMoving` like a user's pan: address + `insarmaps-url-update`; zoom-out limit set as a load at that zoom would) |
@@ -366,7 +368,7 @@ reconcileBackgroundIframes(reason)      // idempotent
                   tracked in bgAppliedScale; scaleStatesClose (2% relative) absorbs
                   per-dataset flavors (permissible rounding, displacement yearsDiff)
         display — set-pixelSize + set-opacity + set-contour + set-background
-                  + set-colormap (fire-and-forget in-page updates; child no-ops
+                  + set-colormap + set-profile (fire-and-forget in-page updates; child no-ops
                   when unchanged); tracked in bgAppliedDisplay; absent URL params
                   compare as INSARMAP defaults; background swaps the basemap style
                   in-page (setBaseMapLayer carries insar layers over), the colormap
@@ -518,6 +520,7 @@ When switching Desc ↔ Asc ↔ Horz ↔ Vert, these should persist:
 | pixelSize | In reload URL (refSwitch keeps it) | Lost if stripped in `dateAfterRef` |
 | contours | display channel (`insarmaps-set-contour` via reconciler + switch re-broadcast) | Timing: hidden iframe may miss contour message (self-heals at switch) |
 | colormap (`colormap`, `reverseColormap`) | display channel (`insarmaps-set-colormap` via reconciler + switch re-broadcast); in every load URL, custom ref or not | Only the active iframe's posts change it; an absent `colormap` there is Jet (insarmaps leaves its defaults out), not "unchanged" |
+| profile (`profile`, `profileWidth`, `profileTopography`) | display channel (`insarmaps-set-profile` via reconciler + switch re-broadcast); in every load URL | Only the active iframe's posts change it; an absent `profile` there is no line, not "unchanged" |
 | colorscale | Stripped on cross-dataset when custom ref | Intentional — `colorscale=velocity` races ref recolor on mintpy |
 
 ---
@@ -607,6 +610,7 @@ Overlay alone is insufficient for custom ref + narrowed dates. Insarmaps must pr
 | `insarmaps-set-view` handler, `applyOverlayView(lat, lon, zoom)` (2026-11) | `mainPage.js`, `mainMap.js` | View sync without reload; acks `insarmaps-set-view-applied`. Older servers never ack: the overlay then reloads, as before. |
 | `insarmaps-set-auto-pixel-size` handler, `autoPixelSize=true` URL parameter, `setAutoPixelSize(on)` (2026-11) | `mainPage.js`, `mainMap.js`, `helperFunctions.js`, `RecolorStoreLayer.js` | Auto Pixel Resize (§20). Older servers ignore both: their maps draw the Pixel Size, as with the button off. |
 | `colormap`/`reverseColormap` in the URLs it reads and writes, `insarmaps-set-colormap` handler (2026-11) | `helperFunctions.js`, `mainPage.js` | The colormap carries from one dataset to the others. Older servers ignore both: every map shows Jet (or what the user picks in it, kept only there). |
+| `profile`/`profileWidth`/`profileTopography` in the URLs it reads and writes, `profileHorizontal`/`profileVertical` read at load, `insarmaps-set-profile` handler (2026-11) | `ProfileVectors.js`, `helperFunctions.js`, `mainPage.js` | The profile and its arrows in every map (§21). Older servers ignore all of them: no map has the Profile button. |
 
 Deploy overlay to **data server**; deploy insarmaps JS to **insarmaps server** (different hosts).
 
@@ -746,6 +750,7 @@ Pure UI toggle for registering start/end dates from chart dot clicks. No reload 
 | Ref set/moved | reconciler → `insarmaps-set-ref` → ref-applied → recolor+dates on backgrounds | None (reload only as fallback) |
 | Time Controls period step | Show/hide period panel | None |
 | Auto Pixel Resize on/off | `insarmaps-set-auto-pixel-size` to every map (on for Horizontal/Vertical only), overlay URL `autoPixelResize=true` | None |
+| Profile drawn, an end moved, removed, its width or topography changed (in the active map) | reconciler → `insarmaps-set-profile` to the others, overlay URL `profile=` | None |
 
 ---
 
@@ -776,6 +781,7 @@ Pure UI toggle for registering start/end dates from chart dot clicks. No reload 
 | `syncViewToIframe()` / `sendSetViewToIframe()` | View channel: set-view with ack timer, or reload when unsupported/failed |
 | `viewsClose()` / `viewOnIframe()` / `colorscaleOnIframe()` | View and colorscale an iframe shows, for the reconciler and the switch path |
 | `setAutoPixelResize()` / `wantAutoPixelSize()` / `autoPixelSizeOnIframe()` / `sendAutoPixelSizeToIframe()` | Auto Pixel Resize: the button, what each map should have and has, the send (§20) |
+| `profileParams()` / `profileParamsEqual()` / `profilePair()` | The profile's URL params, normalized and compared; the Horizontal and Vertical datasets every map's load URL names (§21) |
 
 ---
 
@@ -1021,6 +1027,38 @@ Horizontal and Vertical canvases changed, and off again restored them byte for b
 
 ---
 
+## 21. Profile A–A′ (2026-11)
+
+insarmaps' **Profile** button (its Profile Window, GitHub insarmaps issue #151) draws a line A–A′ on a map and, in a
+panel, the motion along it as arrows over the topography: each arrow's horizontal part is the east motion of the
+Horizontal dataset along A–A′, its vertical part the motion of the Vertical dataset, both from the line's corridor of
+points, over the dates the map colors and relative to the reference point in force (velocity, or displacement with
+Color on displacement). See insarmaps' ARCHITECTURE.md, *Profile Window*.
+
+- **Every map draws the same arrows.** `buildInsarmapsUrl` names the Horizontal and Vertical datasets of
+  insarmaps.log in every map's load URL (`profileHorizontal`, `profileVertical`; `profilePair()`), so the Descending and
+  Ascending maps have the button and draw the arrows of the pair too. insarmaps reads them once, at load, and leaves them
+  out of the URLs it writes; `canonicalInsarmapsUrl` drops them, so they never make a URL stale. Without both in the log
+  no map gets them, and only a Horizontal or Vertical map has the button (insarmaps finds its pair by its name). A map
+  of another dataset takes the pair's dates by insarmaps' time slider rule from the dates it was sent, and the pair's
+  reference point nearest to the place it was sent, so its arrows equal those of the Horizontal and Vertical maps.
+- **One profile for every map,** kept like the colormap by the display channel (§8): the line drawn, an end dragged,
+  the line removed, the width typed in or the topography box in the active map comes in its `insarmaps-url-update`
+  (`profile`, `profileWidth`, `profileTopography`), is recorded (`overlayUserDisplay`, `currentMapParams`), and goes to
+  the other maps by `insarmaps-set-profile` (the reconciler, and the re-broadcast at a dataset switch), without
+  reloading them. Only the active iframe's posts change it; an absent `profile` there is no line. `profileParams()`
+  normalizes the values (5 decimals, the defaults left out) for the compares.
+- **Bookmarkable:** `profile`, `profileWidth` and `profileTopography=false` in the overlay URL; every map loads with them.
+  Time Controls' period maps load with the profile too, each drawing the arrows of its period.
+- **Older insarmaps** ignore the names, the message and the parameters: no map has the button.
+
+Measured on the dev app with Tambora's four maps (2026-11-28): the line drawn in the Descending map went to the other
+three without a reload; after a drag of the Descending map's time slider, a reference point set in it, a switch, a link
+with the line and the matrix layout, all four maps drew the same arrows, each equal to a separate computation from the
+two stores' files.
+
+---
+
 ## Related files
 
 | File | Role |
@@ -1031,4 +1069,5 @@ Horizontal and Vertical canvases changed, and off again restored them byte for b
 | `tools/insarmaps/public/js/mainMap.js` | Ref point application, ref-applied message |
 | `tools/insarmaps/public/js/GraphsController.js` | Date slider, chart navigator |
 | `tools/insarmaps/public/js/RecolorStoreLayer.js` | Draws the points; the auto pixel size of Auto Pixel Resize (§20) |
+| `tools/insarmaps/public/js/ProfileVectors.js` | The Profile: the line A–A′ and its arrows (§21) |
 | `create_insarmaps_framepages.py` | Copies templates to project directory |

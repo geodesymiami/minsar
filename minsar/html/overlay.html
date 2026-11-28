@@ -627,6 +627,9 @@
                 colorscale: params.get('colorscale'),
                 colormap: params.get('colormap'),
                 reverseColormap: params.get('reverseColormap'),
+                profile: params.get('profile'),
+                profileWidth: params.get('profileWidth'),
+                profileTopography: params.get('profileTopography'),
                 refPointLat: params.get('refPointLat'),
                 refPointLon: params.get('refPointLon'),
                 pointLat: params.get('pointLat'),
@@ -724,7 +727,8 @@
                 maxScale: scaleStateFromMapParams(authoritative).maxScale,
                 colorscale: effectiveColorscale(authoritative),
                 colormap: effectiveColormap(authoritative),
-                reverseColormap: effectiveReverseColormap(authoritative)
+                reverseColormap: effectiveReverseColormap(authoritative),
+                ...profileParams(authoritative)
             };
             // #region agent log
             if (effectiveContour(merged) !== effectiveContour(preserved) ||
@@ -788,6 +792,26 @@
 
         function effectiveReverseColormap(mapParams) {
             return mapParams?.reverseColormap === 'true' ? 'true' : 'false';
+        }
+
+        // The profile A–A′ (insarmaps' Profile button: arrows of the horizontal and vertical motion along a line): one
+        // for every map, kept by the display channel like the colormap. insarmaps' addresses have profile
+        // (latA,lonA,latB,lonB) while a line is drawn, and profileWidth and profileTopography only away from their
+        // defaults (the automatic width, the topography shown). Normalized, so that a link's spelling compares equal.
+        function profileParams(mapParams) {
+            const n = String(mapParams?.profile || '').split(',').map(Number);
+            const profile = n.length === 4 && n.every(Number.isFinite) ? n.map(v => v.toFixed(5)).join(',') : null;
+            const width = parseFloat(mapParams?.profileWidth);
+            return {
+                profile,
+                profileWidth: profile && width > 0 ? formatUrlNumber(width) : null,
+                profileTopography: profile && mapParams?.profileTopography === 'false' ? 'false' : null
+            };
+        }
+
+        function profileParamsEqual(a, b) {
+            const p = profileParams(a), q = profileParams(b);
+            return p.profile === q.profile && p.profileWidth === q.profileWidth && p.profileTopography === q.profileTopography;
         }
 
         function numUrlValueDiffers(value, defaultValue) {
@@ -867,6 +891,10 @@
             if (effectiveReverseColormap(mapParams) === 'true') {
                 params.set('reverseColormap', 'true');
             }
+            const profile = profileParams(mapParams);
+            ['profile', 'profileWidth', 'profileTopography'].forEach(key => {
+                if (profile[key]) params.set(key, profile[key]);
+            });
 
             const narrowedDates = options.narrowedDates;
             if (narrowedDates) {
@@ -992,6 +1020,13 @@
             if (!shareable && autoPixelResize && isHorzOrVertDataset(dataset)) {
                 params.set('autoPixelSize', 'true');
             }
+            // The Horizontal and Vertical datasets, whose arrows insarmaps' Profile draws in every map: read at load,
+            // and gone from the addresses insarmaps writes. Never in shareable links.
+            const pair = profilePair();
+            if (!shareable && pair) {
+                params.set('profileHorizontal', pair.horizontal);
+                params.set('profileVertical', pair.vertical);
+            }
             // shareable links (footer) omit _t; iframes use cache-busting unless stableCache is set.
             if (!shareable) {
                 if (stableCache && uniqueId !== undefined) {
@@ -1050,6 +1085,9 @@
                 // Auto Pixel Resize's autoPixelSize is a load-time copy of a postMessage-synced state
                 // (autoPixelSizeOnIframe), never a reason to reload, and insarmaps' own URLs drop it.
                 u.searchParams.delete('autoPixelSize');
+                // So are the Profile's Horizontal and Vertical datasets (buildInsarmapsUrl): never in insarmaps' URLs.
+                u.searchParams.delete('profileHorizontal');
+                u.searchParams.delete('profileVertical');
                 // The view (/start/{lat}/{lon}/{zoom}) is postMessage-synced (set-view) and compared
                 // numerically (viewsClose): drop it from the path.
                 const path = (options && options.ignoreView)
@@ -1078,7 +1116,7 @@
                     u.searchParams.delete('autoColorScale');
                 }
                 // Display channel params are postMessage-synced (set-pixelSize/set-opacity/
-                // set-contour/set-background/set-colormap): never a reload reason.
+                // set-contour/set-background/set-colormap/set-profile): never a reload reason.
                 if (options && options.ignoreDisplayChannel) {
                     u.searchParams.delete('pixelSize');
                     u.searchParams.delete('opacity');
@@ -1087,6 +1125,9 @@
                     u.searchParams.delete('background');
                     u.searchParams.delete('colormap');
                     u.searchParams.delete('reverseColormap');
+                    u.searchParams.delete('profile');
+                    u.searchParams.delete('profileWidth');
+                    u.searchParams.delete('profileTopography');
                 }
                 // The colormap's defaults, written or left out, are the same page.
                 if (u.searchParams.get('colormap') === INSARMAP_URL_DEFAULTS.colormap) {
@@ -1095,6 +1136,15 @@
                 if (u.searchParams.has('reverseColormap') && u.searchParams.get('reverseColormap') !== 'true') {
                     u.searchParams.delete('reverseColormap');
                 }
+                // The profile as profileParams spells it (defaults left out), so that its spellings compare equal.
+                const profile = profileParams({
+                    profile: u.searchParams.get('profile'), profileWidth: u.searchParams.get('profileWidth'),
+                    profileTopography: u.searchParams.get('profileTopography')
+                });
+                ['profile', 'profileWidth', 'profileTopography'].forEach(key => {
+                    u.searchParams.delete(key);
+                    if (profile[key]) u.searchParams.set(key, profile[key]);
+                });
                 const contourRaw = u.searchParams.get('contour') || u.searchParams.get('contours');
                 u.searchParams.delete('contour');
                 u.searchParams.delete('contours');
@@ -1209,6 +1259,9 @@
                     colorscale: q.get('colorscale'),
                     colormap: q.get('colormap'),
                     reverseColormap: q.get('reverseColormap'),
+                    profile: q.get('profile'),
+                    profileWidth: q.get('profileWidth'),
+                    profileTopography: q.get('profileTopography'),
                     refPointLat: q.get('refPointLat'),
                     refPointLon: q.get('refPointLon'),
                     pointLat: q.get('pointLat'),
@@ -1238,7 +1291,10 @@
             maxScale: null,
             colorscale: null,
             colormap: null,
-            reverseColormap: null
+            reverseColormap: null,
+            profile: null,
+            profileWidth: null,
+            profileTopography: null
         };
         let urlsList = [];
         
@@ -1391,7 +1447,8 @@
             const colorscaleMismatch = effectiveColorscale(rawMerged) !== effectiveColorscale(expected);
             const colormapMismatch = effectiveColormap(rawMerged) !== effectiveColormap(expected) ||
                 effectiveReverseColormap(rawMerged) !== effectiveReverseColormap(expected);
-            return psMismatch || contourMismatch || scaleMismatch || colorscaleMismatch || colormapMismatch;
+            const profileMismatch = !profileParamsEqual(rawMerged, expected);
+            return psMismatch || contourMismatch || scaleMismatch || colorscaleMismatch || colormapMismatch || profileMismatch;
         }
 
         function reapplyDisplayParamsToIframe(index) {
@@ -1436,7 +1493,8 @@
                 maxScale: scaleState.maxScale,
                 colorscale: effectiveColorscale(mapParams),
                 colormap: effectiveColormap(mapParams),
-                reverseColormap: effectiveReverseColormap(mapParams)
+                reverseColormap: effectiveReverseColormap(mapParams),
+                ...profileParams(mapParams)
             };
         }
 
@@ -1454,6 +1512,10 @@
             if (overlayUserDisplay.colorscale != null) p.colorscale = overlayUserDisplay.colorscale;
             if (overlayUserDisplay.colormap != null) p.colormap = overlayUserDisplay.colormap;
             if (overlayUserDisplay.reverseColormap != null) p.reverseColormap = overlayUserDisplay.reverseColormap;
+            // the profile: null is no line, which the overlay keeps too (set at load, initOverlayUserDisplayFrom)
+            p.profile = overlayUserDisplay.profile;
+            p.profileWidth = overlayUserDisplay.profileWidth;
+            p.profileTopography = overlayUserDisplay.profileTopography;
             return p;
         }
 
@@ -1512,6 +1574,10 @@
                 overlayUserDisplay.reverseColormap = effectiveReverseColormap(merged);
                 updates.colormap = overlayUserDisplay.colormap;
                 updates.reverseColormap = overlayUserDisplay.reverseColormap;
+            }
+            if (!profileParamsEqual(prevParams, merged)) {
+                Object.assign(overlayUserDisplay, profileParams(merged));
+                updates.profile = overlayUserDisplay.profile;
             }
             // #region agent log
             if (Object.keys(updates).length > 0) {
@@ -2056,6 +2122,18 @@
                 if (name === dataset) return isHorzOrVertIndex(index);
             }
             return false;
+        }
+
+        // The Horizontal and Vertical datasets, from which insarmaps' Profile draws its arrows in every map, the
+        // Descending and Ascending ones too; null unless insarmaps.log has both.
+        function profilePair() {
+            let horizontal = null, vertical = null;
+            for (const [index, name] of iframeDatasets) {
+                const label = iframeLabels.get(index);
+                if (label === 'Horizontal') horizontal = name;
+                if (label === 'Vertical') vertical = name;
+            }
+            return horizontal && vertical ? { horizontal, vertical } : null;
         }
 
         // ===== AUTO PIXEL RESIZE =====
@@ -3201,7 +3279,8 @@
                 pointLat: params.pointLat,
                 pointLon: params.pointLon,
                 colormap: effectiveColormap(params),
-                reverseColormap: effectiveReverseColormap(params)
+                reverseColormap: effectiveReverseColormap(params),
+                ...profileParams(params)
             });
         }
 
@@ -3302,7 +3381,8 @@
 
         // Values resolve to defaults when absent (URLs omit default values), so a URL
         // without them compares equal to explicit defaults.
-        function displayChannelState(pixelSize, opacity, contour, background, colormap, reverseColormap) {
+        // profile: an object with the profile's params (profile, profileWidth, profileTopography; profileParams).
+        function displayChannelState(pixelSize, opacity, contour, background, colormap, reverseColormap, profile) {
             return {
                 pixelSize: formatUrlNumber((pixelSize != null && pixelSize !== '')
                     ? pixelSize : INSARMAP_URL_DEFAULTS.pixelSize),
@@ -3312,14 +3392,16 @@
                 background: (background != null && background !== '')
                     ? String(background) : INSARMAP_URL_DEFAULTS.background,
                 colormap: effectiveColormap({ colormap }),
-                reverseColormap: effectiveReverseColormap({ reverseColormap })
+                reverseColormap: effectiveReverseColormap({ reverseColormap }),
+                ...profileParams(profile)
             };
         }
 
         function displayChannelStatesEqual(a, b) {
             return !!(a && b && a.pixelSize === b.pixelSize && a.opacity === b.opacity &&
                 a.contour === b.contour && a.background === b.background &&
-                a.colormap === b.colormap && a.reverseColormap === b.reverseColormap);
+                a.colormap === b.colormap && a.reverseColormap === b.reverseColormap &&
+                profileParamsEqual(a, b));
         }
 
         function displayChannelStateFromUrl(url) {
@@ -3330,7 +3412,11 @@
                     u.searchParams.get('pixelSize'), u.searchParams.get('opacity'),
                     u.searchParams.get('contours') ?? u.searchParams.get('contour'),
                     u.searchParams.get('background'),
-                    u.searchParams.get('colormap'), u.searchParams.get('reverseColormap'));
+                    u.searchParams.get('colormap'), u.searchParams.get('reverseColormap'),
+                    {
+                        profile: u.searchParams.get('profile'), profileWidth: u.searchParams.get('profileWidth'),
+                        profileTopography: u.searchParams.get('profileTopography')
+                    });
             } catch (e) {
                 return null;
             }
@@ -3580,6 +3666,11 @@
                 iframe.contentWindow.postMessage({
                     type: 'insarmaps-set-colormap',
                     colormap: state.colormap, reverseColormap: state.reverseColormap
+                }, '*');
+                // The profile A–A′ (no profile: none); insarmaps before insarmaps-set-profile ignores it.
+                iframe.contentWindow.postMessage({
+                    type: 'insarmaps-set-profile',
+                    profile: state.profile, profileWidth: state.profileWidth, profileTopography: state.profileTopography
                 }, '*');
             } catch (e) {
                 return false;
@@ -3888,11 +3979,11 @@
                     sendSetScaleToIframe(index, wantScale);
                     // fall through: dates can sync alongside the scale
                 }
-                // ── Display channel (pixelSize/opacity/contour/background/colormap): in-page updates,
+                // ── Display channel (pixelSize/opacity/contour/background/colormap/profile): in-page updates,
                 // ignored by the URL compare above — postMessages sync them, never a reload.
                 const wantDisplay = displayChannelState(
                     desired.pixelSize, desired.opacity, effectiveContour(desired), desired.background,
-                    desired.colormap, desired.reverseColormap);
+                    desired.colormap, desired.reverseColormap, desired);
                 const haveDisplay = bgAppliedDisplay.get(index) || displayChannelStateFromUrl(effUrl);
                 if (!displayChannelStatesEqual(haveDisplay, wantDisplay)) {
                     console.log(`[overlay] iframe SET-DISPLAY ${iframeLabelForLog(index)}  reason=${reason}`, wantDisplay);
@@ -4129,7 +4220,7 @@
             const params = mapParamsWithOverlayUserDisplay(currentMapParams);
             const state = displayChannelState(
                 params.pixelSize, params.opacity, effectiveContour(params), params.background,
-                params.colormap, params.reverseColormap);
+                params.colormap, params.reverseColormap, params);
             iframeDatasets.forEach((_, index) => {
                 if (onlyIndex !== undefined && onlyIndex >= 0 && index !== onlyIndex) return;
                 sendDisplayChannelToIframe(index, state);
@@ -4196,6 +4287,10 @@
                 // insarmaps leaves the colormap out at Jet, not reversed: absent is that, not "unchanged"
                 colormap: params.get('colormap'),
                 reverseColormap: params.get('reverseColormap'),
+                // likewise the profile: absent is no line
+                profile: params.get('profile'),
+                profileWidth: params.get('profileWidth'),
+                profileTopography: params.get('profileTopography'),
                 refPointLat: params.get('refPointLat') ?? (eventData && eventData.refPointLat) ?? baseParams.refPointLat ?? null,
                 refPointLon: params.get('refPointLon') ?? (eventData && eventData.refPointLon) ?? baseParams.refPointLon ?? null,
                 pointLat: params.get('pointLat') ?? (eventData && eventData.pointLat) ?? baseParams.pointLat ?? null,
@@ -4373,6 +4468,8 @@
                     colorscale: initialParams.colorscale ?? firstLogDefaults?.colorscale ?? INSARMAP_URL_DEFAULTS.colorscale,
                     colormap: initialParams.colormap ?? firstLogDefaults?.colormap ?? null,
                     reverseColormap: initialParams.reverseColormap ?? firstLogDefaults?.reverseColormap ?? null,
+                    // the link's profile, with its width and topography; else the log's first line's
+                    ...profileParams(initialParams.profile ? initialParams : firstLogDefaults),
                     refPointLat: initialParams.refPointLat ?? firstLogDefaults?.refPointLat ?? null,
                     refPointLon: initialParams.refPointLon ?? firstLogDefaults?.refPointLon ?? null,
                     pointLat: initialParams.pointLat ?? firstLogDefaults?.pointLat ?? null,
@@ -5416,6 +5513,11 @@
                         const keptColormap = isFromActiveIframe ? params.get('colormap') : currentMapParams.colormap;
                         const keptReverseColormap = isFromActiveIframe
                             ? params.get('reverseColormap') : currentMapParams.reverseColormap;
+                        // And the profile (absent in an active iframe's URL: no line).
+                        const keptProfile = profileParams(isFromActiveIframe ? {
+                            profile: params.get('profile'), profileWidth: params.get('profileWidth'),
+                            profileTopography: params.get('profileTopography')
+                        } : currentMapParams);
                         if (getPointKey({ pointLat, pointLon }) !==
                             getPointKey({ pointLat: currentMapParams.pointLat, pointLon: currentMapParams.pointLon })) {
                             console.log('[overlay] point selection CHANGED (url-update-debounced)', {
@@ -5492,6 +5594,7 @@
                             colorscale: keptColorscale,
                             colormap: keptColormap,
                             reverseColormap: keptReverseColormap,
+                            ...keptProfile,
                             refPointLat, refPointLon,
                             pointLat, pointLon
                         };
@@ -5538,6 +5641,7 @@
                             keptColorscale !== currentMapParams.colorscale ||
                             effectiveColormap(incomingParams) !== effectiveColormap(currentMapParams) ||
                             effectiveReverseColormap(incomingParams) !== effectiveReverseColormap(currentMapParams) ||
+                            !profileParamsEqual(incomingParams, currentMapParams) ||
                             pixelSize !== currentMapParams.pixelSize ||
                             background !== currentMapParams.background ||
                             opacity !== currentMapParams.opacity
@@ -5653,6 +5757,7 @@
                                             colorscale: currentMapParams.colorscale,
                                             colormap: currentMapParams.colormap,
                                             reverseColormap: currentMapParams.reverseColormap,
+                                            ...profileParams(currentMapParams),
                                             refPointLat: currentMapParams.refPointLat,
                                             refPointLon: currentMapParams.refPointLon
                                         };
@@ -6068,6 +6173,7 @@
                             colorscale: currentMapParams.colorscale,
                             colormap: currentMapParams.colormap,
                             reverseColormap: currentMapParams.reverseColormap,
+                            ...profileParams(currentMapParams),
                             refPointLat: currentMapParams.refPointLat,
                             refPointLon: currentMapParams.refPointLon
                         };
