@@ -724,7 +724,7 @@ platform_str="${platform_str#"${platform_str%%[![:space:]]*}"}"
 platform_str="${platform_str%"${platform_str##*[![:space:]]}"}"
 if [[ -z "$platform_str" ]]; then
    # assume TERRASAR-X if no platform is given (ssara_federated_query.py does not seem to work with --platform-TERRASAR-X)
-   collectionName_str=$(grep collectionName $template_file || True | cut -d'=' -f2)
+   collectionName_str=$(grep collectionName $template_file | cut -d'=' -f2 || true)
    echo "$collectionName_str"
    platform_str="TERRASAR-X"
 fi
@@ -975,8 +975,8 @@ if [[ $chunks_flag == "1" ]]; then
 
     echo "Submitting chunk minsar jobs:" | tee -a log
     cat $WORK_DIR/minsar_commands.txt | tee -a log
-    bash $WORK_DIR/minsar_commands.txt
-    exit_status="$?"
+    exit_status=0
+    bash $WORK_DIR/minsar_commands.txt || exit_status=$?
     if [[ $exit_status -ne 0 ]]; then
        echo "bash $WORK_DIR/minsar_commands.txt exited with a non-zero exit code ($exit_status). Exiting."
        exit 1;
