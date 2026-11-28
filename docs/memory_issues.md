@@ -30,6 +30,9 @@ Stampede3 skx-dev: 48 cores and 191 GB per node. Only step 14 `merge_burst_igram
 |---|---|---|---|---|---|---|---|---|
 | GalapagosSenD128 (SLC download, 2026-11-27) | 28 | 3 | 67395 x 15844 | 20, 5 | 66, 2, 48 | 7.0 GB on the node that survived | 337 GB | 48 of 66 tasks `signal 11` (all 48 on the first node; the 18 on the second node finished) |
 | qbad_GalapagosSenD128 (2026-03-30) | 18 | 2 | 44353 x 13565 | 20, 5 | 1550, 9, 93 | 4.4 GB max | 407 GB | 1527 of 1550 tasks `signal 11` |
+| qxGalapagosSenA106 | 17 | 2 | 47565 x 12229 | 15, 5 | 94, 2, 48 | 4.5, 4.5 GB | 217 GB | 47 of 94 tasks `signal 11` |
+| qxxGalapagosSenA106 (same setup) | 17 | 2 | 47565 x 12229 | 15, 5 | 94, 2, 48 | 4.5, 4.5 GB | 217 GB | OK |
+| qSLCGalapagosSenD128 | 20 | 2 | 44354 x 15374 | 20, 5 | 154, 2, 48 | 4.9, 4.9 GB | 237 GB | OK |
 | good_GalapagosSenD128 (burst download) | 17 | 2 | 44409 x 12221 | 20, 5 | 1322, 14, 48 | 4.2, 4.2 GB | 200 GB | OK (at the limit) |
 | GalapagosSenA106 | 17 | 2 | 47565 x 12229 | 15, 5 | 34, 1, 34 | 4.6, 4.6 GB | 155 GB | OK |
 | iMissingBurstsSLCsGalapagosSenD128 | 28 | 3 | 67396 x 15849 | 16, 4 | 18, 1, 18 | 7.1, 7.1 GB | 127 GB | OK |
@@ -44,8 +47,8 @@ Peak memory of the other steps in GalapagosSenD128 (28 bursts): step 9 `fullBurs
 
 Findings:
 
-- Step 14 peak memory is about 250 MB per burst (245 to 270 for 6 or more bursts, up to 330 for 1 or 2 bursts; about 70 datasets), independent of looks and with almost no spread between tasks.
-- Tasks per 191 GB node = `191000 / (250 * bursts)`: 27 for 28 bursts, 44 for 17 bursts. With 48 tasks per node the limit is about 15 bursts; good_GalapagosSenD128 (17 bursts) passed only because not all tasks peak at once.
+- Step 14 peak memory is about 250 MB per burst (245 to 270 for 6 or more bursts, up to 330 for 1 or 2 bursts; about 100 datasets), independent of looks and with almost no spread between tasks.
+- Tasks per 191 GB node = `191000 / (250 * bursts)`: 27 for 28 bursts, 44 for 17 bursts. With 48 tasks per node the limit is about 15 bursts. Above it the outcome is a matter of luck, because not all tasks peak at once: of two identical 17-burst runs one failed (qxGalapagosSenA106) and one passed, and a 20-burst run passed.
 - The `job_defaults.cfg` estimate (2000 + 334 per burst = 11.4 GB for 28 bursts) is on the safe side for step 14, but it is ignored (see below).
 - The estimates for the other steps are far too high: 22.8 GB for step 12 and 24.1 GB for step 13 at 28 bursts, against 1.6 and 1.5 GB measured. Enforcing them unchanged would cut these steps to 8 tasks per node.
 - Burst download keeps the stack small (17 bursts, IW1 and IW2). SLC download with the bounding box derived from `mintpy.subset.lalo` (longitude widened by 3 degrees) processed all three swaths (28 bursts).
