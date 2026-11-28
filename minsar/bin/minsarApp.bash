@@ -997,14 +997,15 @@ if [[ $jobfiles_flag == "1" ]]; then
     pwd=`pwd`; echo "DIR: $pwd"
     reference_date_opt=""
     if [[ $platform_str == *"SENTINEL-1"* ]]; then
-        # an existing stack is updated with the new dates; only --clean-start removes processed data
+        # a complete existing stack is updated with the new dates; otherwise a new stack is created
         miaplpy_opt=""; [[ $miaplpy_flag == "1" ]] && miaplpy_opt="--miaplpy"
-        check_stack_completeness.py "$WORK_DIR" --update --mintpy $miaplpy_opt --download-dir "$download_dir"; stack_status=$?
-        # 0: complete, update; 2: no ISCE products, new stack
-        if [[ $stack_status != "0" && $stack_status != "2" ]]; then
-            echo "Existing stack is incomplete: $WORK_DIR/missing_stack_files.txt" | tee -a log
-            exit 1
-        elif [[ $stack_status == "0" ]]; then
+        stack_status=0
+        check_stack_completeness.py "$WORK_DIR" --update --mintpy $miaplpy_opt --download-dir "$download_dir" || stack_status=$?
+        # 0: complete, update; 1: incomplete, 2: no ISCE products: new stack
+        if [[ $stack_status != "0" ]]; then
+            [[ $stack_status == "1" ]] && echo "Existing stack is incomplete, creating new stack: $WORK_DIR/missing_stack_files.txt" | tee -a log
+            run_command "run_clean_dir.bash $PWD --runfiles --ifgram --mintpy --miaplpy"
+        else
             stack_update_flag=1
             stack_reference_date=$(get_reference_date)
             template_reference_date="${template[topsStack.referenceDate]:-auto}"
@@ -1095,7 +1096,8 @@ if [[ $mintpy_flag == "1" ]]; then
         fi
         # an existing ifgramStack.h5 is reused by MintPy unless the stack has new pairs
         if [[ $platform_str == *"SENTINEL-1"* && ( $stack_update_flag == "1" || ! -f "$mintpy_dir_name/inputs/ifgramStack.h5" ) ]]; then
-            check_stack_completeness.py "$WORK_DIR" --mintpy; stack_status=$?
+            stack_status=0
+            check_stack_completeness.py "$WORK_DIR" --mintpy || stack_status=$?
             if [[ $stack_status != "0" ]]; then
                 echo "Files needed by MintPy are missing: $WORK_DIR/missing_stack_files.txt" | tee -a log
                 exit 1
@@ -1146,7 +1148,8 @@ if [[ $miaplpy_flag == "1" ]]; then
 
        # step 1 loads the SLCs
        if [[ $platform_str == *"SENTINEL-1"* && ( "$miaplpy_startstep" -eq 1 || ! -f "$miaplpy_dir_name/inputs/slcStack.h5" ) ]]; then
-           check_stack_completeness.py "$WORK_DIR" --miaplpy --download-dir "$download_dir"; stack_status=$?
+           stack_status=0
+           check_stack_completeness.py "$WORK_DIR" --miaplpy --download-dir "$download_dir" || stack_status=$?
            if [[ $stack_status != "0" ]]; then
                echo "Files needed by MiaplPy are missing: $WORK_DIR/missing_stack_files.txt" | tee -a log
                exit 1
