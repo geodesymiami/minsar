@@ -1,6 +1,6 @@
 # `--start-date` and `--end-date`
 
-Accepted forms are `YYYYMMDD` and `YYYY-MM-DD`. A flag that is present is applied. The omitted side stays open. What "open" means depends on the command, and is listed below.
+Accepted forms are `YYYYMMDD` and `YYYY-MM-DD`. A flag that is present is applied. What happens to the omitted side depends on the command, and is listed below.
 
 Directory names such as `miaplpy_YYYYMM_YYYYMM` are not the literal bounds. They are the first and last SLC months that pass `miaplpy.load.startDate` / `miaplpy.load.endDate`. That naming, and how it differs from horizontal/vertical HE5 dates, is in [HORZVERT_DATE_NAMING.md](HORZVERT_DATE_NAMING.md).
 
@@ -12,7 +12,7 @@ These commands set the acquisition window used for search, download, and MiaplPy
 
 | Command | Given flag | Omitted side |
 | --- | --- | --- |
-| `minsarApp.bash` on an existing template | Writes the dates of the stage where processing starts (table below) | `auto` |
+| `minsarApp.bash` on an existing template | Writes that date of the stage where processing starts (table below). `auto` is accepted as a value | Template value |
 | `create_template.py` | Writes `asf.startDate` / `endDate` and the matching `miaplpy.load.*` dates in the new template. Concrete dates are also passed to `get_sar_coverage.py --select` and `create_opposite_orbit_template.bash` | `auto` on the template keys. `get_sar_coverage.py` fills its own open side (below) |
 | `get_sar_coverage.py` | Discovery, acquisition counts, and the Vertex URL all use the filled window | S1 start `2016-01-01`, end today. NISAR start `2026-01-01`. ALOS-2 start `2020-01-01`, end `2022-12-31` |
 | `create_opposite_orbit_template.bash` | Forwarded to `get_sar_coverage.py --select` | Not sent, so `get_sar_coverage.py` fills it |
@@ -25,7 +25,7 @@ With neither date flag, `get_sar_coverage.py` keeps a split default: S1 discover
 
 ### `minsarApp.bash`
 
-On a template that already exists, the two flags set the dates of the stage where processing starts (`--start` or `--dostep`; without a step option that is `download`). Only that stage's keys are written; the other stages keep the template's values.
+On a template that already exists, the two flags set the dates of the stage where processing starts (`--start` or `--dostep`; without a step option that is `download`). Each flag writes only its own key: the omitted side and the other stages keep the template's values. The value `auto` opens a side.
 
 | Processing starts at | Keys written | Meaning |
 | --- | --- | --- |
@@ -37,15 +37,17 @@ On a template that already exists, the two flags set the dates of the stage wher
 minsarApp.bash $TE/TamboraSenD134.template --start-date 20240101
 minsarApp.bash $TE/TamboraSenD134.template --start-date 20240101 --start miaplpy
 minsarApp.bash $TE/TamboraSenD134.template --start-date 20240101 --start mintpy
+minsarApp.bash $TE/TamboraSenD134.template --end-date 20261031
+minsarApp.bash $TE/TamboraSenD134.template --start-date 20240101 --end-date auto
 ```
 
-The second command writes `miaplpy.load.startDate = 20240101` and `miaplpy.load.endDate = auto` before the directory name is chosen. The MiaplPy directory then starts at the first SLC on or after `20240101` and runs through the latest SLC on disk. Both flags together keep both bounds.
+The second command writes `miaplpy.load.startDate = 20240101` before the directory name is chosen and leaves `miaplpy.load.endDate` as it is in the template. The MiaplPy directory then starts at the first SLC on or after `20240101`. The fourth command extends the download period: `asf.endDate = 20261031`, `asf.startDate` unchanged. The fifth also clears an end date left in the template.
 
 A download-stage run does not write `miaplpy.load.*`. If the work directory already holds SLCs outside the new period, add `--miaplpy.load.startDate` / `--miaplpy.load.endDate` to clip them.
 
 AOI mode (`minsarApp.bash AOI NAME …`) sends `--start-date` / `--end-date` to `create_template.py`, which writes the download period and the matching `miaplpy.load.*` dates into the new template.
 
-The keys can also be given directly for any start step: `--miaplpy.load.startDate`, `--miaplpy.load.endDate`, `--mintpy.network.startDate`, `--mintpy.network.endDate` (YYYYMMDD). With `--start miaplpy`, a `--miaplpy.load.*` date and the matching `--start-date` / `--end-date` must be the same date.
+The keys can also be given directly for any start step: `--miaplpy.load.startDate`, `--miaplpy.load.endDate`, `--mintpy.network.startDate`, `--mintpy.network.endDate` (YYYYMMDD or `auto`). With `--start miaplpy`, a `--miaplpy.load.*` date and the matching `--start-date` / `--end-date` must be the same date.
 
 ## Other commands that honor the flags
 

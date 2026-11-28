@@ -113,7 +113,7 @@ For common options there are shortcuts:
 
 | Shortcut | Template key it sets |
 |---|---|
-| `--start-date`, `--end-date` | the dates of the stage where processing starts (table below) |
+| `--start-date`, `--end-date` | the dates of the stage where processing starts (table below); a date that is not given keeps the template value |
 | `--exclude-dates 20240619,20240701` | `minsar.excludeDates` |
 | `--range-looks`, `--azimuth-looks` | `topsStack.rangeLooks`, `topsStack.azimuthLooks` (`alos2Stack.*` for ALOS-2) |
 | `--coregistration geometry` (AOI only) | `topsStack.coregistration` |

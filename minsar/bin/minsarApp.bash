@@ -45,10 +45,10 @@ helptext="                                                                      
                                  slc-unpack (ALOS-2): same, but run as a job (compute nodes download at about 110 MiB/s in total; see docs/download_alos2.md) \n\
    --delta-lat [DEG]     download larger error (default 0; bare --delta-lat: 0.2) \n\
    --minsar.excludeDates | --exclude-dates DATES  exclude YYYYMMDD scenes (comma-separated; merges with template) \n\
-   --start-date DATE | --end-date DATE   YYYYMMDD or YYYY-MM-DD. Dates of the stage where processing starts; the omitted side becomes auto \n\
+   --start-date DATE | --end-date DATE   YYYYMMDD, YYYY-MM-DD or auto. Dates of the stage where processing starts; the omitted side keeps the template value \n\
                          download to ifgram: asf.startDate/endDate (TSX, CSK: ssaraopt); --start miaplpy: miaplpy.load.*; --start mintpy: mintpy.network.* \n\
    --<key> VALUE         write any mintpy.*, miaplpy.*, minsar.*, topsStack.*, stripmapStack.* or alos2Stack.* option into the template (key names are checked) \n\
-   --miaplpy.load.startDate | endDate DATE  YYYYMMDD; sets only the MiaplPy load window; the other load date becomes auto \n\
+   --miaplpy.load.startDate | endDate DATE  YYYYMMDD or auto; sets only the MiaplPy load window; the other load date keeps the template value \n\
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
@@ -366,7 +366,7 @@ do
             ;;
         --miaplpy.load.startDate)
             if [[ $# -lt 2 || "$2" == -* ]]; then
-                echo "Error: --miaplpy.load.startDate requires YYYYMMDD." >&2
+                echo "Error: --miaplpy.load.startDate requires YYYYMMDD or auto." >&2
                 exit 1
             fi
             cli_miaplpy_load_start="$2"
@@ -374,7 +374,7 @@ do
             ;;
         --miaplpy.load.endDate)
             if [[ $# -lt 2 || "$2" == -* ]]; then
-                echo "Error: --miaplpy.load.endDate requires YYYYMMDD." >&2
+                echo "Error: --miaplpy.load.endDate requires YYYYMMDD or auto." >&2
                 exit 1
             fi
             cli_miaplpy_load_end="$2"
@@ -393,7 +393,7 @@ do
             ;;
         --start-date)
             if [[ $# -lt 2 || "$2" == -* ]]; then
-                echo "Error: --start-date requires YYYYMMDD or YYYY-MM-DD." >&2
+                echo "Error: --start-date requires YYYYMMDD, YYYY-MM-DD or auto." >&2
                 exit 1
             fi
             cli_start_date="$2"
@@ -401,7 +401,7 @@ do
             ;;
         --end-date)
             if [[ $# -lt 2 || "$2" == -* ]]; then
-                echo "Error: --end-date requires YYYYMMDD or YYYY-MM-DD." >&2
+                echo "Error: --end-date requires YYYYMMDD, YYYY-MM-DD or auto." >&2
                 exit 1
             fi
             cli_end_date="$2"
@@ -460,11 +460,15 @@ normalize_yyyymmdd() {
     local raw="$1"
     local label="$2"
     local compact="$raw"
+    if [[ "$raw" == "auto" ]]; then
+        printf 'auto'
+        return 0
+    fi
     if [[ "$raw" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
         compact="${raw//-/}"
     fi
     if [[ ! "$compact" =~ ^[0-9]{8}$ ]]; then
-        echo "Error: ${label} requires YYYYMMDD or YYYY-MM-DD, got ${raw}" >&2
+        echo "Error: ${label} requires YYYYMMDD, YYYY-MM-DD or auto, got ${raw}" >&2
         return 1
     fi
     if ! python3 -c 'import datetime,sys; datetime.datetime.strptime(sys.argv[1], "%Y%m%d")' "$compact"; then
@@ -484,12 +488,12 @@ fi
 if [[ -n "$cli_end_date" ]]; then
     cli_end_date=$(normalize_yyyymmdd "$cli_end_date" "--end-date") || exit 1
 fi
-if [[ -n "$cli_miaplpy_load_start" && ! "$cli_miaplpy_load_start" =~ ^[0-9]{8}$ ]]; then
-    echo "Error: --miaplpy.load.startDate requires YYYYMMDD, got ${cli_miaplpy_load_start}" >&2
+if [[ -n "$cli_miaplpy_load_start" && ! "$cli_miaplpy_load_start" =~ ^([0-9]{8}|auto)$ ]]; then
+    echo "Error: --miaplpy.load.startDate requires YYYYMMDD or auto, got ${cli_miaplpy_load_start}" >&2
     exit 1
 fi
-if [[ -n "$cli_miaplpy_load_end" && ! "$cli_miaplpy_load_end" =~ ^[0-9]{8}$ ]]; then
-    echo "Error: --miaplpy.load.endDate requires YYYYMMDD, got ${cli_miaplpy_load_end}" >&2
+if [[ -n "$cli_miaplpy_load_end" && ! "$cli_miaplpy_load_end" =~ ^([0-9]{8}|auto)$ ]]; then
+    echo "Error: --miaplpy.load.endDate requires YYYYMMDD or auto, got ${cli_miaplpy_load_end}" >&2
     exit 1
 fi
 # --start-date/--end-date set the dates of the stage where processing starts:
@@ -512,11 +516,11 @@ if [[ "$date_stage" == "miaplpy" ]]; then
     [[ -n "$cli_start_date" && -z "$cli_miaplpy_load_start" ]] && cli_miaplpy_load_start="$cli_start_date"
     [[ -n "$cli_end_date" && -z "$cli_miaplpy_load_end" ]] && cli_miaplpy_load_end="$cli_end_date"
 fi
-# One side only: the other load bound is auto (no clip). Both sides: keep both dates.
-if [[ -n "$cli_miaplpy_load_start" || -n "$cli_miaplpy_load_end" ]]; then
-    [[ -z "$cli_miaplpy_load_start" ]] && cli_miaplpy_load_start="auto"
-    [[ -z "$cli_miaplpy_load_end" ]] && cli_miaplpy_load_end="auto"
+# Each date flag writes only its own key; an omitted side keeps the template value.
+if [[ -n "$cli_miaplpy_load_start" ]]; then
     run_command "set_template_assignment \"${template_file}\" miaplpy.load.startDate ${cli_miaplpy_load_start}"
+fi
+if [[ -n "$cli_miaplpy_load_end" ]]; then
     run_command "set_template_assignment \"${template_file}\" miaplpy.load.endDate ${cli_miaplpy_load_end}"
 fi
 if [[ ( -n "$cli_start_date" || -n "$cli_end_date" ) && "$date_stage" != "miaplpy" ]]; then
@@ -525,8 +529,12 @@ if [[ ( -n "$cli_start_date" || -n "$cli_end_date" ) && "$date_stage" != "miaplp
         create_template_array "$template_file"   # sets search_prefix (asf or ssaraopt)
         date_prefix="$search_prefix"
     fi
-    run_command "set_template_assignment \"${template_file}\" ${date_prefix}.startDate ${cli_start_date:-auto}"
-    run_command "set_template_assignment \"${template_file}\" ${date_prefix}.endDate ${cli_end_date:-auto}"
+    if [[ -n "$cli_start_date" ]]; then
+        run_command "set_template_assignment \"${template_file}\" ${date_prefix}.startDate ${cli_start_date}"
+    fi
+    if [[ -n "$cli_end_date" ]]; then
+        run_command "set_template_assignment \"${template_file}\" ${date_prefix}.endDate ${cli_end_date}"
+    fi
 fi
 [[ ${#cli_looks_args[@]} -gt 0 ]] && run_command "set_template_looks.py \"${template_file}\" ${cli_looks_args[*]}"
 # Explicit --<family>.key value options are written last, so they win over the custom options file and the shortcuts.
