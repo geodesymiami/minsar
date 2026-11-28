@@ -115,6 +115,8 @@ def add_create_runfiles(parser):
                              help='run job_submission.py with --remora option')
     run_parser.add_argument('--ignore_stack', dest='ignore_stack', action='store_true',
                              help='ignores existing stack by temporay renaming /coreg_secondarys to /tmp_coreg_secondarys')
+    run_parser.add_argument('--reference-date', dest='reference_date', metavar='YYYYMMDD', help='stack reference date, overrides topsStack.referenceDate')
+    run_parser.add_argument('--print-stack-options', dest='print_stack_options', action='store_true', help='print the stack options that must stay the same for a stack update and exit')
     return parser
 
 

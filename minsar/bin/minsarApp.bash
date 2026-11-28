@@ -63,6 +63,7 @@ helptext="                                                                      
                                                                                  \n\
    --sleep SECS           sleep seconds before running                           \n\
    --clean-start          rm -rf \$SCRATCHDIR/<project> then recreate work dir   \n\
+                          Sentinel-1 without it: existing stack is updated with new dates \n\
    --queue NAME           SLURM queue (sets QUEUENAME. Default:  QUEUENAME from env)\n\
    --version              print MinSAR and dependency versions (as first argument) \n\
                                                                                  \n\
@@ -165,6 +166,7 @@ cli_command=$(echo "$SCRIPT_NAME $template_print_name ${@:2}")
 #Switches
 chunks_flag=0
 jobfiles_flag=1
+stack_update_flag=0
 orbit_download_flag=1
 
 debug_flag=0
@@ -992,9 +994,36 @@ if [[ $jobfiles_flag == "1" ]]; then
 
     remove_unfixable_partial_swath_dates "$download_dir"
 
-    # clean directory for processing and create jobfiles
     pwd=`pwd`; echo "DIR: $pwd"
-    run_command "run_clean_dir.bash $PWD --runfiles --ifgram --mintpy --miaplpy"
+    reference_date_opt=""
+    if [[ $platform_str == *"SENTINEL-1"* ]]; then
+        # an existing stack is updated with the new dates; only --clean-start removes processed data
+        miaplpy_opt=""; [[ $miaplpy_flag == "1" ]] && miaplpy_opt="--miaplpy"
+        check_stack_completeness.py "$WORK_DIR" --update --mintpy $miaplpy_opt --download-dir "$download_dir"; stack_status=$?
+        # 0: complete, update; 2: no ISCE products, new stack
+        if [[ $stack_status != "0" && $stack_status != "2" ]]; then
+            echo "Existing stack is incomplete: $WORK_DIR/missing_stack_files.txt" | tee -a log
+            exit 1
+        elif [[ $stack_status == "0" ]]; then
+            stack_update_flag=1
+            stack_reference_date=$(get_reference_date)
+            template_reference_date="${template[topsStack.referenceDate]:-auto}"
+            if [[ "$template_reference_date" =~ ^[0-9]{8}$ && "$template_reference_date" != "$stack_reference_date" ]]; then
+                echo "topsStack.referenceDate $template_reference_date differs from reference date of existing stack: $stack_reference_date" | tee -a log
+                exit 1
+            fi
+            if [[ -f stackSentinel_options.txt ]]; then
+                stack_options=$(create_runfiles.py $template_file --print-stack-options | tail -1)
+                if [[ "$stack_options" != "$(cat stackSentinel_options.txt)" ]]; then
+                    echo "Stack options differ from existing stack (stackSentinel_options.txt): $stack_options" | tee -a log
+                    exit 1
+                fi
+            fi
+            reference_date_opt="--reference-date $stack_reference_date"
+        fi
+    else
+        run_command "run_clean_dir.bash $PWD --runfiles --ifgram --mintpy --miaplpy"
+    fi
 
     if [[ $template_file =~ (Tsx|Csk|Env) ]]; then
        BUFFOPT="PYTHONUNBUFFERED=1"
@@ -1003,7 +1032,11 @@ if [[ $jobfiles_flag == "1" ]]; then
         snwe=$(alos2_snwe_from_template) || exit 1
         run_command "get_alos2_swaths.py $snwe \"$WORK_DIR/SLC\" \"$template_file\""
     fi
-    ( run_command "$BUFFOPT create_runfiles.py $template_file --jobfiles --queue $QUEUENAME" ) 2> >(tee out_create_jobfiles.e >&2) | tee out_create_jobfiles.o
+    ( run_command "$BUFFOPT create_runfiles.py $template_file --jobfiles --queue $QUEUENAME $reference_date_opt" ) 2> >(tee out_create_jobfiles.e >&2) | tee out_create_jobfiles.o
+    if [[ $stack_update_flag == "1" ]] && grep -q "No new acquisition found" out_create_jobfiles.o; then
+        echo "No new acquisitions for existing stack, skipping ISCE" | tee -a log
+        ifgram_flag=0
+    fi
 fi
 
 # other looks for a processed dataset (--isce-start looks): write them into the existing configs / run files
@@ -1023,6 +1056,17 @@ if [[ $ifgram_flag == "1" ]]; then
     else
        if platform_is_alos2 "$platform_str" && [[ "$isce_stop_cli_flag" != "1" && -f "$WORK_DIR/run_files_list" ]]; then
            isce_stop=$(wc -l < "$WORK_DIR/run_files_list" | tr -d ' ')
+       fi
+       # run files of a stack update have fewer steps than those of a new stack
+       if [[ $platform_str == *"SENTINEL-1"* && -f "$WORK_DIR/run_files_list" ]] && ! grep -q "unpack_topo_reference" "$WORK_DIR/run_files_list"; then
+           stack_update_flag=1
+       fi
+       if [[ $stack_update_flag == "1" && "$isce_stop_cli_flag" != "1" ]]; then
+           if [[ "$no_mintpy_cli_flag" == "1" ]]; then
+               isce_stop=$(grep -n "merge_reference_secondary_slc" "$WORK_DIR/run_files_list" | cut -d: -f1)
+           else
+               isce_stop=$(wc -l < "$WORK_DIR/run_files_list" | tr -d ' ')
+           fi
        fi
        run_command "run_workflow.bash --start $isce_start --stop $isce_stop"
     fi
@@ -1048,6 +1092,14 @@ if [[ $mintpy_flag == "1" ]]; then
     if [[ $skip_mintpy_flag != "1" ]]; then
         if platform_is_alos2 "$platform_str"; then
             run_command "add_alos2_track_number.py $template_file"
+        fi
+        # an existing ifgramStack.h5 is reused by MintPy unless the stack has new pairs
+        if [[ $platform_str == *"SENTINEL-1"* && ( $stack_update_flag == "1" || ! -f "$mintpy_dir_name/inputs/ifgramStack.h5" ) ]]; then
+            check_stack_completeness.py "$WORK_DIR" --mintpy; stack_status=$?
+            if [[ $stack_status != "0" ]]; then
+                echo "Files needed by MintPy are missing: $WORK_DIR/missing_stack_files.txt" | tee -a log
+                exit 1
+            fi
         fi
         # regenerate jobfile with dated mintpy dir name, then run MintPy
         run_command "create_mintpy_jobfile.py $template_file $mintpy_dir_name"
@@ -1092,6 +1144,14 @@ if [[ $miaplpy_flag == "1" ]]; then
     if [[ $skip_miaplpy_flag != "1" ]]; then
        # remove slcStack.h5 if exist and create miaplpy jobfiles  (FA 8/25: we may want to remove entire miaplpy folder)
 
+       # step 1 loads the SLCs
+       if [[ $platform_str == *"SENTINEL-1"* && ( "$miaplpy_startstep" -eq 1 || ! -f "$miaplpy_dir_name/inputs/slcStack.h5" ) ]]; then
+           check_stack_completeness.py "$WORK_DIR" --miaplpy --download-dir "$download_dir"; stack_status=$?
+           if [[ $stack_status != "0" ]]; then
+               echo "Files needed by MiaplPy are missing: $WORK_DIR/missing_stack_files.txt" | tee -a log
+               exit 1
+           fi
+       fi
        run_command "clean_miaplpy_from_step.bash ${network_dir} --step ${miaplpy_startstep}"
        run_command "create_jobfile_to_generate_miaplpy_jobfiles.py $template_file $miaplpy_dir_name"
        run_command "run_workflow.bash $template_file --jobfile $PWD/create_miaplpy_jobfiles.job"

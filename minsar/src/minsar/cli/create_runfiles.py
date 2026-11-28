@@ -11,13 +11,15 @@ import shutil
 import subprocess
 from minsar.objects import message_rsmas
 from minsar.objects.auto_defaults import PathFind
-from minsar.utils.stack_run import CreateRun
+from minsar.utils.stack_run import CreateRun, stack_options_signature
 import minsar.utils.process_utilities as putils
 from minsar.utils.sar_platform import search_key
 from minsar.job_submission import JOB_SUBMIT
 from minsar.objects.unpack_sensors import Sensors
 
 pathObj = PathFind()
+
+STACK_OPTIONS_FILE = 'stackSentinel_options.txt'
 
 ###############################################
 def convert_subset_lalo_to_boundingBox_string(subset_lalo, delta_lat, delta_lon):
@@ -117,7 +119,8 @@ def main(iargs=None):
     else:
         input_arguments = sys.argv[1::]
 
-    message_rsmas.log(inps.work_dir, os.path.basename(__file__) + ' ' + ' '.join(input_arguments))
+    if not inps.print_stack_options:
+        message_rsmas.log(inps.work_dir, os.path.basename(__file__) + ' ' + ' '.join(input_arguments))
 
     os.chdir(inps.work_dir)
 
@@ -150,6 +153,14 @@ def main(iargs=None):
             inps.template['topsStack.boundingBox'] = get_bbox_from_template(inps, delta_lat=0.0, delta_lon=3)
             print('New topsStack.boundingBox using delta_lat=0.0: ',inps.template['topsStack.boundingBox'])
 
+    if inps.reference_date and inps.prefix == 'tops':
+        inps.template['topsStack.referenceDate'] = inps.reference_date
+
+    inps.Stack_template = pathObj.correct_for_isce_naming_convention(inps)
+    if inps.print_stack_options:
+        print(stack_options_signature(inps.Stack_template))
+        return None
+
     # make run file:
     run_files_dirname = "run_files"
     config_dirnane = "configs"
@@ -161,7 +172,6 @@ def main(iargs=None):
         if os.path.exists(directory):
             shutil.rmtree(directory)
 
-    inps.Stack_template = pathObj.correct_for_isce_naming_convention(inps)
     if inps.ignore_stack and os.path.exists(inps.work_dir + '/coreg_secondarys'):
             shutil.rmtree(inps.work_dir + '/tmp_coreg_secondarys', ignore_errors=True)
             shutil.move(inps.work_dir + '/coreg_secondarys', inps.work_dir + '/tmp_coreg_secondarys' ) 
@@ -175,11 +185,16 @@ def main(iargs=None):
     if inps.ignore_stack and os.path.exists(inps.work_dir + '/tmp_coreg_secondarys'):
             shutil.move(inps.work_dir + '/tmp_coreg_secondarys', inps.work_dir + '/coreg_secondarys' ) 
 
-    if os.path.isfile(run_dir + '/run_06_extract_stack_valid_region'):
-        with open(run_dir + '/run_06_extract_stack_valid_region', 'r') as f:
+    # step number differs between a new stack, a stack update and the coregistration methods
+    for valid_region_file in glob.glob(run_dir + '/run_[0-9][0-9]_extract_stack_valid_region'):
+        with open(valid_region_file, 'r') as f:
             line = f.readlines()
-        with open(run_dir + '/run_06_extract_stack_valid_region', 'w') as f:
+        with open(valid_region_file, 'w') as f:
             f.writelines(['rm -rf ./stack; '] + line )
+
+    if inps.prefix == 'tops':
+        with open(os.path.join(inps.work_dir, STACK_OPTIONS_FILE), 'w') as f:
+            f.write(stack_options_signature(inps.Stack_template) + '\n')
 
     run_file_list = putils.make_run_list(inps.work_dir)
     with open(inps.work_dir + '/run_files_list', 'w') as run_file:

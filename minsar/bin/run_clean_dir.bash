@@ -145,6 +145,10 @@ if [[ $ifgram_flag == "1" ]]; then
    rm -rf baselines coregSLC geom_master Igrams merged offsets refineSecondaryTiming  SLC_crop stdout_* *.{o,e}'
 fi
 
+if [[ $ifgram_flag == "1" ]]; then
+   rm -f stackSentinel_options.txt missing_stack_files.txt
+fi
+
 if [[ $mintpy_flag == "1" ]]; then
     rm -rf mintpy mintpy_*
 fi

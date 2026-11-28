@@ -24,6 +24,33 @@ mpl_logger.setLevel(logging.WARNING)
 pathObj = PathFind()
 ###########################################
 
+# options that do not change the products of an existing stack
+STACK_SIGNATURE_EXCLUDED_OPTIONS = ['reference_date', 'start_date', 'stop_date', 'exclude_dates', 'include_dates', 'text_cmd', 'useGPU', 'num_process', 'num_process4topo']
+
+
+def stack_command_options(stack_template, excluded=()):
+    """Return the stackSentinel.py / stackStripMap.py command line options for the ISCE-named template dict."""
+    command_options = []
+    for item in stack_template:
+        if item in excluded:
+            continue
+        if item in ['useGPU', 'rmFilter', 'nofocus', 'zero', 'applyWaterMask']:
+            if stack_template[item] in ['True', True]:
+                command_options.append('--' + item)
+        elif item in ['bbox', 'swath_num']:
+            command_options.append('--' + item)
+            command_options.append('"{}"'.format(stack_template[item]))
+        elif stack_template[item]:
+            command_options.append('--' + item)
+            command_options.append(stack_template[item])
+    return command_options
+
+
+def stack_options_signature(stack_template):
+    """Return the stack options that must stay the same when a stack is updated, as one string."""
+    return ' '.join(str(x) for x in stack_command_options(stack_template, excluded=STACK_SIGNATURE_EXCLUDED_OPTIONS))
+
+
 
 def _alos2_swath_property(template, key):
     """Return an alos2Stack swath number, or None when the key is unset."""
@@ -93,20 +120,14 @@ class CreateRun:
         self.inps = inps
         self.inps.custom_template_file = inps.custom_template_file
 
-        self.command_options = []
-        for item in inps.Stack_template:
-            if item in ['useGPU', 'rmFilter', 'nofocus', 'zero', 'applyWaterMask']:
-                if inps.Stack_template[item] in ['True', True]:
-                    self.command_options.append('--' + item)
-            elif item in ['bbox', 'swath_num']:
-                self.command_options.append('--' + item)
-                self.command_options.append('"{}"'.format(inps.Stack_template[item]))
-            elif inps.Stack_template[item]:
-                self.command_options.append('--' + item)
-                self.command_options.append(inps.Stack_template[item])
+        self.command_options = stack_command_options(inps.Stack_template)
 
+        # stackSentinel.py updates a stack with coregistered dates; the misregistration inversion needs the old pairs
+        stack_update = inps.prefix == 'tops' and bool(glob.glob(os.path.join(inps.work_dir, 'coreg_secondarys', '[0-9]*')))
         clean_list = pathObj.isce_clean_list()
         for item in clean_list[0]:
+            if stack_update and item in ['misreg', 'stack']:
+                continue
             if os.path.isdir(os.path.join(inps.work_dir, item)):
                 shutil.rmtree(os.path.join(inps.work_dir, item))
 
