@@ -1038,7 +1038,8 @@ Color on displacement). See insarmaps' ARCHITECTURE.md, *Profile Window*.
 - **Every map draws the same arrows.** `buildInsarmapsUrl` names the Horizontal and Vertical datasets of
   insarmaps.log in every map's load URL (`profileHorizontal`, `profileVertical`; `profilePair()`), so the Descending and
   Ascending maps have the button and draw the arrows of the pair too. insarmaps reads them once, at load, and leaves them
-  out of the URLs it writes; `canonicalInsarmapsUrl` drops them, so they never make a URL stale. Without both in the log
+  out of the URLs it writes; `canonicalInsarmapsUrl` drops them, so they never make a URL stale. A map loaded with an
+  insarmaps.log URL as it is (no view to build one from) gets them too (`withProfilePair`). Without both in the log
   no map gets them, and only a Horizontal or Vertical map has the button (insarmaps finds its pair by its name). A map
   of another dataset takes the pair's dates by insarmaps' time slider rule from the dates it was sent, and the pair's
   reference point nearest to the place it was sent, so its arrows equal those of the Horizontal and Vertical maps.
@@ -1049,7 +1050,13 @@ Color on displacement). See insarmaps' ARCHITECTURE.md, *Profile Window*.
   reloading them. Only the active iframe's posts change it; an absent `profile` there is no line. `profileParams()`
   normalizes the values (5 decimals, the defaults left out) for the compares.
 - **Bookmarkable:** `profile`, `profileWidth` and `profileTopography=false` in the overlay URL; every map loads with them.
-  Time Controls' period maps load with the profile too, each drawing the arrows of its period.
+  Only the overlay URL gives the profile: one in insarmaps.log's first line would come back after being removed.
+- **Time Controls:** the period maps load with the profile, each drawing the arrows of its period. Their posts are not
+  synced (that loops), except the point selection and the profile, which the message handler takes at once (before the
+  debounce, which keeps only the last post of any map): a profile drawn, moved or removed in the period map shown becomes
+  the overlay's (`currentMapParams`, `overlayUserDisplay`, the URL) and goes to the other period maps by
+  `insarmaps-set-profile`, never by a reload; a period map that posts another profile (it missed one while it loaded) is
+  sent the overlay's again. The dataset maps get it when Time Controls closes.
 - **Older insarmaps** ignore the names, the message and the parameters: no map has the button.
 
 Measured on the dev app with Tambora's four maps (2026-11-28): the line drawn in the Descending map went to the other
