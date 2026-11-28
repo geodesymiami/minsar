@@ -14,8 +14,6 @@ topsStack.rangeLooks = 15
 mintpy.networkInversion.minTempCoh = 0.55
 mintpy.geocode.laloStep = 0.001,0.001
 mintpy.unwrapError.method = bridging+phase_closure
-miaplpy.subset.lalo = -0.86:-0.81,-91.19:-91.13
-minsar.insarmaps_dataset = DS
 
 [GalapagosSenD128]
 mintpy.subset.lalo = -1.03:0.15,-91.65:-90.9
@@ -23,4 +21,3 @@ topsStack.azimuthLooks = 5
 topsStack.rangeLooks = 20
 mintpy.geocode.laloStep = 0.0010,0.0010
 mintpy.unwrapError.method = bridging+phase_closure
-mintpy.reference.lalo = -0.7,-90.95

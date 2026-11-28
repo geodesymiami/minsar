@@ -135,5 +135,35 @@ class TestPairsMisregEsd(unittest.TestCase):
             self.assertEqual(generic_hits, 0)
 
 
+class TestArgparseUsageError(unittest.TestCase):
+    """A command rejected by argparse must count as a job error."""
+
+    def setUp(self):
+        _bootstrap_stubs()
+        self.cjo = _load_check_job_outputs()
+
+    def tearDown(self):
+        _restore_stubbed_modules()
+
+    def _matches(self, text):
+        check_words_in_file = sys.modules["minsar.job_submission"].check_words_in_file
+        with tempfile.TemporaryDirectory() as td:
+            ef = os.path.join(td, "run_14_geocode_los_0__1.e")
+            with open(ef, "w", encoding="utf-8") as f:
+                f.write(text)
+            return [s for s in self.cjo.ARGPARSE_ERROR_STRINGS if check_words_in_file(ef, s)]
+
+    def test_geocode_bbox_usage_error_is_matched(self):
+        text = (
+            "usage: geocode.py [-h] -ref_date_stack_track REF_DATE_STACK_TRACK -dem DEM\n"
+            "                  -input INPUT [-bbox BBOX]\n"
+            "geocode.py: error: argument -bbox: expected one argument\n"
+        )
+        self.assertEqual(self._matches(text), ["error: argument"])
+
+    def test_clean_stderr_is_not_matched(self):
+        self.assertEqual(self._matches("geocode finished, no error reported\n"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

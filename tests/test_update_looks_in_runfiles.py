@@ -44,6 +44,30 @@ class TestUpdateLooksInRunfiles(unittest.TestCase):
                              "unwrap : \ndefomax : 2\nrlks : 40\nalks : 10\nmethod : whirlwind\n")
             self.assertEqual((work / "configs" / "config_reference").read_text(), "topo : \n")
 
+    def test_cached_mintpy_metadata_is_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = self.project(tmp)
+            stale = [work / "reference" / "data.rsc", work / "merged" / "geom_reference" / "hgt.rdr.rsc",
+                     work / "merged" / "interferograms" / "20160605_20160629" / "filt_fine.unw.rsc"]
+            keep = [work / "reference" / "IW1.xml", work / "merged" / "geom_reference" / "hgt.rdr"]
+            for path in stale + keep:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("ALOOKS 5\n")
+            self.assertEqual(ul.main([str(work / "t.template"), "--work-dir", str(work)]), 0)
+            self.assertEqual([path.exists() for path in stale], [False, False, False])
+            self.assertEqual([path.exists() for path in keep], [True, True])
+
+    def test_cached_mintpy_metadata_is_removed_alos2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = self.alos2_project(tmp)
+            stale = work / "dates_resampled" / "200107" / "data.rsc"
+            keep = work / "dates_resampled" / "200107" / "insar" / "200107_5rlks_28alks.hgt.rsc"
+            for path in (stale, keep):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("ALOOKS 28\n")
+            self.assertEqual(ul.main([str(work / "t.template"), "--work-dir", str(work)]), 0)
+            self.assertEqual((stale.exists(), keep.exists()), (False, True))
+
     def test_isce_start_after_the_first_looks_step_is_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = self.project(tmp)

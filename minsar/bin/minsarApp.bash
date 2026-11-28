@@ -60,8 +60,6 @@ helptext="                                                                      
    --no-mintpy --miaplpy use only miaplpyApp.py                                  \n\
                                                                                  \n\
    --no-orbit-download   don't download orbits prior to jobfile creation         \n\
-   --opposite-orbit [--no-opposite-orbit]  run opposite-orbit step (default: off)       \n\
-   --horzvert [--no-horzvert]       run horzvert post-step after MiaplPy (default: off) \n\
                                                                                  \n\
    --sleep SECS           sleep seconds before running                           \n\
    --clean-start          rm -rf \$SCRATCHDIR/<project> then recreate work dir   \n\
@@ -110,12 +108,7 @@ if [[ -n "${1-}" && -n "${2-}" && "$1" != --* && "$1" != *".template" && "$2" !=
   exec python3 "${SCRIPT_DIR}/../scripts/minsarapp_aoi_entry.py" "$@"
 fi
 
-# AOI create_template pair (immutable readonly in this shell; nested opposite pass re-sent via env on run_command).
-first_orbit_template_file="${MINSAR_FIRST_ORBIT_TEMPLATE_FILE:-}"
-opposite_orbit_template_file="${MINSAR_OPPOSITE_ORBIT_TEMPLATE:-}"
 cli_command_aoi="${MINSAR_CLI_COMMAND_AOI:-}"
-
-readonly first_orbit_template_file opposite_orbit_template_file
 unset MINSAR_FIRST_ORBIT_TEMPLATE_FILE MINSAR_OPPOSITE_ORBIT_TEMPLATE MINSAR_CLI_COMMAND_AOI
 
 PROJECT_NAME=$(basename -- "$1" | awk -F ".template" '{print $1}')
@@ -168,13 +161,6 @@ else
 fi
 echo "$(date +"%Y%m%d:%H-%M") * $log_invocation" | tee -a "${WORK_DIR}"/log
 cli_command=$(echo "$SCRIPT_NAME $template_print_name ${@:2}")
-if ! [[ -v cli_command_first ]]; then
-  cli_command_first=$cli_command
-  export cli_command_first
-else
-  cli_command_opposite_orbit=$cli_command
-  export cli_command_opposite_orbit
-fi
 
 #Switches
 chunks_flag=0
@@ -202,8 +188,6 @@ dem_flag=1
 ifgram_flag=1
 mintpy_flag=1
 miaplpy_flag=0
-opposite_orbit_flag=0
-horzvert_flag=0
 
 download_method="burst2stack"
 download_method_cli_flag=0
@@ -325,22 +309,6 @@ do
             ;;
         --no-upload)
             upload_flag=0
-            shift
-            ;;
-        --opposite-orbit)
-            opposite_orbit_flag=1
-            shift
-            ;;
-        --no-opposite-orbit)
-            opposite_orbit_flag=0
-            shift
-            ;;
-        --horzvert)
-            horzvert_flag=1
-            shift
-            ;;
-        --no-horzvert)
-            horzvert_flag=0
             shift
             ;;
         --no-orbit-download)
@@ -703,8 +671,6 @@ if [[ $stopstep == "download" ]]; then
     ifgram_flag=0
     mintpy_flag=0
     miaplpy_flag=0
-    horzvert_flag=0
-    opposite_orbit_flag=0
 elif [[ $stopstep == "preprocess" ]]; then
     dem_flag=0
     jobfiles_flag=0
@@ -716,27 +682,16 @@ elif [[ $stopstep == "dem" ]]; then
     ifgram_flag=0
     mintpy_flag=0
     miaplpy_flag=0
-    horzvert_flag=0
-    opposite_orbit_flag=0
 elif [[ $stopstep == "jobfiles" ]]; then
     ifgram_flag=0
     mintpy_flag=0
     miaplpy_flag=0
-    horzvert_flag=0
-    opposite_orbit_flag=0
 elif [[ $stopstep == "ifgram" ]]; then
     mintpy_flag=0
     miaplpy_flag=0
-    horzvert_flag=0
-    opposite_orbit_flag=0
 elif [[ $stopstep == "mintpy" ]]; then
     miaplpy_flag=0
-    horzvert_flag=0
-    opposite_orbit_flag=0
-elif [[ $stopstep == "miaplpy" ]]; then
-    horzvert_flag=0
-    opposite_orbit_flag=0
-elif [[ $stopstep != "" ]]; then
+elif [[ $stopstep != "" && $stopstep != "miaplpy" ]]; then
     echo "stopstep received value of "${stopstep}". Exiting."
     exit 1
 fi
@@ -847,8 +802,8 @@ fi
 
 echo "Switches: platform: <$platform_str> download_method: <$download_method> download_dir: <$download_dir> burst_download: <$burst_download_flag>  chunks: <$chunks_flag>"
 echo "Flags for processing steps:"
-echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps opposite_orbit horzvert"
-echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag        $opposite_orbit_flag        $horzvert_flag"
+echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps"
+echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag"
 
 echo ""
 [[ "$ifgram_flag" == "1" ]] && echo "ISCE steps to process: $isce_start-$isce_stop"
@@ -1205,31 +1160,8 @@ if [[ $miaplpy_flag == "1" ]]; then
 fi
 
 ########################
-#   Opposite orbit (post MiaplPy)
-########################
-if [[ $opposite_orbit_flag == "1" ]]; then
-    echo "Running minsarApp.bash for opposite orbit ..."
-    reduced_args="$(get_modified_command_line_for_opposite_orbit)"
-    run_command "${SCRIPT_DIR}/${SCRIPT_NAME} $opposite_orbit_template_file $reduced_args"
-fi
-
-########################
-#   Horzvert 
-########################
-if [[ $horzvert_flag == "1" ]]; then
-    ref_lalo="$(get_ref_lalo_from_template_file)"
-    if [[ mintpy_flag == "1" ]]; then
-       opp_mintpy_template="$opposite_orbit_template_file"
-       cmd="horzvert_timeseries.bash ${template_file%.template}/mintpy ${opp_mintpy_template%.template}/mintpy"
-       run_command "$cmd"
-    fi
-fi
-
-########################
 #   Summarize results 
 ########################
-reduced_args="${reduced_args:-}"
-footer_cmd_opposite="${SCRIPT_NAME} $(abbrev_path "$opposite_orbit_template_file") $reduced_args"
 
 echo "Yup! That's all from minsarApp.bash."
 echo
@@ -1237,9 +1169,6 @@ echo
 echo "### Files produced: ###"
 
 print_summary --filesize "$template_file"
-if [[ $opposite_orbit_flag == "1" ]]; then
-   print_summary --filesize  "$opposite_orbit_template_file"
-fi
 
 # AOI entry: replay the invocation the user typed. Template-first: the stack command.
 if [[ -n "${cli_command_aoi:-}" ]]; then
@@ -1250,13 +1179,4 @@ else
     echo "### Command: $cli_command"
 fi
 print_summary "$template_file" "$mintpy_flag" "$miaplpy_flag"
-
-if [[ $opposite_orbit_flag == "1" ]]; then
-   if [[ -n "${cli_command_aoi:-}" ]]; then
-      echo
-      echo "#################################"
-   fi
-   echo "### Command: $footer_cmd_opposite"
-   print_summary "$opposite_orbit_template_file" "$mintpy_flag" "$miaplpy_flag"
-fi
 
