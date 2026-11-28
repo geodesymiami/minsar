@@ -8,6 +8,8 @@ This document complements [architecture_docs/BURST_DOWNLOAD.md](../architecture_
 
 Before writing `SLC/run_burst2stack`, [`burst_download.bash`](../minsar/scripts/burst_download.bash) drops dates that match the project **relative orbit** and whose download extent **latitude overlaps** `lat_sn` (via [`exclude_acquisitions.py`](../minsar/utils/exclude_acquisitions.py)). Matching dates are never fetched. This is separate from template `minsar.excludeDates` (post-download delete) and from MPC `remove_problem_data.py` / burst2safe `date_to_remove`.
 
+At the same place it drops dates whose bursts start between 2025-04-29 19:40:10 and 2025-05-01 19:33:34 UTC (degraded burst synchronisation, MPC disclaimer #273), so they are not downloaded. The window is defined once, in [`remove_problem_data.py`](../minsar/scripts/remove_problem_data.py), which still removes such data found in the download directory.
+
 ## burst_download.bash: AOI vs burst footprints
 
 After all per-date `burst2stack` commands finish, `minsar/scripts/burst_download.bash` converts the **original** AOI extent (`extent_orig` from your polygon, not the overlap-extension padding) to S:N,W:E bounds and runs:
