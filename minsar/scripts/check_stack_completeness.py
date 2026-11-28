@@ -20,6 +20,7 @@ MAX_PATHS_SHOWN = 5
 EXIT_COMPLETE = 0
 EXIT_INCOMPLETE = 1
 EXIT_NO_PRODUCTS = 2
+EXIT_COMPLETE_NO_NEW_DATES = 3
 
 EXAMPLES = """Examples:
   check_stack_completeness.py $PWD --update --mintpy --download-dir $PWD/BURST
@@ -30,7 +31,7 @@ EXAMPLES = """Examples:
 
 def create_parser():
     """Return the command line parser."""
-    parser = argparse.ArgumentParser(description='Check that the stack files needed by a step exist. Exit 0 complete, 1 incomplete, 2 no ISCE products.', epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description='Check that the stack files needed by a step exist. Exit 0 complete, 1 incomplete, 2 no ISCE products, 3 complete and no new dates (--update).', epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('work_dir', metavar='WORK_DIR', type=Path, help='project directory')
     parser.add_argument('--update', action='store_true', help='files needed to add new dates to the stack')
     parser.add_argument('--mintpy', action='store_true', help='files loaded by MintPy')
@@ -296,6 +297,13 @@ def main(iargs=None):
     missing_file = work_dir / MISSING_FILES_FILE
     if report.missing_count() == 0:
         missing_file.unlink(missing_ok=True)
+        stack_dates = sorted(set(dates) | ({ref_date} if ref_date else set()))
+        available = safe_dates(download_dir)
+        if inps.update and available and not available - set(stack_dates):
+            message = f'complete, no new dates (stack: {len(stack_dates)} dates, last {stack_dates[-1]}; {download_dir.name}: {len(available)} dates)'
+            print(f'check_stack_completeness.py: {message}')
+            write_log(work_dir, [f'{command}: {message}'])
+            return EXIT_COMPLETE_NO_NEW_DATES
         print('check_stack_completeness.py: complete')
         write_log(work_dir, [command + ': complete'])
         return EXIT_COMPLETE

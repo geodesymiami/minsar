@@ -1009,8 +1009,11 @@ if [[ $jobfiles_flag == "1" ]]; then
         miaplpy_opt=""; [[ $miaplpy_flag == "1" ]] && miaplpy_opt="--miaplpy"
         stack_status=0
         check_stack_completeness.py "$WORK_DIR" --update --mintpy $miaplpy_opt --download-dir "$download_dir" || stack_status=$?
-        # 0: complete, update; 1: incomplete, 2: no ISCE products: new stack
-        if [[ $stack_status != "0" ]]; then
+        # 0: complete, update; 1: incomplete, 2: no ISCE products: new stack; 3: complete, no new dates
+        if [[ $stack_status == "3" ]]; then
+            echo "No new data since the last run: nothing to process" | tee -a log
+            exit 0
+        elif [[ $stack_status != "0" ]]; then
             [[ $stack_status == "1" ]] && echo "Existing stack is incomplete, creating new stack: $WORK_DIR/missing_stack_files.txt" | tee -a log
             run_command "run_clean_dir.bash $PWD --runfiles --ifgram --mintpy --miaplpy"
         else
@@ -1041,11 +1044,14 @@ if [[ $jobfiles_flag == "1" ]]; then
         snwe=$(alos2_snwe_from_template) || exit 1
         run_command "get_alos2_swaths.py $snwe \"$WORK_DIR/SLC\" \"$template_file\""
     fi
-    ( run_command "$BUFFOPT create_runfiles.py $template_file --jobfiles --queue $QUEUENAME $reference_date_opt" ) 2> >(tee out_create_jobfiles.e >&2) | tee out_create_jobfiles.o
+    create_runfiles_status=0
+    ( run_command "$BUFFOPT create_runfiles.py $template_file --jobfiles --queue $QUEUENAME $reference_date_opt" ) 2> >(tee out_create_jobfiles.e >&2) | tee out_create_jobfiles.o || create_runfiles_status=$?
+    # stackSentinel.py found no date to add (new SAFE outside the date window, excluded or not covering the bbox)
     if [[ $stack_update_flag == "1" ]] && grep -q "No new acquisition found" out_create_jobfiles.o; then
-        echo "No new acquisitions for existing stack, skipping ISCE" | tee -a log
-        ifgram_flag=0
+        echo "No new data since the last run: nothing to process" | tee -a log
+        exit 0
     fi
+    [[ $create_runfiles_status == "0" ]] || exit 1
 fi
 
 # other looks for a processed dataset (--isce-start looks): write them into the existing configs / run files
