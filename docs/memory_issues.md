@@ -24,7 +24,32 @@ Findings:
 
 ## topsStack
 
-No out-of-memory case yet. Memory already scales with the number of bursts (`num_memory_units`, per-burst slopes `s_memory` in MB per burst in `job_defaults.cfg`). To do: measure the size of one burst SLC and express the slopes per 0.1 GB.
+Stampede3 skx-dev: 48 cores and 191 GB per node. Only step 14 `merge_burst_igram` has run out of memory. Its row in `job_defaults.cfg` is `c_memory = 2000`, `s_memory = 334`, `num_threads = 1`.
+
+| Dataset | Bursts | Swaths | Merged full-res size | Looks (rg, az) | Step 14: tasks, nodes, tasks per node | Peak per task (median, max) | Memory needed per node | Result |
+|---|---|---|---|---|---|---|---|---|
+| GalapagosSenD128 (SLC download, 2026-11-27) | 28 | 3 | 67395 x 15844 | 20, 5 | 66, 2, 48 | 7.0 GB on the node that survived | 337 GB | 48 of 66 tasks `signal 11` (all 48 on the first node; the 18 on the second node finished) |
+| qbad_GalapagosSenD128 (2026-03-30) | 18 | 2 | 44353 x 13565 | 20, 5 | 1550, 9, 93 | 4.4 GB max | 407 GB | 1527 of 1550 tasks `signal 11` |
+| good_GalapagosSenD128 (burst download) | 17 | 2 | 44409 x 12221 | 20, 5 | 1322, 14, 48 | 4.2, 4.2 GB | 200 GB | OK (at the limit) |
+| GalapagosSenA106 | 17 | 2 | 47565 x 12229 | 15, 5 | 34, 1, 34 | 4.6, 4.6 GB | 155 GB | OK |
+| iMissingBurstsSLCsGalapagosSenD128 | 28 | 3 | 67396 x 15849 | 16, 4 | 18, 1, 18 | 7.1, 7.1 GB | 127 GB | OK |
+| MaunaLoaSenA124 | 26 | 3 | 67565 x 13106 | 15, 4 | 46, 1, 16 | 6.6, 6.6 GB | 106 GB | OK |
+| NorthChilesSenA120 (q) | 14 | 2 | 44392 x 10419 | 16, 4 | 669, 9, 48 | 3.5, 3.5 GB | 167 GB | OK |
+| KraflaSenD111 | 12 | 2 | 47337 x 8695 | 16, 4 | 466, 5, 48 | 3.2, 3.2 GB | 155 GB | OK |
+| HawaiiSenA124 | 7 | 2 | 47721 x 5523 | 24, 6 | 1370, 15, 48 | 1.9, 1.9 GB | 91 GB | OK |
+| ChilesBigSenD142 | 4 | 1 | 23771 x 5532 | 240, 60 | 3107, 1, 48 | 1.1, 1.1 GB | 52 GB | OK |
+| BigBulusanSenA69 | 2 | 1 | 23668 x 2848 | 16, 4 | 246, 3, 48 | 0.57, 0.57 GB | 27 GB | OK |
+
+Peak memory of the other steps in GalapagosSenD128 (28 bursts): step 9 `fullBurst_geo2rdr` 0.9 GB, step 10 `fullBurst_resample` 1.1 GB, step 12 `merge_reference_secondary_slc` 1.6 GB, step 13 `generate_burst_igram` 1.5 GB, step 15 `filter_coherence` 0.7 GB. Step 16 `unwrap` not measured.
+
+Findings:
+
+- Step 14 peak memory is about 250 MB per burst (245 to 290 over 60 datasets with 1 to 28 bursts), independent of looks and with almost no spread between tasks.
+- Tasks per 191 GB node = `191000 / (250 * bursts)`: 27 for 28 bursts, 44 for 17 bursts. With 48 tasks per node the limit is about 15 bursts; good_GalapagosSenD128 (17 bursts) passed only because not all tasks peak at once.
+- The `job_defaults.cfg` estimate (2000 + 334 per burst = 11.4 GB for 28 bursts) is on the safe side for step 14, but it is ignored (see below).
+- The estimates for the other steps are far too high: 22.8 GB for step 12 and 24.1 GB for step 13 at 28 bursts, against 1.6 and 1.5 GB measured. Enforcing them unchanged would cut these steps to 8 tasks per node.
+- Burst download keeps the stack small (17 bursts, IW1 and IW2). SLC download with the bounding box derived from `mintpy.subset.lalo` (longitude widened by 3 degrees) processed all three swaths (28 bursts).
+- A failed task wrote `fine.int` but not `fine.int.xml`, the task and the SLURM job ended with exit 0, and the error only showed in step 15 (`FileNotFoundError: ...fine.int.xml`).
 
 ## How memory is set today
 
@@ -37,10 +62,13 @@ No out-of-memory case yet. Memory already scales with the number of bursts (`num
 
 - Python `MemoryError`, or numpy `failed to map segment from shared object`: task exits 1.
 - GDAL `ERROR 2: ...gdalrasterblock.cpp, 1102: cannot allocate N bytes` and `GetBlockRef failed`: **task exits 0**, SLURM says `COMPLETED`, output blocks are missing. Printing stops after 1000 messages.
-- `check_job_outputs.py` does not detect the GDAL signature (plain `ERROR` is not in `error_strings`).
+- topsStack `mergeBursts.py`: `Command terminated by signal 11` in the `*.time_log`, **exit status 0**, SLURM says `COMPLETED`. Nothing in the `.e` file.
+- `check_job_outputs.py` does not detect the GDAL signature (plain `ERROR` is not in `error_strings`) and does not read the `*.time_log` files.
 
 ## To do
 
 - Per step, peak memory (`Maximum resident set size` in `run_files/run_NN_*__*.time_log`) against data size (`width * length * 8` bytes from the `*.slc.xml` files, summed over swaths and frames), including multi-swath, multi-frame and stripmap stacks.
 - Steps 7 to 16, and dependence on looks.
 - Make `split_multi_node_jobs` set tasks per node from memory, and give alosStack a real data size instead of `--numMemoryUnits 8`.
+- topsStack: recalibrate `s_memory` of steps 12, 13 and 15 before enforcing memory; measure step 16 `unwrap`.
+- `summarize_resource_usage.py`: write `walltimes_memory.log` also for failed runs, with the number of failed tasks per step, so that peaks from memory-starved tasks are not used as measurements.
