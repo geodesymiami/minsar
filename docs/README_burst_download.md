@@ -37,7 +37,7 @@ It inspects each `SLC/*.SAFE` against the **original** AOI bbox (`extent_orig`):
 **Repair:**
 
 1. **Lon-only extension** — widen W and E only (lat unchanged) in steps of `0.02` deg up to `0.15` deg; re-fetch ASF listing; remove and re-run `burst2stack` for affected dates. Log: `SLC/burst2stack_lon_extension.log`. Final stacking extent: `SLC/extent_stack.txt`.
-2. **Azimuth trim / homogenize** — re-run `burst2stack` for dates with extra azimuth bursts or inconsistent burst counts using `extent_final` (lon from `extent_stack`, lat from `extent_orig`).
+2. **Azimuth trim / homogenize** — re-run `burst2stack` with `extent_final` for dates with inconsistent burst counts, and, only when the extent was extended in this run, for dates with extra azimuth bursts. Without an extension, dates listed in `SLC/dates_extra_azimuth_bursts.txt` are left as downloaded.
 3. **Drop unfixable burst-count dates** — if a date is still listed in **`SLC/dates_inconsistent_burst_count.txt`** after homogenization (ASF has no additional bursts in the AOI), it is appended to **`SLC/dates_unfixable_partial_swath.txt`**, removed from **`SLC/`**, and logged in **`SLC/removed_bursts_missing.txt`** (e.g. `20260601 missing=inconsistent_burst_count`).
 4. **`check_file_size.py SLC`** — report any remaining burst-count outliers (warning only).
 

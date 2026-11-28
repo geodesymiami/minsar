@@ -755,12 +755,15 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
 
     echo "$extent_stack" > "$slc_dir/extent_stack.txt"
 
-    # Re-stack dates with extra along-track bursts or inconsistent burst counts using tight lat extent
+    # Re-stack dates with inconsistent burst counts, and after an extent extension also dates with
+    # extra along-track bursts. Without an extension the re-stack would repeat the same download.
     extent_final="$extent_stack"
     mapfile -t trim_ymds < <(
         {
             _extract_coverage_dates "$inconsistent_burst_file"
-            _extract_coverage_dates "$extra_azimuth_file"
+            if [[ "$extent_final" != "$extent_orig" ]]; then
+                _extract_coverage_dates "$extra_azimuth_file"
+            fi
         } | sort -u
     )
 
