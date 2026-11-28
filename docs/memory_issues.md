@@ -44,7 +44,7 @@ Peak memory of the other steps in GalapagosSenD128 (28 bursts): step 9 `fullBurs
 
 Findings:
 
-- Step 14 peak memory is about 250 MB per burst (245 to 290 over 60 datasets with 1 to 28 bursts), independent of looks and with almost no spread between tasks.
+- Step 14 peak memory is about 250 MB per burst (245 to 270 for 6 or more bursts, up to 330 for 1 or 2 bursts; about 70 datasets), independent of looks and with almost no spread between tasks.
 - Tasks per 191 GB node = `191000 / (250 * bursts)`: 27 for 28 bursts, 44 for 17 bursts. With 48 tasks per node the limit is about 15 bursts; good_GalapagosSenD128 (17 bursts) passed only because not all tasks peak at once.
 - The `job_defaults.cfg` estimate (2000 + 334 per burst = 11.4 GB for 28 bursts) is on the safe side for step 14, but it is ignored (see below).
 - The estimates for the other steps are far too high: 22.8 GB for step 12 and 24.1 GB for step 13 at 28 bursts, against 1.6 and 1.5 GB measured. Enforcing them unchanged would cut these steps to 8 tasks per node.
