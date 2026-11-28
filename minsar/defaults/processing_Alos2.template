@@ -43,6 +43,7 @@ mintpy.network.minCoherence          = 0.25  #[0.0-1.0], auto for 0.7
 mintpy.network.keepMinSpanTree       = yes   #[yes / no], auto for yes, keep interferograms in Min Span Tree network
 mintpy.reference.minCoherence        = 0.45     #[0.0-1.0], auto for 0.85, minimum coherence for auto method
 mintpy.troposphericDelay.method      = auto   # pyaps  #[pyaps / height_correlation / base_trop_cor / no], auto for pyaps
+mintpy.topographicResidual.excludeDate = no   # [20070321 / txtFile / no], auto for exclude_date.txt ## no because of MintPy bug
 mintpy.networkInversion.minTempCoh   = 0.6 #[0.0-1.0], auto for 0.7, min temporal coherence for mask
 mintpy.deramp                        = linear  #[no / linear / quadratic], auto for no - no ramp will be removed
 ######################################################
