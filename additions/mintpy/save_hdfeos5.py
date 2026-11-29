@@ -89,8 +89,9 @@ def prep_metadata(ts_file, geom_file, template=None, print_msg=True):
     meta.update(unavco_meta)
 
     # the directory wins over looks inherited from an input HDFEOS file
-    if he5_method_filename_token(meta['post_processing_method']) == 'mintpy':
-        looks = mintpy_dir_looks(ts_file) or meta.get('post_processing_looks')
+    method = he5_method_filename_token(meta['post_processing_method'])
+    if method in ('mintpy', 'miaplpy'):
+        looks = dir_looks(ts_file, method) or meta.get('post_processing_looks')
         if looks:
             meta['post_processing_looks'] = looks
     else:
@@ -360,11 +361,10 @@ def he5_method_filename_token(value) -> str:
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
 
 
-def mintpy_dir_looks(path):
-    """<azimuthLooks>-<rangeLooks> from a mintpy_<az>_<rg>[_...] directory in path, or None."""
+def dir_looks(path, method):
+    """<az>-<rg> (MintPy looks, MiaplPy window) from a <method>_<az>-<rg>[_...] directory in path, or None."""
     for part in os.path.abspath(path).split(os.sep):
-        # 1-3 digits: dated legacy directories (mintpy_201801_201810) carry no looks
-        match = re.match(r'mintpy_([0-9]{1,3})_([0-9]{1,3})(_|$)', part)
+        match = re.match(rf'{method}_([0-9]{{1,3}})-([0-9]{{1,3}})(_|$)', part)
         if match:
             return f'{match.group(1)}-{match.group(2)}'
     return None
@@ -383,8 +383,8 @@ def get_output_filename(
     SW = metadata['beam_mode']
     orbit_direction_str = get_orbit_direction_str(metadata)
     method_str = he5_method_filename_token(metadata.get('post_processing_method', 'MintPy'))
-    if method_str == 'mintpy' and metadata.get('post_processing_looks'):
-        method_str = f"mintpy-{metadata['post_processing_looks']}"
+    if method_str in ('mintpy', 'miaplpy') and metadata.get('post_processing_looks'):
+        method_str = f"{method_str}_{metadata['post_processing_looks']}"
     if metadata['beam_swath']:
         SW += str(metadata['beam_swath'])
     RELORB = "{:03d}".format(int(metadata['relative_orbit']))
@@ -408,9 +408,9 @@ def get_output_filename(
             )
 
     if suffix:
-        outName = f'{SAT}_{orbit_direction_str}_{RELORB}_{method_str}_{DATE1}_{DATE2}_{suffix}.he5'
+        outName = f'{SAT}_{orbit_direction_str}_{RELORB}_{method_str}_{DATE1}-{DATE2}_{suffix}.he5'
     else:
-        outName = f'{SAT}_{orbit_direction_str}_{RELORB}_{method_str}_{DATE1}_{DATE2}.he5'
+        outName = f'{SAT}_{orbit_direction_str}_{RELORB}_{method_str}_{DATE1}-{DATE2}.he5'
 
     if subset_mode:
         print('Subset mode is enabled, put subset range info in output filename.')

@@ -677,7 +677,7 @@ function list_slcstack_load_dates() {
 
 ###########################################
 function get_date_str() {
-# YYYYMM_YYYYMM from first/last SLC date that would be loaded into slcStack.h5.
+# YYYYMM-YYYYMM from first/last SLC date that would be loaded into slcStack.h5.
     local start_date end_date date_str
     local -a dates=()
     mapfile -t dates < <(list_slcstack_load_dates)
@@ -687,7 +687,7 @@ function get_date_str() {
     fi
     start_date="${dates[0]}"
     end_date="${dates[-1]}"
-    date_str="${start_date:0:6}_${end_date:0:6}"
+    date_str="${start_date:0:6}-${end_date:0:6}"
     echo "$date_str"
 }
 
@@ -706,19 +706,20 @@ function get_mintpy_date_str() {
         echo "ERROR: no merged/SLC dates in the miaplpy.load and mintpy.network date windows" >&2
         return 1
     fi
-    echo "${kept[0]:0:6}_${kept[-1]:0:6}"
+    echo "${kept[0]:0:6}-${kept[-1]:0:6}"
 }
 
 ###########################################
 function get_miaplpy_dir_name() {
-# assign miaplpyDir.Addition  lalo,dirname or 'miaplpy' for 'auto'
+# miaplpy_<azimuthWindow>-<rangeWindow> (get_miaplpy_window_str), followed by date, lalo or name per miaplpyDir.addition; nothing for 'auto'
+# save_hdfeos5.py reads the window for the he5 name from this directory name.
 # Appends _exMMDD-MMDD when excludeSeason is set (template only; not from disk).
 # Appends get_product_suffix (minsar.product.suffix) after that.
 date_str=$(get_date_str)
 if [ -z ${template[minsar.miaplpyDir.addition]} ] || [ ${template[minsar.miaplpyDir.addition]} == "auto" ]; then
-   miaplpy_dir_name="miaplpy"
+   miaplpy_dir_name=miaplpy_$(get_miaplpy_window_str)
 elif [ ${template[minsar.miaplpyDir.addition]} == "date" ]; then
-   miaplpy_dir_name=miaplpy_${date_str}
+   miaplpy_dir_name=miaplpy_$(get_miaplpy_window_str)_${date_str}
 elif [ ${template[minsar.miaplpyDir.addition]} == "lalo" ]; then
    if  [ ! -z ${template[miaplpy.subset.lalo]} ]; then
        subset_lalo="${template[miaplpy.subset.lalo]}"
@@ -735,17 +736,36 @@ elif [ ${template[minsar.miaplpyDir.addition]} == "lalo" ]; then
    lon_min=${lon_array[0]}
    lon_max=${lon_array[1]}
    lalo_str=$(printf "%.2f_%.2f_%.2f_%.2f\n" "$lat_min" "$lat_max" "$lon_min" "$lon_max")
-   miaplpy_dir_name="miaplpy_${lalo_str}_$date_str"
+   miaplpy_dir_name="miaplpy_$(get_miaplpy_window_str)_${lalo_str}_$date_str"
 else
-   miaplpy_dir_name=miaplpy_"${template[minsar.miaplpyDir.addition]}"_${date_str}
+   miaplpy_dir_name=miaplpy_$(get_miaplpy_window_str)_"${template[minsar.miaplpyDir.addition]}"_${date_str}
 fi
 unset IFS
 echo "${miaplpy_dir_name}$(get_exclude_season_suffix)$(get_product_suffix)"
 }
 ###########################################
+function cfg_value() {
+# Value of KEY in a "key = value" cfg FILE (last occurrence).
+awk -F= -v key="$2" '{k=$1; gsub(/[ \t]/,"",k)} k==key {v=$2; gsub(/[ \t]/,"",v); print v}' "$1" | tail -1
+}
+###########################################
+function get_miaplpy_window_str() {
+# <azimuthWindow>-<rangeWindow> of the MiaplPy SHP search, for the MiaplPy directory name.
+# auto or unset gives the default of miaplpyApp_auto.cfg.
+local name value azimuth range
+for name in azimuthWindow rangeWindow; do
+    value="${template[miaplpy.inversion.${name}]:-auto}"
+    if [[ "$value" == "auto" || "$value" == "None" ]]; then
+        value=$(cfg_value "${MINSAR_HOME}/additions/miaplpy/miaplpyApp_auto.cfg" "miaplpy.inversion.${name}")
+    fi
+    [[ "$name" == "azimuthWindow" ]] && azimuth="$value" || range="$value"
+done
+echo "${azimuth}-${range}"
+}
+###########################################
 function get_looks_str() {
-# <azimuthLooks>_<rangeLooks> of the ISCE stack, for the MintPy directory name.
-# auto or unset gives the default: alos2Stack 28_5 (ISCE ScanSAR), topsStack and stripmapStack from minsar_template_defaults.cfg.
+# <azimuthLooks>-<rangeLooks> of the ISCE stack, for the MintPy directory name.
+# auto or unset gives the default: alos2Stack 28-5 (ISCE ScanSAR), topsStack and stripmapStack from minsar_template_defaults.cfg.
 local prefix="topsStack" azimuth range name value
 if platform_is_alos2 "${template[asf.platform]:-}"; then
     prefix="alos2Stack"
@@ -758,16 +778,16 @@ for name in azimuthLooks rangeLooks; do
         if [[ "$prefix" == "alos2Stack" ]]; then
             [[ "$name" == "azimuthLooks" ]] && value=28 || value=5
         else
-            value=$(awk -F= -v key="${prefix}.${name}" '{k=$1; gsub(/[ \t]/,"",k)} k==key {v=$2; gsub(/[ \t]/,"",v); print v}' "${MINSAR_HOME}/minsar/defaults/minsar_template_defaults.cfg" | tail -1)
+            value=$(cfg_value "${MINSAR_HOME}/minsar/defaults/minsar_template_defaults.cfg" "${prefix}.${name}")
         fi
     fi
     [[ "$name" == "azimuthLooks" ]] && azimuth="$value" || range="$value"
 done
-echo "${azimuth}_${range}"
+echo "${azimuth}-${range}"
 }
 ###########################################
 function get_mintpy_dir_name() {
-# mintpy_<azimuthLooks>_<rangeLooks> (get_looks_str), followed by date, lalo or name per mintpyDir.addition; nothing for 'auto'
+# mintpy_<azimuthLooks>-<rangeLooks> (get_looks_str), followed by date, lalo or name per mintpyDir.addition; nothing for 'auto'
 # save_hdfeos5.py reads the looks for the he5 name from this directory name.
 # Appends _exMMDD-MMDD when excludeSeason is set (template only; not from disk).
 # Appends get_product_suffix (minsar.product.suffix) after that.

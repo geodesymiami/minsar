@@ -32,15 +32,15 @@ class TestPlotDataUpdatePlaceholderNaming(unittest.TestCase):
         metadata["cfg.mintpy.save.hdfEos5.update"] = "yes"
 
         out = get_output_filename(metadata, template=None, direction="vert", today=date(2026, 4, 25))
-        self.assertIn("_XXXXXXXX_", out)
+        self.assertIn("-XXXXXXXX_", out)
 
     def test_stale_last_date_keeps_real_date(self):
         metadata = dict(BASE_METADATA)
         metadata["cfg.mintpy.save.hdfEos5.update"] = "yes"
 
         out = get_output_filename(metadata, template=None, direction="vert", today=date(2026, 5, 5))
-        self.assertIn("_20220630_", out)
-        self.assertNotIn("_XXXXXXXX_", out)
+        self.assertIn("-20220630_", out)
+        self.assertNotIn("-XXXXXXXX_", out)
 
     def test_boundary_31_days_uses_placeholder(self):
         metadata = dict(BASE_METADATA)
@@ -48,7 +48,7 @@ class TestPlotDataUpdatePlaceholderNaming(unittest.TestCase):
         metadata["cfg.mintpy.save.hdfEos5.update"] = "yes"
 
         out = get_output_filename(metadata, template=None, direction="horz", today=date(2026, 4, 26))
-        self.assertIn("_XXXXXXXX_", out)
+        self.assertIn("-XXXXXXXX_", out)
 
     def test_dataset_suffix_is_after_corners(self):
         ds = get_output_filename(BASE_METADATA, template=None, direction="vert", suffix="DS")

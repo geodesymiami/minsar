@@ -26,7 +26,7 @@ Arguments:
 Options:
     --slc-dir DIR      SLC directory (default: merged/SLC)
     --all              Print every date that would be loaded, one per line
-    --date-str         Print YYYYMM_YYYYMM (same string used in miaplpy_/mintpy_ dir names)
+    --date-str         Print YYYYMM-YYYYMM (same string used in miaplpy_/mintpy_ dir names)
 "
     printf "%b" "$helptext"
     exit 0
@@ -87,7 +87,7 @@ fi
 if [[ "$all_flag" == "1" ]]; then
     printf '%s\n' "${dates[@]}"
 elif [[ "$date_str_flag" == "1" ]]; then
-    echo "${dates[0]:0:6}_${dates[-1]:0:6}"
+    echo "${dates[0]:0:6}-${dates[-1]:0:6}"
 else
     echo "${dates[0]} ${dates[-1]}"
 fi

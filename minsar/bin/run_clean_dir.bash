@@ -154,7 +154,7 @@ if [[ $mintpy_flag == "1" ]]; then
 fi
 
 if [[ $miaplpy_flag == "1" ]]; then
-    rm -rf miaplpy 
+    rm -rf miaplpy miaplpy_*
 fi
 
 

@@ -51,6 +51,7 @@ helptext="                                                                      
    --miaplpy.load.startDate | endDate DATE  YYYYMMDD or auto; sets only the MiaplPy load window; the other load date keeps the template value \n\
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
+   --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
    --suffix [TAG | auto]   pass --suffix to ingest_insarmaps (bare --suffix: auto from minTempCoh) \n\
@@ -384,6 +385,11 @@ do
         --azimuthLooks|--azimuth-looks|--topsStack.azimuthLooks|--alos2Stack.azimuthLooks)
             [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: $1 requires a number of looks." >&2; exit 1; }
             cli_looks_args+=("$1" "$2")
+            shift 2
+            ;;
+        --range-window|--azimuth-window)
+            [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: $1 requires a window size." >&2; exit 1; }
+            [[ "$1" == "--range-window" ]] && cli_template_options+=("miaplpy.inversion.rangeWindow" "$2") || cli_template_options+=("miaplpy.inversion.azimuthWindow" "$2")
             shift 2
             ;;
         --mintpy.*|--minsar.*|--miaplpy.*|--topsStack.*|--stripmapStack.*|--alos2Stack.*)

@@ -238,15 +238,16 @@ def process_file(path, dry_run=False, orbit_number_cli=None, platform_cli=None):
 
 def add_missing_attributes_for_upload(work_dir, data_dirs):
     """
-    If miaplpy/inputs is in data_dirs and slcStack.h5 exists there, run
+    If miaplpy*/inputs is in data_dirs and slcStack.h5 exists there, run
     add_missing_attributes on that slcStack.h5 and geometryRadar.h5.
 
-    Option A: only when the upload includes miaplpy/inputs and the file exists.
+    Option A: only when the upload includes miaplpy*/inputs and the file exists.
     """
     normalized = [d.rstrip("/") for d in data_dirs]
-    if "miaplpy/inputs" not in normalized:
+    miaplpy_inputs = [d for d in normalized if re.fullmatch(r"miaplpy[^/]*/inputs", d)]
+    if not miaplpy_inputs:
         return
-    inputs_dir = os.path.join(work_dir, "miaplpy", "inputs")
+    inputs_dir = os.path.join(work_dir, miaplpy_inputs[0])
     slc_path = os.path.join(inputs_dir, "slcStack.h5")
     if not os.path.isfile(slc_path):
         return

@@ -5,7 +5,7 @@ MinSAR uses MintPy’s `save_hdfeos5.py` (`additions/mintpy/save_hdfeos5.py`) fo
 ## Base pattern
 
 ```text
-{mission}_{asc|desc}_{orbit}_{method}_{start}_{end}[_{corners}][_{suffix}].he5
+{mission}_{asc|desc}_{orbit}_{method}[_{az}-{rg}]_{start}-{end}[_{corners}][_{suffix}].he5
 ```
 
 | Token | Source |
@@ -13,7 +13,7 @@ MinSAR uses MintPy’s `save_hdfeos5.py` (`additions/mintpy/save_hdfeos5.py`) fo
 | `mission` | `sensor.get_unavco_mission_name()` → e.g. `S1` |
 | `asc` / `desc` | `get_orbit_direction_str()` from `ORBIT_DIRECTION` or `HEADING` |
 | `orbit` | `relative_orbit`, zero-padded 3 digits → `124` |
-| `method` | `post_processing_method` lowercased → `mintpy`, `miaplpy`, or `sarvey` (SARvey Insarmaps ingest). MintPy with looks: `mintpy-<azimuthLooks>-<rangeLooks>` |
+| `method` | `post_processing_method` lowercased → `mintpy`, `miaplpy`, or `sarvey` (SARvey Insarmaps ingest). Followed by `<az>-<rg>` as its own word when known: ISCE looks for MintPy (`mintpy_4-16`), SHP window for MiaplPy (`miaplpy_7-24`) |
 | `start` | first acquisition date → `YYYYMMDD` |
 | `end` | last acquisition date → `YYYYMMDD` or `XXXXXXXX` (see below) |
 | `corners` | optional subset footprint (see below) |
@@ -23,7 +23,7 @@ MinSAR uses MintPy’s `save_hdfeos5.py` (`additions/mintpy/save_hdfeos5.py`) fo
 
 `post_processing_method` comes from input metadata when set; otherwise inferred from cwd / geometry path (`miaplpy` → `MiaplPy`, else `MintPy`).
 
-The looks of the MintPy token are read from the directory of the time-series file (`mintpy_dir_looks()`): a path component `mintpy_56_10[_...]` (looks of 1-3 digits, so dated `mintpy_201801_201810` does not count) gives `mintpy-56-10` and is stored as `post_processing_looks`. Outside such a directory the stored `post_processing_looks` of the input is kept; without either the token is plain `mintpy`. PlotData's `get_output_filename()` uses the same attribute for horz/vert names.
+The `<az>-<rg>` word is read from the directory of the time-series file (`dir_looks()`): a path component `mintpy_56-10[_...]` gives `mintpy_56-10`, `miaplpy_7-24[_...]` gives `miaplpy_7-24`; it is stored as `post_processing_looks`. Outside such a directory the stored `post_processing_looks` of the input is kept; without either the token is plain `mintpy` / `miaplpy`. PlotData's `get_output_filename()` uses the same attribute for horz/vert names.
 
 ## Template flags (`mintpy.save.hdfEos5.*`)
 
@@ -49,7 +49,7 @@ _N01314E12362_N01317E12378_N01333E12375_N01330E12360
 Corners are inserted **before** the optional dataset suffix:
 
 ```text
-…_{start}_{end}_{corners}_{suffix}.he5
+…_{start}-{end}_{corners}_{suffix}.he5
 ```
 
 ## MintPy vs MiaplPy
@@ -57,9 +57,9 @@ Corners are inserted **before** the optional dataset suffix:
 **MintPy** (step in `smallbaselineApp.py`): one HE5 per run, usually **no** `--suffix`.
 
 ```text
-S1_desc_124_mintpy-4-16_20141031_20151231_N0151W07849_…_N0034W07849.he5   # in mintpy_4_16[_...]/
-S1_desc_124_mintpy_20141031_20151231_N0151W07849_…_N0034W07849.he5
-S1_desc_124_mintpy_20140904_20240904_XXXXXXXX.he5          # update mode, recent stack
+S1_desc_124_mintpy_4-16_20141031-20151231_N0151W07849_…_N0034W07849.he5   # in mintpy_4-16[_...]/
+S1_desc_124_mintpy_20141031-20151231_N0151W07849_…_N0034W07849.he5
+S1_desc_124_mintpy_20140904-XXXXXXXX.he5                   # update mode, recent stack
 ```
 
 **MiaplPy** (step 10 via `save_miaplpy_hdfeos5.bash`): three parallel `save_hdfeos5.py` calls with `--suffix` from network type (`get_network_prefix()` on `network_*` dirname):
@@ -71,9 +71,9 @@ S1_desc_124_mintpy_20140904_20240904_XXXXXXXX.he5          # update mode, recent
 | `network_sequential_N` | `SeqN` | `SeqNPS`, … |
 
 ```text
-S1_asc_069_miaplpy_20141010_20180104_N1314E12362_…_filtDel4DS.he5
-S1_asc_142_miaplpy_20250414_XXXXXXXX_filtDel4DS.he5          # short (no corners)
-S1_asc_142_miaplpy_20250414_XXXXXXXX_N1397E12097_…_filtDel4DS.he5   # with corners
+S1_asc_069_miaplpy_7-24_20141010-20180104_N1314E12362_…_filtDel4DS.he5
+S1_asc_142_miaplpy_7-24_20250414-XXXXXXXX_filtDel4DS.he5          # short (no corners)
+S1_asc_142_miaplpy_7-24_20250414-XXXXXXXX_N1397E12097_…_filtDel4DS.he5   # with corners
 ```
 
 Filtered DS uses prefix `filt` + network prefix: `--suffix "filt${prefix}DS"`.
@@ -83,7 +83,7 @@ Filtered DS uses prefix `filt` + network prefix: `--suffix "filt${prefix}DS"`.
 `geocode.py` on radar `.he5` (via `hdfeos5_geocode_helper`) writes sibling files with **`geo_`** prepended to the radar basename:
 
 ```text
-geo_S1_desc_124_miaplpy_20141010_20180104_…_filtDel4DS.he5
+geo_S1_desc_124_miaplpy_7-24_20141010-20180104_…_filtDel4DS.he5
 ```
 
 Aux products under `geo/` from `geocode.py` use `geo_` prefix on `.h5` names (separate from HE5 export).
@@ -92,7 +92,7 @@ Aux products under `geo/` from `geocode.py` use `geo_` prefix on `.h5` names (se
 
 With `--update`, reruns often write a **short** basename (no corner block). If a **long** corner-suffix file already exists, `hv_promote_short_he5_to_corner_filename()` in `minsar/lib/horzvert_timeseries_utils.sh` moves the newer short file onto the long path so InsarMaps / horzvert keep a stable filename.
 
-MintPy short forms may include `…_mintpy_YYYYMMDD_XXXXXXXX.he5` or `…_XXXXXXXX_XXXXXXXX.he5` before promotion.
+MintPy short forms may include `…_mintpy_YYYYMMDD-XXXXXXXX.he5` or `…-XXXXXXXX_XXXXXXXX.he5` before promotion.
 
 ## Related entry points
 

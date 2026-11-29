@@ -33,7 +33,7 @@ test_get_date_str_auto_uses_first_last_slc() {
     template[miaplpy.load.endDate]="auto"
     local out
     out=$(get_date_str)
-    assert_equals "201411_202606" "$out" "auto/auto uses first/last YYYYMMDD in merged/SLC"
+    assert_equals "201411-202606" "$out" "auto/auto uses first/last YYYYMMDD in merged/SLC"
 }
 
 test_get_date_str_clips_to_slcs_in_window() {
@@ -47,7 +47,7 @@ test_get_date_str_clips_to_slcs_in_window() {
     dates=$(list_slcstack_load_dates)
     assert_equals "20200315" "$dates" "Only SLCs inside load window"
     out=$(get_date_str)
-    assert_equals "202003_202003" "$out" "Dir dates are first/last SLC in window, not template bounds"
+    assert_equals "202003-202003" "$out" "Dir dates are first/last SLC in window, not template bounds"
 }
 
 test_get_date_str_start_only() {
@@ -59,7 +59,7 @@ test_get_date_str_start_only() {
     template[miaplpy.load.endDate]="auto"
     local out
     out=$(get_date_str)
-    assert_equals "202003_202106" "$out" "startDate clips first SLC; endDate auto keeps last SLC"
+    assert_equals "202003-202106" "$out" "startDate clips first SLC; endDate auto keeps last SLC"
 }
 
 test_exclude_season_suffix_empty() {
@@ -96,7 +96,7 @@ test_miaplpy_dir_name_auto_with_season() {
     template[asf.excludeSeason]="0101-0630"
     local out
     out=$(get_miaplpy_dir_name)
-    assert_equals "miaplpy_ex0101-0630" "$out" "auto + season"
+    assert_equals "miaplpy_15-15_ex0101-0630" "$out" "auto + season"
 }
 
 test_miaplpy_dir_name_date_with_season() {
@@ -110,7 +110,7 @@ test_miaplpy_dir_name_date_with_season() {
     template[asf.excludeSeason]="0101-0630"
     local out
     out=$(get_miaplpy_dir_name)
-    assert_equals "miaplpy_201411_202606_ex0101-0630" "$out" "date + season"
+    assert_equals "miaplpy_15-15_201411-202606_ex0101-0630" "$out" "date + season"
 }
 
 test_miaplpy_dir_name_custom_without_season() {
@@ -123,7 +123,7 @@ test_miaplpy_dir_name_custom_without_season() {
     template[miaplpy.load.endDate]="auto"
     local out
     out=$(get_miaplpy_dir_name)
-    assert_equals "miaplpy_SN_201411_202606" "$out" "custom without season"
+    assert_equals "miaplpy_15-15_SN_201411-202606" "$out" "custom without season"
 }
 
 test_mintpy_dir_name_date_with_season() {
@@ -137,7 +137,7 @@ test_mintpy_dir_name_date_with_season() {
     template[asf.excludeSeason]="0101-0630"
     local out
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_3_9_201411_202606_ex0101-0630" "$out" "mintpy date + default tops looks + season"
+    assert_equals "mintpy_3-9_201411-202606_ex0101-0630" "$out" "mintpy date + default tops looks + season"
 }
 
 test_mintpy_dir_name_looks() {
@@ -152,16 +152,16 @@ test_mintpy_dir_name_looks() {
     local out
     template[minsar.mintpyDir.addition]="date"
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_5_20_201411_202606" "$out" "date: azimuth_range looks from template"
+    assert_equals "mintpy_5-20_201411-202606" "$out" "date: azimuth-range looks from template"
     template[minsar.mintpyDir.addition]="SN"
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_5_20_SN_201411_202606" "$out" "name: looks before the name"
+    assert_equals "mintpy_5-20_SN_201411-202606" "$out" "name: looks before the name"
     template[minsar.mintpyDir.addition]="auto"
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_5_20" "$out" "auto: looks only"
+    assert_equals "mintpy_5-20" "$out" "auto: looks only"
     template[minsar.miaplpyDir.addition]="date"
     out=$(get_miaplpy_dir_name)
-    assert_equals "miaplpy_201411_202606" "$out" "miaplpy dir has no looks"
+    assert_equals "miaplpy_15-15_201411-202606" "$out" "miaplpy dir carries the default window"
 }
 
 test_mintpy_dir_name_looks_alos2() {
@@ -177,11 +177,11 @@ test_mintpy_dir_name_looks_alos2() {
     template[alos2Stack.rangeLooks]="auto"
     local out
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_28_5_201411_202606" "$out" "ALOS-2 auto: ISCE ScanSAR default 28 azimuth, 5 range"
+    assert_equals "mintpy_28-5_201411-202606" "$out" "ALOS-2 auto: ISCE ScanSAR default 28 azimuth, 5 range"
     template[alos2Stack.azimuthLooks]="14"
     template[alos2Stack.rangeLooks]="2"
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_14_2_201411_202606" "$out" "ALOS-2 explicit looks"
+    assert_equals "mintpy_14-2_201411-202606" "$out" "ALOS-2 explicit looks"
 }
 
 test_product_suffix_auto_empty() {
@@ -229,7 +229,7 @@ test_miaplpy_dir_name_date_with_product_suffix() {
     template[miaplpy.load.endDate]="auto"
     local out
     out=$(get_miaplpy_dir_name)
-    assert_equals "miaplpy_201411_202606_065" "$out" "date + coherenceThreshold"
+    assert_equals "miaplpy_15-15_201411-202606_065" "$out" "date + coherenceThreshold"
 }
 
 test_mintpy_dir_name_date_with_product_suffix() {
@@ -244,7 +244,7 @@ test_mintpy_dir_name_date_with_product_suffix() {
     template[miaplpy.load.endDate]="auto"
     local out
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_3_9_201411_202606_075" "$out" "mintpy date + default tops looks + coherenceThreshold"
+    assert_equals "mintpy_3-9_201411-202606_075" "$out" "mintpy date + default tops looks + coherenceThreshold"
 }
 
 test_get_slcstack_load_dates_script() {
@@ -258,7 +258,7 @@ EOF
     out=$("$LOAD_DATES_SCRIPT" "$TEST_WORKSPACE/proj.template" --slc-dir "$TEST_WORKSPACE/merged/SLC")
     assert_equals "20200315 20200315" "$out" "CLI prints first last load dates"
     out=$("$LOAD_DATES_SCRIPT" "$TEST_WORKSPACE/proj.template" --slc-dir "$TEST_WORKSPACE/merged/SLC" --date-str)
-    assert_equals "202003_202003" "$out" "CLI --date-str"
+    assert_equals "202003-202003" "$out" "CLI --date-str"
 }
 
 print_header "minsarApp_specifics get_date_str / exclude-season naming tests"
