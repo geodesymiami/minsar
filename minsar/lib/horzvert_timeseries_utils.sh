@@ -644,11 +644,11 @@ hv_data_files_relpath() {
     hv_runfile_path "$abs"
 }
 
-# Copy the shared overlay/matrix viewer into product dir and write urls.log.
+# Copy the overlay's redirect pages (to insarmaps' /overlay/<folder>) into product dir and write urls.log.
 hv_write_overlay_and_urls() {
     local outdir="$1"
     local horzvert_rel="$2"
-    local lib_dir html_source remote_dir remote_host urls_log
+    local lib_dir html_source origin urls_log
 
     [[ -n "$outdir" && -d "$outdir" ]] || return 1
     lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -660,16 +660,14 @@ hv_write_overlay_and_urls() {
     if write_insarmaps_framepage_urls.py "${horzvert_rel:-$outdir}" --outdir "${horzvert_rel:-$outdir}"; then
         return 0
     fi
-    # Fallback when message_rsmas / env is incomplete: still write overlay URL.
-    remote_host="${REMOTEHOST_DATA:-}"
-    remote_dir="${REMOTE_DIR:-/data/HDF5EOS/}"
-    [[ "$remote_dir" == */ ]] || remote_dir="${remote_dir}/"
-    if [[ -n "$remote_host" ]]; then
-        echo "http://${remote_host}${remote_dir}${horzvert_rel:-$(basename "$outdir")}/overlay.html" > "$urls_log"
+    # Fallback when message_rsmas / env is incomplete: the overlay's URL on the host insarmaps.log names.
+    origin=$(grep -m1 -oE '^[[:space:]]*https?://[^/[:space:]?#]+' "$outdir/insarmaps.log" 2>/dev/null | tr -d '[:space:]' || true)
+    if [[ -n "$origin" ]]; then
+        echo "${origin}/overlay/${horzvert_rel:-$(basename "$outdir")}" > "$urls_log"
         echo "Warning: write_insarmaps_framepage_urls.py failed; wrote fallback $urls_log" >&2
         return 0
     fi
-    echo "Warning: write_insarmaps_framepage_urls.py failed; no REMOTEHOST_DATA for fallback urls.log" >&2
+    echo "Warning: write_insarmaps_framepage_urls.py failed; no URL in $outdir/insarmaps.log for urls.log" >&2
     return 0
 }
 
@@ -1240,7 +1238,7 @@ hv_write_horzvert_jobfile() {
     )
 }
 
-# Print overlay.html URL after horzvert run (urls.log or latest job stdout).
+# Print the overlay's URL (insarmaps' /overlay/<folder>) after horzvert run (urls.log or latest job stdout).
 hv_print_horzvert_overlay_url() {
     local product_dir="$1"
     local urls_log url f
@@ -1250,7 +1248,7 @@ hv_print_horzvert_overlay_url() {
 
     urls_log="${product_dir}/urls.log"
     if [[ -f "$urls_log" ]]; then
-        url=$(grep -E 'overlay\.html' "$urls_log" | tail -1)
+        url=$(grep -E '/overlay/' "$urls_log" | grep -v 'layout=matrix' | head -1 || true)
         if [[ -n "$url" ]]; then
             echo ""
             echo "Data at:"
@@ -1263,7 +1261,7 @@ hv_print_horzvert_overlay_url() {
         "${product_dir}/horzvert_timeseries_"*.o \
         "${product_dir}/stdout_horzvert_timeseries/horzvert_timeseries_"*.o; do
         [[ -f "$f" ]] || continue
-        url=$(grep -E '^https?://' "$f" | grep 'overlay\.html' | tail -1)
+        url=$(grep -E '^https?://' "$f" | grep '/overlay/' | grep -v 'layout=matrix' | tail -1 || true)
         if [[ -n "$url" ]]; then
             echo ""
             echo "Data at:"

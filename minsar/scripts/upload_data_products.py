@@ -226,14 +226,15 @@ WGET_URL_RE = re.compile(r"^wget\s+(https?://\S+)\s*$")
 RUN_HORZVERT_NAME = "run_horzvert2timeseries"
 VOLCDEF_WEB_FILES = (
     "insarmaps.log",
-    "overlay.html",
-    "matrix.html",
-    "index.html",
     "data_files.txt",
     "download_commands.txt",
     "urls.log",
     "commands.bash",
 )
+# A product dir's overlay pages: minsar/html's redirect pages to insarmaps' /overlay/<folder> (index.html is
+# overlay.html), uploaded from there with every insarmaps.log, never from the work dir, where an old copy can be.
+REDIRECT_PAGES = {"overlay.html": "overlay.html", "matrix.html": "matrix.html", "index.html": "overlay.html"}
+HTML_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "html")
 
 
 def parse_data_files_paths(data_files_txt):
@@ -513,12 +514,38 @@ def remove_remote_horzvert_dirs(remote_connection, remote_dir, work_dir, data_di
             raise Exception('ERROR removing remote miaplpy directories in upload_data_products.py')
 
 
-def overlay_page_url(remote_host, remote_dir, data_dir):
-    """Public overlay.html URL for a product dir under remote_dir."""
-    if not remote_dir.endswith("/"):
-        remote_dir += "/"
+def insarmaps_log_origin(log_path):
+    """scheme://host of the first URL in an insarmaps.log, or None."""
+    if not os.path.isfile(log_path):
+        return None
+    with open(log_path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            match = re.match(r"\s*(https?://[^/\s?#]+)", line)
+            if match:
+                return match.group(1)
+    return None
+
+
+def overlay_page_url(product_dir, data_dir):
+    """The product dir's overlay page, <insarmaps host>/overlay/<data_dir>, the host its insarmaps.log names; or None."""
+    origin = insarmaps_log_origin(os.path.join(product_dir, "insarmaps.log"))
+    if not origin:
+        return None
     rel = (data_dir or "").replace("\\", "/").strip("/")
-    return f"http://{remote_host}{remote_dir}{rel}/overlay.html"
+    return f"{origin}/overlay/{rel}"
+
+
+def is_redirect_page(work_dir, rel):
+    """Whether rel is a product dir's overlay page: its name, next to an insarmaps.log."""
+    return (os.path.basename(rel) in REDIRECT_PAGES
+            and os.path.isfile(os.path.join(work_dir, os.path.dirname(rel), "insarmaps.log")))
+
+
+def upload_source(work_dir, rel):
+    """The local file uploaded as rel: minsar/html's redirect page for a product dir's overlay pages."""
+    if is_redirect_page(work_dir, rel):
+        return os.path.join(HTML_DIR, REDIRECT_PAGES[os.path.basename(rel)])
+    return os.path.join(work_dir, rel)
 
 
 def ssh_mkdir_p_command(remote_connection, remote_dir, unique_dirs):
@@ -581,6 +608,12 @@ def collect_upload_relpaths(work_dir, data_dir):
         add(os.path.join(product_dir, RUN_HORZVERT_NAME))
         for name in VOLCDEF_WEB_FILES:
             add(os.path.join(product_dir, name))
+        if os.path.isfile(os.path.join(product_dir, "insarmaps.log")):
+            for name in REDIRECT_PAGES:
+                rel = os.path.relpath(os.path.join(os.path.realpath(product_dir), name), work_dir)
+                if rel not in seen:
+                    seen.add(rel)
+                    scp_list.append(rel)
 
     return scp_list
 
@@ -657,11 +690,10 @@ def upload_horzvert_products(inps):
     for data_dir in inps.data_dirs:
         data_dir = normalize_data_dir(data_dir.rstrip('/'), inps.work_dir)
         for product_dir in iter_upload_product_dirs(inps.work_dir, data_dir):
-            overlay = os.path.join(product_dir, 'overlay.html')
-            if not os.path.isfile(overlay):
-                continue
             rel = os.path.relpath(os.path.realpath(product_dir), inps.work_dir).replace('\\', '/')
-            remote_urls.append(overlay_page_url(remote_host, remote_dir, rel))
+            url = overlay_page_url(product_dir, rel)
+            if url:
+                remote_urls.append(url)
 
     print('\n################')
     print('Replacing remote miaplpy or named product directories, then uploading files')
@@ -672,13 +704,16 @@ def upload_horzvert_products(inps):
     unique_dirs = set()
     upload_commands = []
     for element in scp_list:
-        full_path = os.path.join(inps.work_dir, element)
+        full_path = upload_source(inps.work_dir, element)
         if not os.path.isfile(full_path):
             print(f'Warning: Path does not exist, skipping: {full_path}')
             continue
         dir_name = os.path.dirname(element)
         unique_dirs.add(dir_name)
         dest = f'{remote_connection_dir}{dir_name}/'
+        if is_redirect_page(inps.work_dir, element):
+            # under its own name: index.html is overlay.html
+            dest += os.path.basename(element)
         upload_cmd = (
             f'rsync -avz --progress --mkpath {shlex.quote(full_path)} {shlex.quote(dest)}'
         )

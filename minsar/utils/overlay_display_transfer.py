@@ -1,7 +1,8 @@
 """Pure helpers for overlay display-param transfer across dataset switches.
 
-Mirrors the contract implemented in minsar/html/overlay.html (contours, pixelSize,
-background, autoColorScale, colormap). Used by unit tests; keep in sync when overlay URL logic changes.
+Mirrors the contract implemented in the overlay viewer, insarmaps' public/js/overlay.js (minsar's
+minsar/html/overlay.html until it became a redirect page): contours, pixelSize, background, autoColorScale,
+colormap. Used by unit tests; keep in sync when overlay URL logic changes.
 """
 
 from __future__ import annotations
