@@ -714,8 +714,10 @@ class JOB_SUBMIT:
         self.default_wall_time = putils.scale_walltime(number_of_memory_units, self.wall_time_factor,
                                                        c_walltime, s_walltime, extra_seconds, self.scheduler)
 
-       # if "dev" in self.queue_name:
-       #     self.default_wall_time = "2:00:00"
+        if self.scheduler == 'SLURM':
+            max_walltime = putils.get_queue_rerun_params(self.platform_name, self.queue_name)['MAX_WALLTIME']
+            if putils.walltime_to_seconds(self.default_wall_time) > putils.walltime_to_seconds(max_walltime):
+                self.default_wall_time = max_walltime
 
         if step_name in config:
             self.default_num_threads = config[step_name]['num_threads']
