@@ -39,12 +39,16 @@ class TestModifyInsarmapsLog(unittest.TestCase):
             "https://insarmaps.miami.edu/start/-1.696/101.271/14.0?flyToDatasetCenter=false&startDataset=S1_asc",
         )
 
-    def test_build_overlay_url_from_overlay_reference_uses_fixed_host_and_remote_dir(self):
-        url = build_overlay_url(OVERLAY_REF_URL, Path("insarmaps.log"))
+    def test_build_overlay_url_from_overlay_reference_uses_log_host_and_folder(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log = Path(tmpdir) / "insarmaps.log"
+            log.write_text("https://insarmaps.miami.edu/start/-1.6989/101.2639/13.4?startDataset=S1_desc\n", encoding="utf-8")
+
+            url = build_overlay_url(OVERLAY_REF_URL, log)
 
         self.assertEqual(
             url,
-            "http://149.165.154.65/data/HDF5EOS/Kerinci/miaplpy/overlay.html#/"
+            "https://insarmaps.miami.edu/overlay/Kerinci/miaplpy#/"
             "?minScale=-0.75&maxScale=0.75&background=satellite&contour=false",
         )
         self.assertNotIn("/start/", url)
@@ -57,7 +61,7 @@ class TestModifyInsarmapsLog(unittest.TestCase):
 
         self.assertEqual(
             url,
-            "http://149.165.154.65/data/HDF5EOS/Kerinci/miaplpy/overlay.html#/"
+            "http://149.165.153.50/overlay/Kerinci/miaplpy#/"
             "?minScale=-1.5&maxScale=1.5&background=satellite&pixelSize=5.6",
         )
         self.assertNotIn("/start/", url)
@@ -67,8 +71,8 @@ class TestModifyInsarmapsLog(unittest.TestCase):
 
         url = build_overlay_url(START_REF_URL, logfile)
 
-        self.assertIn("/data/HDF5EOS/Kerinci/miaplpy/overlay.html", url)
-        self.assertNotIn("/data/HDF5EOS/data/HDF5EOS/", url)
+        self.assertIn("/overlay/Kerinci/miaplpy#", url)
+        self.assertNotIn("/data/HDF5EOS/", url)
 
     def test_modify_log_creates_backup_once_and_rewrites_all_lines(self):
         original = "\n".join(
@@ -90,7 +94,7 @@ class TestModifyInsarmapsLog(unittest.TestCase):
             self.assertIn("/start/-1.696/101.271/14.0?", log.read_text(encoding="utf-8"))
             self.assertEqual(
                 printed_url,
-                "http://149.165.154.65/data/HDF5EOS/Kerinci/miaplpy/overlay.html#/"
+                "https://insarmaps.miami.edu/overlay/Kerinci/miaplpy#/"
                 "?minScale=-0.75&maxScale=0.75&background=satellite&contour=false",
             )
 
@@ -114,7 +118,7 @@ class TestModifyInsarmapsLog(unittest.TestCase):
 
             self.assertEqual(
                 buffer.getvalue().strip(),
-                "http://149.165.154.65/data/HDF5EOS/Kerinci/miaplpy/overlay.html"
+                "https://insarmaps.miami.edu/overlay/Kerinci/miaplpy"
                 "#/?minScale=-0.75&maxScale=0.75&background=satellite&contour=false",
             )
             self.assertIn("/start/-1.696/101.271/14.0?", log.read_text(encoding="utf-8"))
@@ -128,11 +132,15 @@ class TestModifyInsarmapsLog(unittest.TestCase):
             "&background=hillshade&contour=true&pointLat=14.38492&pointLon=-90.60977"
         )
 
-        url = build_overlay_url(pacaya_url, Path("Pacaya/miaplpy/insarmaps.log"))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log = Path(tmpdir) / "insarmaps.log"
+            log.write_text("http://149.165.153.50/start/14.3758/-90.5948/12.9?startDataset=S1_desc\n", encoding="utf-8")
+
+            url = build_overlay_url(pacaya_url, log)
 
         self.assertEqual(
             url,
-            "http://149.165.154.65/data/HDF5EOS/Pacaya/miaplpy/overlay.html#/"
+            "http://149.165.153.50/overlay/Pacaya/miaplpy#/"
             "?minScale=-5&maxScale=5&background=hillshade&contour=true",
         )
 
