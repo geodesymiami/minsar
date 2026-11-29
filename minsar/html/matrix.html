@@ -2,52 +2,35 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-    <meta http-equiv="Pragma" content="no-cache">
-    <meta http-equiv="Expires" content="0">
     <title>Insarmaps - Matrix View</title>
-    <style>
-        body {
-            margin: 0;
-            font-family: Arial, sans-serif;
-            background-color: #f5f5f5;
-        }
-        .loading {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            color: #666;
-            font-size: 14px;
-        }
-    </style>
 </head>
-<body>
-    <div id="shared-view-loading" class="loading">Loading shared viewer...</div>
+<body style="font-family: Arial, sans-serif; color: #666;">
+    <p id="overlay-redirect">Loading the overlay...</p>
     <script>
-        // overlay.html is the single viewer implementation. Because document.write()
-        // replaces this document without navigating, its code sees matrix.html as the
-        // current pathname and enables matrix layout while preserving the URL hash.
-        fetch('overlay.html', { cache: 'no-store' })
-            .then((response) => {
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                return response.text();
-            })
-            .then((html) => {
-                const boot =
-                    '<script>window.INSARMAPS_LAYOUT="matrix";</' + 'script>';
-                const injected = html.replace(/<body(\s[^>]*)?>/i, (match) => match + boot);
-                document.open();
-                document.write(injected);
-                document.close();
-            })
-            .catch((error) => {
-                document.getElementById('shared-view-loading').textContent =
-                    `Could not load overlay.html: ${error.message}`;
-            });
+        // The overlay is a page of insarmaps: <insarmaps host>/overlay/<folder>, the host being the one this folder's
+        // insarmaps.log names. This page (also served as index.html; matrix.html is the same with LAYOUT 'matrix')
+        // sends a link to it there, with the link's query and hash.
+        const LAYOUT = 'matrix';
+        const folder = location.pathname.match(/\/data\/HDF5EOS\/(.+?)\/(?:[^\/]+\.html)?$/);
+        function notFound() {
+            document.getElementById('overlay-redirect').textContent =
+                'Volcano not found. Please contact the webmaster of this website.';
+        }
+        if (!folder) {
+            notFound();
+        } else {
+            fetch('insarmaps.log', { cache: 'no-store' })
+                .then((response) => (response.ok ? response.text() : Promise.reject(new Error(response.status))))
+                .then((log) => {
+                    const first = log.split('\n').map((line) => line.trim()).find((line) => /^https?:\/\//.test(line));
+                    const query = new URLSearchParams(location.search);
+                    if (LAYOUT) query.set('layout', LAYOUT);
+                    const q = query.toString();
+                    location.replace(new URL(first).origin + '/overlay/' + folder[1] + (q ? '?' + q : '') + location.hash);
+                })
+                .catch(notFound);
+        }
     </script>
 </body>
 </html>
-
-

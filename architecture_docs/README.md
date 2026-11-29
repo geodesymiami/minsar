@@ -38,7 +38,7 @@ minsarApp.bash $SAMPLESDIR/template.template [--start STEP] [--stop STEP] [--min
 | 6 | `minsar/scripts/get_sar_coverage.py` | AOI coverage: orbits, counts; `--select` chooses Asc/Desc relative orbit (S1: prefers full-AOI consistency over incidence) |
 | — | `minsar/utils/modify_insarmapslog.py` | Back up and rewrite `insarmaps.log` start coordinates from a reference InsarMaps URL, then print a VolcDef `/data/HDF5EOS/` overlay URL |
 | — | `minsar/insarmaps_utils/egms2insarmaps.py` | EGMS L2a CSV (+ sidecar XML) → points (step 1) → Insarmaps (step 2 on the host); see `PLAN_EGMS_insarmaps_ingest_DONE_2026-07-20.md` |
-| — | `minsar/html/ARCHITECTURE.md` | overlay.html: multi-dataset iframe sync, custom ref, narrowed dates, postMessage protocol, debugging tables |
+| — | `minsar/html/overlay.html`, `matrix.html` | Redirect pages to insarmaps' `/overlay/<folder>`, the overlay viewer (multi-dataset iframe sync, custom ref, narrowed dates, postMessage protocol; code and docs in insarmaps: `public/js/overlay.js`, `docs/overlay.md`) |
 
 ### Processing Flow
 

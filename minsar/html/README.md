@@ -1,30 +1,34 @@
-# Insarmaps HTML Templates
+# Insarmaps overlay pages
 
-This directory contains HTML templates for displaying insarmaps data in various layouts.
+The overlay, the viewer that shows one insarmaps map per dataset of a product (Descending, Ascending, Horizontal,
+Vertical) and keeps them in sync, is a page of insarmaps:
+
+```
+<insarmaps host>/overlay/<folder>                  overlay layout
+<insarmaps host>/overlay/<folder>?layout=matrix    matrix layout
+```
+
+`<folder>` is the product folder's path under the data server's `/data/HDF5EOS/` (e.g.
+`Tambora/miaplpy_201412_202610_DS`), and the insarmaps host is the one the folder's `insarmaps.log` names. insarmaps
+reads that `insarmaps.log` (and looks for `download_commands.txt`) in the folder on the data server. The page writes
+its state into the hash (`#/start/<lat>/<lon>/<zoom>?...`), as the copies here did.
 
 ## Templates
 
-- **overlay.html** - Shared viewer implementation; overlay view uses a dropdown selector
-- **matrix.html** - Loads `overlay.html` from the same directory and enables its matrix layout
-- **column.html** - Column view with vertical stacking (2 or 4 frames)
+- **overlay.html** - Redirect page: reads `insarmaps.log` next to it and sends the visitor to
+  `<log host>/overlay/<folder>`, keeping the link's query and hash. Also copied as `index.html`.
+- **matrix.html** - The same with `layout=matrix`.
 
-The viewers read `insarmaps.log` and `download_commands.txt` when the page loads. Deploy
-`matrix.html` with `overlay.html`; both URLs run the same viewer features and differ only
-in dataset layout.
-
-## Usage
-
-The templates are copied to the mintpy/miaplpy directory by `horzvert_timeseries.bash` (from this directory). For standalone use:
-
-```bash
-create_insarmaps_framepages.py insarmaps.log --outdir <output_directory>
-```
+Both are constant, so a copy never goes stale, and old links (`http://149.165.154.65/data/HDF5EOS/<folder>/overlay.html#...`)
+keep working. `horzvert_timeseries.bash` copies them into the product folder (`hv_write_overlay_and_urls`), and
+`upload_data_products.py` always uploads them from this directory, next to every `insarmaps.log`.
+`write_insarmaps_framepage_urls.py` writes the overlay's insarmaps URLs to the folder's `urls.log`.
 
 ## File Format
 
 `insarmaps.log` supports two line types (processed in file order):
 
-1. **Full URL** — `http://` or `https://` with `startDataset=` in the query. The first such line is the template for map options (lat/lon/zoom, scales, dates, etc.).
+1. **Full URL** — `http://` or `https://` with `startDataset=` in the query. The first such line is the template for map options (lat/lon/zoom, scales, dates, etc.), and its host serves the overlay.
 2. **Dataset name only** — a line with no `startDataset=` and not a full URL is treated as a `startDataset` value; overlay expands it using the first URL line.
 
 Full URL per line (legacy):
@@ -47,13 +51,6 @@ Iframe list URLs are automatically sorted by dataset type: desc, asc, horz, vert
 
 ## Architecture and debugging
 
-See **`ARCHITECTURE.md`** in this directory for:
-
-- How dataset switching, custom reference points, and narrowed time periods work
-- postMessage vs URL-reload sync (cross-origin constraints)
-- **§19 — Reference point waiting:** user status messages, watchdogs, `insarmaps-ref-failed`, what remains broken
-- Bug history and checklist for recreating overlay.html
-- Switch-result table format for debugging Desc/Asc/Horz/Vert transfers
-
-**Known limitation (2026-02-13):** In Time Controls mode, changing the reference point in the visible period iframe does not re-reference other period iframes’ data. Documented in `ARCHITECTURE.md` §13.
-
+The overlay's code and its documentation (dataset switching, custom reference points, narrowed time periods, the
+postMessage protocol, Time Controls) are in the insarmaps repository: `public/js/overlay.js`,
+`resources/views/overlay.blade.php`, `docs/overlay.md`. A change to the overlay goes there.

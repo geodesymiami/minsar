@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """
-Create URLs for HTML files and write them to urls.log.
+Write a product folder's overlay URLs to urls.log.
 
-This script finds HTML files in a directory or from a glob pattern,
-creates URLs using REMOTEHOST_DATA and REMOTE_DIR environment variables,
-and writes them to urls.log in the output directory.
+The overlay is a page of insarmaps, <insarmaps host>/overlay/<folder>, the host being
+the one the folder's insarmaps.log names and <folder> the folder's path under the data
+server's /data/HDF5EOS/ (its last two path parts). urls.log gets that URL, and the same
+with ?layout=matrix when the folder has matrix.html. The folder is the one holding the
+HTML files of a directory or glob pattern.
 """
 import os
+import re
 import sys
 import glob
 import argparse
@@ -18,7 +21,7 @@ from minsar.objects import message_rsmas
 def create_parser():
     """Create argument parser."""
     parser = argparse.ArgumentParser(
-        description='Create URLs for HTML files and write them to urls.log.',
+        description="Write a product folder's overlay URLs (insarmaps' /overlay/<folder>) to urls.log.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -99,33 +102,32 @@ def determine_output_dir(html_files, input_path, cwd, outdir_arg):
     return os.path.dirname(html_files[0])
 
 
-def create_urls(html_files, project_dir):
-    """Create URLs for HTML files.
-    """
-    REMOTEHOST_DATA = os.getenv('REMOTEHOST_DATA')
-    REMOTE_DIR = '/data/HDF5EOS/'
+def insarmaps_log_origin(log_path):
+    """scheme://host of the first URL in an insarmaps.log, or None."""
+    if not os.path.isfile(log_path):
+        return None
+    with open(log_path, encoding='utf-8', errors='replace') as handle:
+        for line in handle:
+            match = re.match(r'\s*(https?://[^/\s?#]+)', line)
+            if match:
+                return match.group(1)
+    return None
 
-    frame_urls = []
+
+def create_urls(html_files, project_dir):
+    """The folder's overlay URL, and its matrix layout when the folder has matrix.html."""
     project_dir_abs = os.path.abspath(project_dir)
     parts = os.path.normpath(project_dir_abs).split(os.sep)
-    project_name = os.path.join(*parts[-2:]) if len(parts) >= 2 else parts[-1]
+    project_name = '/'.join(parts[-2:]) if len(parts) >= 2 else parts[-1]
+    log_path = os.path.join(project_dir_abs, 'insarmaps.log')
+    origin = insarmaps_log_origin(log_path)
+    if not origin:
+        raise SystemExit(f"No URL in {log_path}")
 
-    for html_file in html_files:
-        html_file_abs = os.path.abspath(html_file)
-
-        # Get relative path from project_dir to html_file
-        try:
-            rel_path = os.path.relpath(html_file_abs, project_dir_abs)
-        except ValueError:
-            # Paths on different drives (Windows) or can't compute relative path
-            # Use filename only
-            rel_path = os.path.basename(html_file)
-
-        # Construct URL: http://REMOTEHOST_DATA/REMOTE_DIR/project_name/rel_path
-        url = f"http://{REMOTEHOST_DATA}{REMOTE_DIR}{project_name}/{rel_path}"
-
-        frame_urls.append(url)
-
+    url = f"{origin}/overlay/{project_name}"
+    frame_urls = [url]
+    if any(os.path.basename(f) == 'matrix.html' for f in html_files):
+        frame_urls.append(url + '?layout=matrix')
     return frame_urls
 
 

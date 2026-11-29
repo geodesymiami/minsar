@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Copy minsar/html/overlay.html into volcdef data directories.
+Copy minsar/html/overlay.html into volcdef data directories: the redirect page to insarmaps'
+/overlay/<folder>, on the host the folder's insarmaps.log names (that host must serve the page).
 
 Two modes (use one):
 
