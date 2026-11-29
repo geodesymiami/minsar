@@ -1,6 +1,6 @@
 # ALOS-2 stack without ionosphere correction
 
-Conventional `alosStack` run with ionosphere turned off. `cmd_3.sh` is not used. Each binary product is accompanied by a `.vrt` and a `.xml`.
+Conventional `alosStack` run with ionosphere turned off. `cmd_3.sh` is not used (see [Ionosphere correction](#ionosphere-correction) for the run with it on). Each binary product is accompanied by a `.vrt` and a `.xml`.
 
 Run the three scripts from the project directory, in order. Later scripts read products of earlier ones.
 
@@ -130,3 +130,32 @@ Whirlwind is the default unwrapper (`alos2Stack.unwMethod = auto` or `whirlwind`
 ## Number of looks (ScanSAR)
 
 `alos2Stack.rangeLooks` and `alos2Stack.azimuthLooks` are the final looks. `auto` leaves the ISCE ScanSAR default, 5 x 28 (looks 1 = 1 x 14 when the interferogram is formed, looks 2 = 5 x 2 before filtering and unwrapping), about 60-90 m ground range (far to near swath) by 73 m azimuth. With numbers, MinSAR keeps looks 1 at 1 x 14 and writes looks 2 = final / looks 1 to `alosStack.xml`, so `azimuthLooks` is a multiple of 14. Example: 2 and 14 give about 25-35 m by 36 m.
+
+## Ionosphere correction
+
+`alos2Stack.doIonosphere = True` and `alos2Stack.applyIonosphere = True` (set both) select a 24-file layout. `run_01` to `run_11` are the same, with `-subband` added to `resample_common_grid.py`. `cmd_3.sh` supplies `run_13` to `run_19` and `ion_correct.py`.
+
+| Run file | Programs | Lines |
+|---|---|---|
+| `run_12_diff_look` | `diff_interferogram.py`, `look_coherence.py` | each pair |
+| `run_13_ion_pair_up` | `pair_up.py` into `pairs_ion/` | 1 |
+| `run_14_ion_subband` | `ion_subband.py` | each pair |
+| `run_15_ion_unwrap` | `ion_unwrap.py` (snaphu) | each pair |
+| `run_16_ion_filt` | `ion_filt.py` | each pair |
+| `run_17_ion_check_prep` | `looks.py`, `imageMath.py` | each pair |
+| `run_18_ion_check` | `ion_check.py`, figures in `fig_ion/` | 1 |
+| `run_19_ion_ls` | `ion_ls.py`, per-date ionosphere in `dates_ion/` | 1 |
+| `run_20_ion_correct_filt` | `ion_correct.py`, `filt.py` | each pair |
+| `run_21_look_geom` | `look_geom.py` | 1 |
+| `run_22_geocode_los` | `geocode.py`, reference line-of-sight | 1 |
+| `run_23_unwrap` | `unwrap_whirlwind.py` or `unwrap_snaphu.py` | each pair |
+| `run_24_geocode` | `geocode.py`, three commands | each pair |
+
+alosStack writes `ion_ls.py` and `ion_correct.py` commented out, for a manual check of `fig_ion/` first. MinSAR runs them with all pairs. To leave out bad pairs, set `alos2Stack.ionExcludePairs` (`YYMMDD-YYMMDD`, comma-separated; passed as `ion_ls.py -exc_pair`), rewrite the run files and rerun from `run_19_ion_ls`:
+
+```bash
+minsarApp.bash $TE/ionoEurekaAlos2D170.template --alos2Stack.ionExcludePairs 150216-150330,150330-150511 --dostep jobfiles
+minsarApp.bash $TE/ionoEurekaAlos2D170.template --start ifgram --isce-start 19
+```
+
+The ionosphere pairs are the InSAR pairs. `ion_correct.py` keeps the uncorrected interferogram as `pairs/*/insar/diff_*_ori.int`.

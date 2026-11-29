@@ -214,6 +214,11 @@ class CreateRun:
         if reference_date in excluded_dates:
             raise RuntimeError(f'ALOS-2 reference date {reference_date} is in minsar.excludeDates')
 
+        do_ionosphere = str(self.inps.template.get('alos2Stack.doIonosphere', 'False')).strip().lower() == 'true'
+        apply_ionosphere = str(self.inps.template.get('alos2Stack.applyIonosphere', 'False')).strip().lower() == 'true'
+        if do_ionosphere != apply_ionosphere:
+            raise RuntimeError('alos2Stack.doIonosphere and alos2Stack.applyIonosphere must both be True or both be False')
+
         root = ET.Element('stack')
         component = ET.SubElement(root, 'component', {'name': 'stackinsar'})
         properties = {
@@ -225,8 +230,8 @@ class CreateRun:
             'polarization': self.inps.template.get('alos2Stack.polarization', 'HH'),
             'number of subsequent dates': self.inps.template.get('alos2Stack.numberOfSubsequentDates', '4'),
             'geocode bounding box': f"[{stack_option(self.inps.template, 'boundingBox').replace(' ', ', ')}]",
-            'do ionospheric phase estimation': self.inps.template.get('alos2Stack.doIonosphere', 'False'),
-            'apply ionospheric phase correction': self.inps.template.get('alos2Stack.applyIonosphere', 'False'),
+            'do ionospheric phase estimation': do_ionosphere,
+            'apply ionospheric phase correction': apply_ionosphere,
             # dates_resampled and pairs exist after earlier steps, including a failed step 5.
             'reprocess already processed dates': 'True',
             'reprocess already processed pairs': 'True',
@@ -271,5 +276,6 @@ class CreateRun:
             shutil.move(source, destination)
         run_dir = os.path.join(self.work_dir, 'run_files')
         write_alos2_run_files(command_dir, run_dir, self.work_dir,
-                              unwrap_method=self.inps.template.get('alos2Stack.unwMethod', 'auto'))
+                              unwrap_method=self.inps.template.get('alos2Stack.unwMethod', 'auto'),
+                              ion_exclude_pairs=self.inps.template.get('alos2Stack.ionExcludePairs', 'auto'))
 

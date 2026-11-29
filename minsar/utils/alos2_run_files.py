@@ -1,4 +1,4 @@
-"""Build MinSAR run files from an alosStack no-ionosphere cmd_1.sh, cmd_2.sh, and cmd_4.sh."""
+"""Build MinSAR run files from the alosStack cmd_1.sh .. cmd_4.sh (cmd_3.sh is the ionosphere)."""
 
 import re
 import shlex
@@ -8,6 +8,10 @@ from pathlib import Path
 ARRAY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=\((.*)\)\s*$")
 FOR_RE = re.compile(r"^for \(\(i=0;i<\$\{#([A-Za-z_][A-Za-z0-9_]*)\[@\]\};i\+\+\)\); do\s*$")
 PROGRAM_RE = re.compile(r"([A-Za-z0-9_]+)\.py(?:\s|$)")
+# alosStack writes these two commented out, for a manual check of fig_ion first
+COMMENTED_ION_RE = re.compile(r"^(\s*)#(\S*/ion_(?:ls|correct)\.py\s)")
+PAIR_RE = re.compile(r"^\d{6}-\d{6}$")
+PAIR_ARRAYS = ("insarpair", "ionpair", "ionpair1")
 
 # (run-file stem, (program, is_loop) for each step joined into one task)
 RUN_FILES = (
@@ -29,6 +33,23 @@ RUN_FILES = (
     ("run_16_geocode", (("geocode.py", True),)),
 )
 
+# ion_correct.py has to run between look_coherence.py and filt.py, so run_12 is split
+RUN_FILES_IONOSPHERE = RUN_FILES[:11] + (
+    ("run_12_diff_look", (("diff_interferogram.py", True), ("look_coherence.py", True))),
+    ("run_13_ion_pair_up", (("pair_up.py", False),)),
+    ("run_14_ion_subband", (("ion_subband.py", True),)),
+    ("run_15_ion_unwrap", (("ion_unwrap.py", True),)),
+    ("run_16_ion_filt", (("ion_filt.py", True),)),
+    ("run_17_ion_check_prep", (("looks.py", True), ("imageMath.py", True))),
+    ("run_18_ion_check", (("ion_check.py", False),)),
+    ("run_19_ion_ls", (("ion_ls.py", False),)),
+    ("run_20_ion_correct_filt", (("ion_correct.py", True), ("filt.py", True))),
+    ("run_21_look_geom", (("look_geom.py", False),)),
+    ("run_22_geocode_los", (("geocode.py", False),)),
+    ("run_23_unwrap", (("unwrap_snaphu.py", True),)),
+    ("run_24_geocode", (("geocode.py", True),)),
+)
+
 
 @dataclass
 class Step:
@@ -39,9 +60,9 @@ class Step:
     used: bool = field(default=False)
 
 
-def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto"):
-    """Write run_01..run_16 and, where a task cds more than once, a bash file per task."""
-    planned = plan_alos2_run_files(alos2_cmds, unwrap_method)
+def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto", ion_exclude_pairs=None):
+    """Write the run files and, where a task cds more than once, a bash file per task."""
+    planned = plan_alos2_run_files(alos2_cmds, unwrap_method, ion_exclude_pairs)
     run_dir = Path(run_dir)
     work_dir = Path(work_dir)
     tasks_dir = run_dir / "tasks"
@@ -68,26 +89,36 @@ def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto"):
     return written
 
 
-def plan_alos2_run_files(alos2_cmds, unwrap_method="auto"):
+def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=None):
     """Return (run-file stem, [(key or None, shell lines), ...]) in plan order.
 
     unwrap_method whirlwind (also auto) calls unwrap_whirlwind.py (MinSAR addition) in place of unwrap_snaphu.py.
+    A cmd_3.sh with ionosphere commands selects the ionosphere layout; ion_exclude_pairs go to ion_ls.py -exc_pair.
     """
     unwrap_method = _unwrap_method(unwrap_method)
+    exclude_pairs = _ion_exclude_pairs(ion_exclude_pairs)
     alos2_cmds = Path(alos2_cmds)
-    _reject_ionosphere(alos2_cmds / "cmd_3.sh")
+    ionosphere = _has_ionosphere(alos2_cmds / "cmd_3.sh")
+    if exclude_pairs and not ionosphere:
+        raise RuntimeError("alos2Stack.ionExcludePairs needs alos2Stack.doIonosphere = True")
     steps = []
-    for index in (1, 2, 4):
+    arrays = {}
+    for index in (1, 2, 3, 4) if ionosphere else (1, 2, 4):
         path = alos2_cmds / f"cmd_{index}.sh"
         if not path.is_file():
             raise RuntimeError(f"missing {path}")
-        steps.extend(_parse_cmd(path))
+        steps.extend(_parse_cmd(path, arrays))
+    if arrays.get("ionpair2"):
+        raise RuntimeError("ionosphere pairs that are not InSAR pairs are not supported")
     planned = []
-    for name, spec in RUN_FILES:
+    for name, spec in RUN_FILES_IONOSPHERE if ionosphere else RUN_FILES:
         chosen = [_take(steps, program, loop) for program, loop in spec]
         tasks = _combine(name, chosen)
-        if unwrap_method == "whirlwind" and name == "run_15_unwrap":
+        programs = [program for program, _ in spec]
+        if unwrap_method == "whirlwind" and "unwrap_snaphu.py" in programs:
             tasks = [(key, [line.replace("unwrap_snaphu.py", "unwrap_whirlwind.py") for line in body]) for key, body in tasks]
+        if exclude_pairs and "ion_ls.py" in programs:
+            tasks = [(key, [_add_exclude_pairs(line, exclude_pairs) for line in body]) for key, body in tasks]
         planned.append((name, tasks))
     unused = [step.program for step in steps if not step.used]
     if unused:
@@ -105,17 +136,36 @@ def _unwrap_method(value):
     raise RuntimeError(f"alos2Stack.unwMethod must be snaphu or whirlwind, not {value}")
 
 
-def _reject_ionosphere(cmd_3):
-    if cmd_3.is_file() and ".py" in cmd_3.read_text():
-        raise RuntimeError(f"{cmd_3} contains ionosphere commands; this layout is the no-ionosphere run")
+def _has_ionosphere(cmd_3):
+    return cmd_3.is_file() and ".py" in cmd_3.read_text()
 
 
-def _parse_cmd(path):
-    lines = path.read_text().splitlines()
-    arrays = {}
+def _ion_exclude_pairs(value):
+    """Return the YYMMDD-YYMMDD pairs of a comma or space separated value. None, auto and no mean none."""
+    if value is None or isinstance(value, str):
+        text = "" if value is None else value.strip()
+        if text.lower() in ("", "auto", "none", "no"):
+            return []
+        value = re.split(r"[,\s]+", text)
+    pairs = [str(pair) for pair in value]
+    bad = [pair for pair in pairs if not PAIR_RE.match(pair)]
+    if bad:
+        raise RuntimeError(f"alos2Stack.ionExcludePairs must be YYMMDD-YYMMDD pairs, got {' '.join(bad)}")
+    return pairs
+
+
+def _add_exclude_pairs(line, pairs):
+    if _program(line) != "ion_ls.py":
+        return line
+    return f"{line} -exc_pair {' '.join(pairs)}"
+
+
+def _parse_cmd(path, arrays):
+    """arrays carries the date and pair lists over to a later cmd file that only lists them with ls."""
+    lines = [COMMENTED_ION_RE.sub(r"\1\2", line) for line in path.read_text().splitlines()]
     for line in lines:
         match = ARRAY_RE.match(line.strip())
-        if match:
+        if match and "$(" not in match.group(2):
             arrays[match.group(1)] = shlex.split(match.group(2))
     steps = []
     serial = []
@@ -194,7 +244,7 @@ def _loop_steps(body, values, array_name, path):
 
 def _substitute(line, array_name, value, path):
     text = line.replace(f"${{{array_name}[i]}}", value)
-    if array_name == "insarpair":
+    if array_name in PAIR_ARRAYS:
         ref, sec = value.split("-", 1)
         text = text.replace("${ref_date}", ref).replace("${sec_date}", sec)
     if "${" in text:

@@ -20,8 +20,8 @@ from pathlib import Path
 
 from minsar.utils.template_looks import ALOS2_SCANSAR_DEFAULT, _active_value, stack_prefix
 
-# first run file that depends on the looks, by name
-FIRST_LOOKS_STEP = {"topsStack": "merge_reference_secondary_slc", "alos2Stack": "diff_look_filt"}
+# first run file that depends on the looks, by name (ALOS-2: diff_look_filt, with ionosphere diff_look)
+FIRST_LOOKS_STEP = {"topsStack": "merge_reference_secondary_slc", "alos2Stack": "diff_look*"}
 CONFIG_KEYS = {"range_looks": "rangeLooks", "rlks": "rangeLooks", "azimuth_looks": "azimuthLooks", "alks": "azimuthLooks"}
 DEFAULTS_CFG = Path(__file__).resolve().parents[1] / "defaults" / "minsar_template_defaults.cfg"
 
