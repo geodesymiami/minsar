@@ -21,7 +21,7 @@ InSAR processing pipeline. `$MINSAR_HOME` is the repository root (contains `mins
 
 Configuration: `minsar/defaults/job_defaults.cfg` (walltime, memory per job), `minsar/defaults/queues.cfg` (queue limits), `samples/*.template` (example templates).
 
-File-type rules (Bash, Python CLIs and AOI arguments, tests, overlay debug table, sweets config) are in `.claude/rules/` and load when matching files are touched.
+File-type rules (Bash, Python CLIs and AOI arguments, tests, sweets config) are in `.claude/rules/` and load when matching files are touched.
 
 ## Working rules
 
