@@ -1522,7 +1522,6 @@ def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Opti
     print()
     print(f'ASF Vertex (written to {_VERTEX_FILE})')
     print('\n'.join(lines))
-    print()
 
 
 def create_parser() -> argparse.ArgumentParser:
