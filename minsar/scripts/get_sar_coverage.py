@@ -1519,7 +1519,6 @@ def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Opti
         lines += [label, url]
     with open(_VERTEX_FILE, 'w') as fh:
         fh.write('\n'.join(lines) + '\n')
-    print()
     print(f'ASF Vertex (written to {_VERTEX_FILE})')
     print('\n'.join(lines))
 
@@ -1651,6 +1650,7 @@ def main(iargs=None):
     _vprint(inps.verbose, "")
     if _aoi_input_is_polygon_wkt(inps.aoi):
         print_bbox_info(wkt)
+        print()
     if dates_given:
         url_start, url_end = start, end
     else:
