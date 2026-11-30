@@ -394,9 +394,7 @@ def _min_distance_to_footprint_deg(
             pol = 'HH+HV' if 'HH+HV' in platform_name else 'HH'
             pol_list = [p.strip() for p in pol.split('+')]
             results = list(asf.search(
-                platform=asf.PLATFORM.ALOS,
                 dataset=[asf.DATASET.ALOS_2],
-                processingLevel=asf.PRODUCT_TYPE.L1_1,
                 intersectsWith=wkt,
                 start=str(count_start),
                 end=str(count_end),
@@ -578,9 +576,7 @@ def _alos2_search_count(
     pol_list = [p.strip() for p in polarization.split('+')] if '+' in polarization else [polarization]
     try:
         results = list(asf.search(
-            platform=asf.PLATFORM.ALOS,
             dataset=[asf.DATASET.ALOS_2],
-            processingLevel=asf.PRODUCT_TYPE.L1_1,
             intersectsWith=wkt,
             start=str(count_start),
             end=str(count_end),
@@ -775,11 +771,10 @@ def query_alos2(
     """Fetch ALOS-2 L1.1 products for one polarization (HH or HH+HV) for orbit/direction discovery."""
     pol_list = [p.strip() for p in polarization.split('+')] if '+' in polarization else [polarization]
     _vprint(verbose, f"  query (L1.1, polarization={polarization}, maxResults={max_results}): "
-                     f"platform=ALOS  dataset=ALOS_2  processingLevel=L1.1  start={start}  end={end}")
+                     f"dataset=ALOS_2  start={start}  end={end}")
+    # No processingLevel: ASF ALOS-2 records have none, and L1.1 makes ASF return Sentinel-1 granules
     _alos2_kwargs = dict(
-        platform=asf.PLATFORM.ALOS,
         dataset=[asf.DATASET.ALOS_2],
-        processingLevel=asf.PRODUCT_TYPE.L1_1,
         intersectsWith=wkt,
         start=str(start),
         end=str(end),
@@ -806,8 +801,8 @@ def query_alos2(
 _COUNT_API_PARAMS = {
     'Sentinel-1':   {'platform': 'SENTINEL-1', 'processingLevel': 'SLC'},
     'NISAR':       {'platform': 'NISAR',       'processingLevel': 'RSLC'},
-    'ALOS-2 HH':   {'platform': 'ALOS', 'dataset': 'ALOS_2', 'processingLevel': 'L1.1', 'polarization': 'HH'},
-    # 'ALOS-2 HH+HV': {'platform': 'ALOS', 'dataset': 'ALOS_2', 'processingLevel': 'L1.1', 'polarization': 'HH+HV'},
+    'ALOS-2 HH':   {'dataset': 'ALOS_2', 'polarization': 'HH'},
+    # 'ALOS-2 HH+HV': {'dataset': 'ALOS_2', 'polarization': 'HH+HV'},
 }
 
 
