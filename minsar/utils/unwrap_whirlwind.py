@@ -18,11 +18,12 @@ def read_band(path, band=1):
 
 
 def unwrap_isce_ifgram(ifg_file, cor_file, unw_file, nlooks, num_threads=None, min_conncomp_frac=0.01,
-                       max_ncomps=20, conncomp_reliability=0.5):
+                       max_ncomps=20, conncomp_reliability=0.5, conncomp_min_coherence=None):
     """Unwrap ifg_file (complex) using cor_file (coherence, band 1) and write unw_file + .conncomp.
 
     num_threads: None uses OMP_NUM_THREADS (set in the job file), else 1.
     min_conncomp_frac, max_ncomps: as snaphu MINCONNCOMPFRAC and MAXNCOMPS (ISCE uses 20 components).
+    conncomp_min_coherence: pixels below it get conncomp label 0; None uses conncomp_reliability.
     """
     if num_threads is None:
         num_threads = os.environ.get('OMP_NUM_THREADS', '1')
@@ -43,10 +44,12 @@ def unwrap_isce_ifgram(ifg_file, cor_file, unw_file, nlooks, num_threads=None, m
 
     min_size_px = max(1, int(round(min_conncomp_frac * length * width)))
     print('whirlwind {}: unwrapping {} ({} x {}), nlooks={} threads={} min_size_px={} max_ncomps={} '
-          'conncomp_reliability={}'.format(whirlwind.__version__, ifg_file, length, width, nlooks, num_threads,
-                                           min_size_px, max_ncomps, conncomp_reliability))
+          'conncomp_reliability={} conncomp_min_coherence={}'.format(
+              whirlwind.__version__, ifg_file, length, width, nlooks, num_threads, min_size_px, max_ncomps,
+              conncomp_reliability, conncomp_min_coherence))
     unw, conncomp = whirlwind.unwrap(igram, corr, float(nlooks), mask=mask, min_size_px=min_size_px,
-                                     max_ncomps=max_ncomps, conncomp_reliability=conncomp_reliability)
+                                     max_ncomps=max_ncomps, conncomp_reliability=conncomp_reliability,
+                                     conncomp_min_coherence=conncomp_min_coherence)
 
     cc_file = unw_file + '.conncomp'
     out = np.zeros((length, 2, width), dtype=np.float32)   # BIL: amplitude, phase

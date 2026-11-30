@@ -163,13 +163,15 @@ class PathFind:
                        'num_connections', 'num_overlap_connections', 'swath_num', 'bbox', 'text_cmd', 'exclude_dates',
                        'include_dates', 'azimuth_looks', 'range_looks', 'filter_strength', 'esd_coherence_threshold',
                        'snr_misreg_threshold', 'unw_method', 'polarization', 'coregistration', 'workflow', 'start_date',
-                       'stop_date', 'useGPU', 'rmFilter', 'num_process', 'num_process4topo']
+                       'stop_date', 'useGPU', 'rmFilter', 'num_process', 'num_process4topo',
+                       'whirlwind_conncomp_min_coherence']
 
             templateKey = ['slcDir', 'orbitDir', 'auxDir', 'workingDir', 'demDir', 'referenceDate', 'numConnections',
                            'numOverlapConnections', 'subswath', 'boundingBox', 'textCmd', 'excludeDates',
                            'includeDates', 'azimuthLooks', 'rangeLooks', 'filtStrength', 'esdCoherenceThreshold',
                            'snrMisregThreshold', 'unwMethod', 'polarization', 'coregistration', 'workflow', 'startDate',
-                           'stopDate', 'useGPU', 'rmFilter', 'numProcess', 'numProcess4topo']
+                           'stopDate', 'useGPU', 'rmFilter', 'numProcess', 'numProcess4topo',
+                           'whirlwind.connCompMinCoherence']
 
         templateKey = [stackprefix + '.' + x for x in templateKey]
 

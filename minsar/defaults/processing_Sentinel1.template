@@ -11,6 +11,7 @@ topsStack.azimuthLooks               = 4    # comment
 topsStack.rangeLooks                 = 16   # comment
 topsStack.filtStrength               = 0.2  # comment
 topsStack.unwMethod                  = whirlwind  #[snaphu / icu / whirlwind], auto for whirlwind
+topsStack.whirlwind.connCompMinCoherence = auto  #[0-1], auto for none; pixels below it get conncomp label 0 (0.3 separates islands for MintPy bridging)
 topsStack.coregistration             = NESD  # [NESD geometry], auto for NESD
 ######################################################
 mintpy.load.autoPath                 = yes   # [yes / no], auto for no, use pre-defined auto path

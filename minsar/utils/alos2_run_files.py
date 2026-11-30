@@ -60,9 +60,10 @@ class Step:
     used: bool = field(default=False)
 
 
-def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto", ion_exclude_pairs=None):
+def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto", ion_exclude_pairs=None,
+                          whirlwind_conncomp_min_coherence=None):
     """Write the run files and, where a task cds more than once, a bash file per task."""
-    planned = plan_alos2_run_files(alos2_cmds, unwrap_method, ion_exclude_pairs)
+    planned = plan_alos2_run_files(alos2_cmds, unwrap_method, ion_exclude_pairs, whirlwind_conncomp_min_coherence)
     run_dir = Path(run_dir)
     work_dir = Path(work_dir)
     tasks_dir = run_dir / "tasks"
@@ -89,13 +90,15 @@ def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto", i
     return written
 
 
-def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=None):
+def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=None, whirlwind_conncomp_min_coherence=None):
     """Return (run-file stem, [(key or None, shell lines), ...]) in plan order.
 
-    unwrap_method whirlwind (also auto) calls unwrap_whirlwind.py (MinSAR addition) in place of unwrap_snaphu.py.
+    unwrap_method whirlwind (also auto) calls unwrap_whirlwind.py (MinSAR addition) in place of unwrap_snaphu.py;
+    whirlwind_conncomp_min_coherence goes to its -conncomp_min_coherence.
     A cmd_3.sh with ionosphere commands selects the ionosphere layout; ion_exclude_pairs go to ion_ls.py -exc_pair.
     """
     unwrap_method = _unwrap_method(unwrap_method)
+    whirlwind_command = _whirlwind_command(whirlwind_conncomp_min_coherence)
     exclude_pairs = _ion_exclude_pairs(ion_exclude_pairs)
     alos2_cmds = Path(alos2_cmds)
     ionosphere = _has_ionosphere(alos2_cmds / "cmd_3.sh")
@@ -116,7 +119,7 @@ def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=Non
         tasks = _combine(name, chosen)
         programs = [program for program, _ in spec]
         if unwrap_method == "whirlwind" and "unwrap_snaphu.py" in programs:
-            tasks = [(key, [line.replace("unwrap_snaphu.py", "unwrap_whirlwind.py") for line in body]) for key, body in tasks]
+            tasks = [(key, [line.replace("unwrap_snaphu.py", whirlwind_command) for line in body]) for key, body in tasks]
         if exclude_pairs and "ion_ls.py" in programs:
             tasks = [(key, [_add_exclude_pairs(line, exclude_pairs) for line in body]) for key, body in tasks]
         planned.append((name, tasks))
@@ -124,6 +127,18 @@ def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=Non
     if unused:
         raise RuntimeError(f"alosStack commands not in the run-file plan: {', '.join(unused)}")
     return planned
+
+
+def _whirlwind_command(conncomp_min_coherence):
+    """Return unwrap_whirlwind.py with its whirlwind options. None and auto mean no option."""
+    value = "auto" if conncomp_min_coherence is None else str(conncomp_min_coherence).strip()
+    if value.lower() in ("", "auto", "none"):
+        return "unwrap_whirlwind.py"
+    try:
+        float(value)
+    except ValueError:
+        raise RuntimeError(f"alos2Stack.whirlwind.connCompMinCoherence must be a number, not {value}")
+    return f"unwrap_whirlwind.py -conncomp_min_coherence {value}"
 
 
 def _unwrap_method(value):

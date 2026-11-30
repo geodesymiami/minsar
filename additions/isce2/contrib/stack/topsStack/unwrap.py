@@ -76,6 +76,10 @@ def createParser():
     parser.add_argument('--rmfilter', action='store_true', default=False,
             help='remove the effect of filtering from final unwrapped interferograms')
 
+    # MinSAR addition
+    parser.add_argument('--whirlwind_conncomp_min_coherence', dest='whirlwindConnCompMinCoherence', type=float, default=None,
+            help='whirlwind: pixels below this coherence get conncomp label 0 (default: whirlwind reliability test)')
+
     return parser
 
 
@@ -342,7 +346,8 @@ def main(iargs=None):
         # MinSAR addition: whirlwind-insar, same output files as snaphu
         from minsar.utils.unwrap_whirlwind import unwrap_isce_ifgram
         unwrap_isce_ifgram(inps.intfile, inps.cohfile, inps.unwfile,
-                           nlooks=inps.rglooks * inps.azlooks / (0.8 * 0.8))
+                           nlooks=inps.rglooks * inps.azlooks / (0.8 * 0.8),
+                           conncomp_min_coherence=inps.whirlwindConnCompMinCoherence)
 
     elif inps.method == 'icu':
         runUnwrapIcu(inps.intfile, inps.unwfile)

@@ -42,6 +42,8 @@ def cmdLineParse():
             help='mask unwrapped interferogram with water body')
     parser.add_argument('-nlooks', dest='nlooks', type=float, default=None,
             help = 'effective number of looks for whirlwind. default: range looks x azimuth looks')
+    parser.add_argument('-conncomp_min_coherence', dest='conncomp_min_coherence', type=float, default=None,
+            help = 'pixels below this coherence get conncomp label 0. default: whirlwind reliability test')
 
     if len(sys.argv) <= 1:
         print('')
@@ -72,7 +74,8 @@ if __name__ == '__main__':
 
     # STEP 1. unwrap interferogram
     nlooks = inps.nlooks if inps.nlooks is not None else nrlks * nalks
-    unwrap_isce_ifgram(filteredInterferogram, multilookPhsig, unwrappedInterferogram, nlooks)
+    unwrap_isce_ifgram(filteredInterferogram, multilookPhsig, unwrappedInterferogram, nlooks,
+                       conncomp_min_coherence=inps.conncomp_min_coherence)
 
     # STEP 2. mask using connected components
     cmd = "imageMath.py -e='a_0*(b>0);a_1*(b>0)' --a={} --b={} -s BIL -t float -o={}".format(

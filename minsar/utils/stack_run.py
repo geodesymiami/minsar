@@ -277,5 +277,6 @@ class CreateRun:
         run_dir = os.path.join(self.work_dir, 'run_files')
         write_alos2_run_files(command_dir, run_dir, self.work_dir,
                               unwrap_method=self.inps.template.get('alos2Stack.unwMethod', 'auto'),
-                              ion_exclude_pairs=self.inps.template.get('alos2Stack.ionExcludePairs', 'auto'))
+                              ion_exclude_pairs=self.inps.template.get('alos2Stack.ionExcludePairs', 'auto'),
+                              whirlwind_conncomp_min_coherence=self.inps.template.get('alos2Stack.whirlwind.connCompMinCoherence', 'auto'))
 

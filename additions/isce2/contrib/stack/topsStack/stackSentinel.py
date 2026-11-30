@@ -17,6 +17,18 @@ from isceobj.Sensor.TOPS.Sentinel1 import Sentinel1
 from topsStack.Stack import config, run, sentinelSLC, ionParamUsr
 
 
+# MinSAR addition: Stack.py is stock ISCE, so the whirlwind option is appended to the unwrap config here
+_config_unwrap = config.unwrap
+
+def _config_unwrap_with_whirlwind_options(self, function):
+    _config_unwrap(self, function)
+    min_coherence = getattr(self, 'whirlwindConnCompMinCoherence', None)
+    if self.unwMethod == 'whirlwind' and min_coherence is not None:
+        self.f.write('whirlwind_conncomp_min_coherence : ' + str(min_coherence) + '\n')
+
+config.unwrap = _config_unwrap_with_whirlwind_options
+
+
 helpstr = """
 
 Stack processor for Sentinel-1 data using ISCE software.
@@ -173,6 +185,10 @@ def createParser():
     unwrap = parser.add_argument_group('Phase unwrapping options', 'Configurations for phase unwrapping')
     unwrap.add_argument('-u', '--unw_method', dest='unwMethod', type=str, default='snaphu', choices=['icu', 'snaphu', 'whirlwind'],   # whirlwind: MinSAR addition
                         help='Unwrapping method (default: %(default)s).')
+
+    # MinSAR addition
+    unwrap.add_argument('--whirlwind_conncomp_min_coherence', dest='whirlwindConnCompMinCoherence', type=str, default=None,
+                        help='whirlwind: pixels below this coherence get conncomp label 0 (default: whirlwind reliability test).')
 
     unwrap.add_argument('-rmFilter', '--rmFilter', dest='rmFilter', action='store_true', default=False,
                         help='Make an extra unwrap file in which filtering effect is removed')
