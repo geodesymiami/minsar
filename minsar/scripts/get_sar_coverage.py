@@ -99,6 +99,7 @@ _NISAR_DISCOVERY_START = datetime.date(2026, 1, 1)
 _ALOS2_DISCOVERY_START = datetime.date(2020, 1, 1)
 _ALOS2_DISCOVERY_END = datetime.date(2022, 12, 31)
 _ALOS2_DISCOVERY_MAX_RESULTS = 100
+_VERTEX_FILE = 'vertex.txt'
 
 # Approximate mean incidence angles per S1 IW subswath (fallback when API returns None)
 _S1_SUBSWATH_INC_APPROX = {'IW1': 33.8, 'IW2': 38.8, 'IW3': 43.2}
@@ -1485,7 +1486,7 @@ def _vertex_flight_dirs(flight_dir: Optional[str]) -> Optional[str]:
 
 
 def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Optional[str]) -> None:
-    """Print an ASF Vertex search URL for each requested platform."""
+    """Print an ASF Vertex search URL for each requested platform and write them to ./vertex.txt."""
     lon_min, lat_min, lon_max, lat_max = parse_bbox(wkt)
     lat_min = round(lat_min, 3)
     lat_max = round(lat_max, 3)
@@ -1510,20 +1511,23 @@ def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Opti
         specs.append(('ALOS-2 L1.1', 'ALOS-2', ['processingLevel=L1.1', *extra]))
     if not specs:
         return
-    print()
-    print('ASF Vertex')
+    lines: List[str] = []
     for label, dataset, params in specs:
         url = _asf_vertex_url(
             polygon, lat_min, lat_max, lon_min, lon_max, start_s, end_s, dataset, extra_params=params,
         )
-        print(label)
-        print(url)
+        lines += [label, url]
+    with open(_VERTEX_FILE, 'w') as fh:
+        fh.write('\n'.join(lines) + '\n')
+    print()
+    print(f'ASF Vertex (written to {_VERTEX_FILE})')
+    print('\n'.join(lines))
     print()
 
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description='Show SAR sensor coverage (orbits, incidence, subswath, count) for an AOI. Prints an ASF Vertex URL.',
+        description='Show SAR sensor coverage (orbits, incidence, subswath, count) for an AOI. Prints ASF Vertex URLs and writes them to ./vertex.txt.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
