@@ -125,7 +125,7 @@ def formPairs(idir, numberOfSubsequentDates, pairTimeSpanMinimum=None, pairTimeS
             stime = datetime.datetime.strptime(sdate, datefmt)
             if rtime >= stime:
                 raise Exception('in pairsIncluded, first date must be reference') 
-            if (sdate not in dates) or (mdate not in dates):
+            if (sdate not in dates) or (rdate not in dates):
                 raise Exception('in pairsIncluded, reference or secondary date of pair {} not in data directory {}'.format(pair, idir)) 
 
     if datesExcluded is not None:

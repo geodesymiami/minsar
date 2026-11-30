@@ -10,7 +10,8 @@ from argparse import Namespace
 import shutil
 import glob
 import math
-from minsar.utils.alos2_run_files import write_alos2_run_files
+import re
+from minsar.utils.alos2_run_files import parse_alos2_pairs, write_alos2_run_files
 from minsar.utils.process_utilities import is_alos2_template, make_run_list, stack_option
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 from minsar.objects.auto_defaults import PathFind
@@ -103,6 +104,49 @@ def _alos2_look_properties(template):
         'number of range looks 2': range_looks // range_looks1,
         'number of azimuth looks 2': azimuth_looks // azimuth_looks1,
     }
+
+
+def _template_value(template, key):
+    """Return the stripped template value, or None for unset, auto and none."""
+    value = str(template.get(key, 'auto')).strip()
+    return None if value.lower() in ('', 'auto', 'none', 'no') else value
+
+
+def _alos2_float_property(template, key, low=None, high=None):
+    value = _template_value(template, key)
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise RuntimeError(f'{key} must be a number, got {value!r}') from exc
+    if (low is not None and number < low) or (high is not None and number > high):
+        raise RuntimeError(f'{key} must be between {low} and {high}, got {value!r}')
+    return number
+
+
+def _alos2_frames(template):
+    value = _template_value(template, 'alos2Stack.frames')
+    if value is None:
+        return None
+    frames = [frame for frame in re.split(r'[,\s]+', value) if frame]
+    bad = [frame for frame in frames if not re.fullmatch(r'\d{4}', frame)]
+    if bad:
+        raise RuntimeError(f"alos2Stack.frames must be 4-digit frame numbers, got {' '.join(bad)}")
+    return frames
+
+
+def _alos2_network_properties(template):
+    """Return alosStack.xml properties for the alos2Stack filter, pair and frame keys. Unset keys keep the alosStack defaults."""
+    properties = {
+        'interferogram filter strength': _alos2_float_property(template, 'alos2Stack.filtStrength', 0.0, 1.0),
+        'pair time span minimum in years': _alos2_float_property(template, 'alos2Stack.pairTimeSpanMin', 0.0),
+        'pair time span maximum in years': _alos2_float_property(template, 'alos2Stack.pairTimeSpanMax', 0.0),
+        'pairs to be included': parse_alos2_pairs(template.get('alos2Stack.includePairs', 'auto'), 'alos2Stack.includePairs') or None,
+        'pairs to be excluded': parse_alos2_pairs(template.get('alos2Stack.excludePairs', 'auto'), 'alos2Stack.excludePairs') or None,
+        'frames': _alos2_frames(template),
+    }
+    return {name: value for name, value in properties.items() if value is not None}
 
 
 class CreateRun:
@@ -245,6 +289,7 @@ class CreateRun:
             properties['starting swath'] = starting_swath
             properties['ending swath'] = ending_swath
         properties.update(_alos2_look_properties(self.inps.template))
+        properties.update(_alos2_network_properties(self.inps.template))
         if excluded_dates:
             # create_cmds.py takes the dates to process from the pairs, so this drops the dates from every step
             properties['dates to be excluded'] = str(excluded_dates)

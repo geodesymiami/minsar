@@ -156,6 +156,10 @@ def _has_ionosphere(cmd_3):
 
 
 def _ion_exclude_pairs(value):
+    return parse_alos2_pairs(value, "alos2Stack.ionExcludePairs")
+
+
+def parse_alos2_pairs(value, key):
     """Return the YYMMDD-YYMMDD pairs of a comma or space separated value. None, auto and no mean none."""
     if value is None or isinstance(value, str):
         text = "" if value is None else value.strip()
@@ -165,7 +169,7 @@ def _ion_exclude_pairs(value):
     pairs = [str(pair) for pair in value]
     bad = [pair for pair in pairs if not PAIR_RE.match(pair)]
     if bad:
-        raise RuntimeError(f"alos2Stack.ionExcludePairs must be YYMMDD-YYMMDD pairs, got {' '.join(bad)}")
+        raise RuntimeError(f"{key} must be YYMMDD-YYMMDD pairs, got {' '.join(bad)}")
     return pairs
 
 
