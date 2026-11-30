@@ -519,7 +519,7 @@ hv_data_files_contains() {
     [[ -f "$data_files" ]] && grep -qxF "$path" "$data_files"
 }
 
-# Geometry file for save_qgis.py (-g): geo/vert/horz HDFEOS use self; radar uses inputs/geometryRadar.h5.
+# Geometry file for save_qgis.py (-g): geocoded HDFEOS use self; radar uses inputs/geometryRadar.h5.
 hv_geom_for_save_qgis_he5() {
     local he5="$1"
     local dir base
@@ -528,7 +528,7 @@ hv_geom_for_save_qgis_he5() {
     dir=$(dirname "$he5")
     base=$(basename "$he5")
 
-    if [[ "$base" == geo_* || "$base" == *vert* || "$base" == *horz* ]]; then
+    if [[ "$base" == geo_* || "$base" == *vert* || "$base" == *horz* ]] || hv_he5_is_geocoded "$he5"; then
         echo "$he5"
         return 0
     fi
@@ -1316,5 +1316,143 @@ hv_run_or_submit_script() {
 
     if [[ "$do_upload" == "1" && -n "$product_dir" ]]; then
         hv_maybe_upload_horzvert_dir "$product_dir"
+    fi
+}
+
+# Resolve a path to a specific .he5 file.
+# If path is a file (trailing slashes ignored), return it. If a directory, use
+# PlotData's get_eos5_file (selects newest .he5 by mtime; globs path/*.he5 if
+# path contains mintpy or network, otherwise path/mintpy/*.he5).
+# get_eos5_file prints "HDF5EOS file used: ..." then the path; use only the last line.
+# TODO: copy get_eos5_file into minsar to remove PlotData dependency.
+resolve_he5() {
+    local path
+    path=$(hv_strip_trailing_slashes "$1")
+    if [[ -f "$path" ]]; then
+        echo "$path"
+    else
+        python3 -c "from plotdata.helper_functions import get_eos5_file; print(get_eos5_file('$path'))" | tail -1
+    fi
+}
+
+# Return 0 if the basename of file matches dataset type (PS, DS, filtDS, filt*DS, geo). Same logic as ingest_insarmaps.bash.
+file_matches_dataset() {
+    local file="$1"
+    local ds_type="$2"
+    local base
+    base=$(basename "$file")
+    case "$ds_type" in
+        geo)
+            [[ "$base" != *"DS"* && "$base" != *"PS"* ]]
+            ;;
+        PS)
+            [[ "$base" == *"PS"* ]]
+            ;;
+        DS)
+            [[ "$base" == *"DS"* && "$base" != *"filt"* ]]
+            ;;
+        filtDS|filt*DS)
+            [[ "$base" == *"DS"* && "$base" == *"filt"* ]]
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# Resolve one path to a .he5 file.
+# File (trailing slashes ignored): use it as-is, even if --dataset is set.
+# Directory: pick the youngest .he5 matching --dataset, or the default newest HE5.
+resolve_he5_or_dataset() {
+    local path ds
+    path=$(hv_strip_trailing_slashes "$1")
+    ds="$2"
+    if [[ -f "$path" ]]; then
+        echo "$path"
+        return
+    fi
+    if [[ -n "$ds" && -d "$path" ]]; then
+        local ds_type
+        ds_type=$(echo "$ds" | cut -d',' -f1 | xargs)
+        local all_he5
+        all_he5=($(ls -t "$path"/*.he5 2>/dev/null))
+        if [[ ${#all_he5[@]} -eq 0 ]]; then
+            echo "Error: No .he5 files found in directory: $path" >&2
+            exit 1
+        fi
+        local f
+        for f in "${all_he5[@]}"; do
+            if file_matches_dataset "$f" "$ds_type"; then
+                echo "$f"
+                return
+            fi
+        done
+        echo "Error: No .he5 file matching --dataset '$ds_type' in directory: $path" >&2
+        exit 1
+    fi
+    resolve_he5 "$path"
+}
+
+# Compute LON_STEP from LAT_STEP and reference latitude.
+# Same formula as horzvert_timeseries.py geocode_timeseries():
+#   lon_step = abs(round(lat_step / cos(radians(ref_lat)), 5))
+# TODO: copy find_longitude_degree into minsar to remove PlotData dependency.
+compute_lon_step() {
+    local ref_lat="$1"
+    local lat_step="$2"
+    python3 -c "from plotdata.helper_functions import find_longitude_degree; print(find_longitude_degree($ref_lat, $lat_step))"
+}
+
+# Y_STEP and X_STEP of a geocoded HE5 (absolute values, space separated).
+hv_he5_lalo_step() {
+    HV_HE5="$1" python3 - <<'PY2'
+import os
+
+from mintpy.utils import readfile
+
+atr = readfile.read_attribute(os.environ["HV_HE5"])
+print(abs(float(atr["Y_STEP"])), abs(float(atr["X_STEP"])))
+PY2
+}
+
+# Write data_files.txt and download_commands.txt for one LOS track; optionally upload.
+# Args: OUTDIR RADAR GEO SAVE_QGIS(off|geo|all) DO_UPLOAD UPLOAD_DIR
+hv_finish_single_track_run() {
+    local outdir="$1"
+    local radar="$2"
+    local geo="$3"
+    local save_qgis="$4"
+    local do_upload="$5"
+    local upload_dir="$6"
+    local data_files lalo_step
+    local -a paths=()
+
+    outdir=$(realpath "$outdir")
+    radar=$(realpath "$radar")
+    geo=$(realpath "$geo")
+    if [[ -n "${SCRATCHDIR:-}" && -d "$SCRATCHDIR" ]]; then
+        cd "$SCRATCHDIR"
+    fi
+
+    paths+=("$(hv_data_files_relpath "$radar")")
+    [[ "$geo" != "$radar" ]] && paths+=("$(hv_data_files_relpath "$geo")")
+    lalo_step=$(hv_he5_lalo_step "$geo") || return 1
+
+    data_files="$outdir/data_files.txt"
+    {
+        echo "# geocode-lalo-step $lalo_step"
+        printf '%s\n' "${paths[@]}"
+    } > "$data_files"
+    if [[ "$save_qgis" != "off" ]]; then
+        hv_append_gpkg_for_he5 "$data_files" "$geo" || return 1
+        if [[ "$save_qgis" == "all" ]]; then
+            hv_append_gpkg_for_he5 "$data_files" "$radar" || return 1
+        fi
+    fi
+
+    create_data_download_commands.py "$data_files"
+
+    if [[ "$do_upload" == "1" ]]; then
+        hv_maybe_upload_horzvert_dir "$upload_dir"
     fi
 }

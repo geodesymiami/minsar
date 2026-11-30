@@ -33,94 +33,10 @@ source ${SCRIPT_DIR}/../lib/horzvert_timeseries_utils.sh
 #   run_workflow.bash, write_insarmaps_framepage_urls.py, create_data_download_commands.py,
 #   upload_data_products.py.
 
-# Resolve a path to a specific .he5 file.
-# If path is a file (trailing slashes ignored), return it. If a directory, use
-# PlotData's get_eos5_file (selects newest .he5 by mtime; globs path/*.he5 if
-# path contains mintpy or network, otherwise path/mintpy/*.he5).
-# get_eos5_file prints "HDF5EOS file used: ..." then the path; use only the last line.
-# TODO: copy get_eos5_file into minsar to remove PlotData dependency.
-resolve_he5() {
-    local path
-    path=$(hv_strip_trailing_slashes "$1")
-    if [[ -f "$path" ]]; then
-        echo "$path"
-    else
-        python3 -c "from plotdata.helper_functions import get_eos5_file; print(get_eos5_file('$path'))" | tail -1
-    fi
-}
-
-# Return 0 if the basename of file matches dataset type (PS, DS, filtDS, filt*DS, geo). Same logic as ingest_insarmaps.bash.
-file_matches_dataset() {
-    local file="$1"
-    local ds_type="$2"
-    local base
-    base=$(basename "$file")
-    case "$ds_type" in
-        geo)
-            [[ "$base" != *"DS"* && "$base" != *"PS"* ]]
-            ;;
-        PS)
-            [[ "$base" == *"PS"* ]]
-            ;;
-        DS)
-            [[ "$base" == *"DS"* && "$base" != *"filt"* ]]
-            ;;
-        filtDS|filt*DS)
-            [[ "$base" == *"DS"* && "$base" == *"filt"* ]]
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-}
-
-# Resolve one path to a .he5 file.
-# File (trailing slashes ignored): use it as-is, even if --dataset is set.
-# Directory: pick the youngest .he5 matching --dataset, or the default newest HE5.
-resolve_he5_or_dataset() {
-    local path ds
-    path=$(hv_strip_trailing_slashes "$1")
-    ds="$2"
-    if [[ -f "$path" ]]; then
-        echo "$path"
-        return
-    fi
-    if [[ -n "$ds" && -d "$path" ]]; then
-        local ds_type
-        ds_type=$(echo "$ds" | cut -d',' -f1 | xargs)
-        local all_he5
-        all_he5=($(ls -t "$path"/*.he5 2>/dev/null))
-        if [[ ${#all_he5[@]} -eq 0 ]]; then
-            echo "Error: No .he5 files found in directory: $path" >&2
-            exit 1
-        fi
-        local f
-        for f in "${all_he5[@]}"; do
-            if file_matches_dataset "$f" "$ds_type"; then
-                echo "$f"
-                return
-            fi
-        done
-        echo "Error: No .he5 file matching --dataset '$ds_type' in directory: $path" >&2
-        exit 1
-    fi
-    resolve_he5 "$path"
-}
-
 # Check whether a .he5 file is geocoded (Y_FIRST or COORDINATES=GEO).
 # Returns 0 (true) if geocoded, 1 (false) if radar-coded.
 is_geocoded() {
     hv_he5_is_geocoded "$1"
-}
-
-# Compute LON_STEP from LAT_STEP and reference latitude.
-# Same formula as horzvert_timeseries.py geocode_timeseries():
-#   lon_step = abs(round(lat_step / cos(radians(ref_lat)), 5))
-# TODO: copy find_longitude_degree into minsar to remove PlotData dependency.
-compute_lon_step() {
-    local ref_lat="$1"
-    local lat_step="$2"
-    python3 -c "from plotdata.helper_functions import find_longitude_degree; print(find_longitude_degree($ref_lat, $lat_step))"
 }
 
 # First path segment that matches a sensor token (e.g. SantoriniSenA29 from SantoriniSenA29/miaplpy/.../).
