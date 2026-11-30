@@ -1415,7 +1415,7 @@ print(abs(float(atr["Y_STEP"])), abs(float(atr["X_STEP"])))
 PY2
 }
 
-# Write data_files.txt and download_commands.txt for one LOS track; optionally upload.
+# Write data_files.txt, download_commands.txt and insarmaps.log + overlay pages (from the input's insarmaps.log) for one LOS track; optionally upload.
 # Args: OUTDIR RADAR GEO SAVE_QGIS(off|geo|all) DO_UPLOAD UPLOAD_DIR
 hv_finish_single_track_run() {
     local outdir="$1"
@@ -1451,6 +1451,16 @@ hv_finish_single_track_run() {
     fi
 
     create_data_download_commands.py "$data_files"
+
+    if hv_assemble_insarmaps_log_from_inputs "$outdir" "$radar" ""; then
+        hv_write_overlay_and_urls "$outdir" "$(hv_runfile_path "$outdir")"
+        if [[ -f "$outdir/urls.log" ]]; then
+            echo "insarmaps frames created:"
+            cat "$outdir/urls.log"
+        fi
+    else
+        echo "No insarmaps.log found for $(basename "$radar"); skipping overlay.html / urls.log"
+    fi
 
     if [[ "$do_upload" == "1" ]]; then
         hv_maybe_upload_horzvert_dir "$upload_dir"

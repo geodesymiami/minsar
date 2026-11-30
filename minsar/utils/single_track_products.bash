@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # single_track_products.bash
 # Download products for one LOS track (no asc/desc pair): geocode, optional GeoPackage,
-# data_files.txt and download_commands.txt in <site>/<mintpy|miaplpy...>[_DS]_<asc|desc>/, upload.
+# data_files.txt, download_commands.txt, insarmaps.log and overlay pages in <site>/<mintpy|miaplpy...>[_DS]_<asc|desc>/, upload.
 
 set -eo pipefail
 
