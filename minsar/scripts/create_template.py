@@ -912,7 +912,8 @@ def main(
     write_start = start_date
     write_end = end_date
     if inps.start_date is not None or inps.end_date is not None:
-        if write_start is None:
+        # ALOS-2 keeps asf.startDate from processing_Alos2.template (20150208)
+        if write_start is None and not is_alos2:
             write_start = "auto"
         if write_end is None:
             write_end = "auto"

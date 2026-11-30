@@ -10,9 +10,10 @@ Strategy:
   Discovery:
     - S1/BURST: 2016-01-01 to today unless --start-date/--end-date are set. Omitted --end-date is today. SLC maxResults=5000, BURST maxResults=200.
     - NISAR: 2026-01-01 to today for discovery, or --start-date/--end-date when either is set.
-    - ALOS-2: 2020-01-01 to 2022-12-31, or --start-date/--end-date when either is set.
+    - ALOS-2: 2015-02-08 to today; --start-date/--end-date override either end.
     Counting (always):
     - Date range: the same --start-date/--end-date period when either is set; otherwise 2014-10-01 to today (--startDate/--endDate override that default).
+      ALOS-2 starts at 2015-02-08 unless --start-date or --startDate is given.
     - S1: search by intersection, then keep only dates where some granule footprint fully covers
       the AOI (Shapely); summary warns only when whole acquisition *dates* are lost (all intersecting
       granules for that date fail full cover). --show-removed lists *granules* dropped (partial overlap,
@@ -95,10 +96,9 @@ _DISCOVERY_START_DEFAULT = '2016-01-01'
 # NISAR discovery: mission start through today (end is set when the query runs)
 _NISAR_DISCOVERY_START = datetime.date(2026, 1, 1)
 
-# ALOS-2 discovery: 3-year period, HH only (HH+HV section commented out)
-_ALOS2_DISCOVERY_START = datetime.date(2020, 1, 1)
-_ALOS2_DISCOVERY_END = datetime.date(2022, 12, 31)
-_ALOS2_DISCOVERY_MAX_RESULTS = 100
+# ALOS-2 default start (discovery, counts, Vertex URL); earlier ScanSAR has no burst overlap with later dates
+ALOS2_START_DEFAULT = datetime.date(2015, 2, 8)
+_ALOS2_DISCOVERY_MAX_RESULTS = 2000
 _VERTEX_FILE = 'vertex.txt'
 
 # Approximate mean incidence angles per S1 IW subswath (fallback when API returns None)
@@ -1485,7 +1485,7 @@ def _vertex_flight_dirs(flight_dir: Optional[str]) -> Optional[str]:
     return None
 
 
-def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Optional[str]) -> None:
+def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Optional[str], alos2_start=None) -> None:
     """Print an ASF Vertex search URL for each requested platform and write them to ./vertex.txt."""
     lon_min, lat_min, lon_max, lat_max = parse_bbox(wkt)
     lat_min = round(lat_min, 3)
@@ -1502,19 +1502,20 @@ def print_asf_vertex_urls(wkt: str, start, end, platforms: set, flight_dir: Opti
     fd = _vertex_flight_dirs(flight_dir)
     if fd:
         extra.append(f'flightDirs={fd}')
-    specs: List[Tuple[str, str, List[str]]] = []
+    specs: List[Tuple[str, str, str, List[str]]] = []
     if 'S1' in platforms:
-        specs.append(('Sentinel-1 SLC', 'SENTINEL-1', ['productTypes=SLC', 'beamModes=IW', *extra]))
+        specs.append(('Sentinel-1 SLC', 'SENTINEL-1', start_s, ['productTypes=SLC', 'beamModes=IW', *extra]))
     if 'NISAR' in platforms:
-        specs.append(('NISAR RSLC', 'NISAR', ['processingLevel=RSLC', *extra]))
+        specs.append(('NISAR RSLC', 'NISAR', start_s, ['processingLevel=RSLC', *extra]))
     if 'ALOS2' in platforms:
-        specs.append(('ALOS-2 L1.1', 'ALOS-2', ['processingLevel=L1.1', *extra]))
+        alos2_start_s = alos2_start.isoformat() if alos2_start else start_s
+        specs.append(('ALOS-2 L1.1', 'ALOS-2', alos2_start_s, ['processingLevel=L1.1', *extra]))
     if not specs:
         return
     lines: List[str] = []
-    for label, dataset, params in specs:
+    for label, dataset, spec_start_s, params in specs:
         url = _asf_vertex_url(
-            polygon, lat_min, lat_max, lon_min, lon_max, start_s, end_s, dataset, extra_params=params,
+            polygon, lat_min, lat_max, lon_min, lon_max, spec_start_s, end_s, dataset, extra_params=params,
         )
         lines += [label, url]
     with open(_VERTEX_FILE, 'w') as fh:
@@ -1547,7 +1548,7 @@ def create_parser() -> argparse.ArgumentParser:
                             'Example: --platform S1,ALOS2'
                         ))
     parser.add_argument('--start-date', default=None, metavar='DATE',
-                        help='Start date for discovery, counts, and the Vertex URL, YYYY-MM-DD or YYYYMMDD (default: 2016-01-01)')
+                        help='Start date for discovery, counts, and the Vertex URL, YYYY-MM-DD or YYYYMMDD (default: 2016-01-01; ALOS-2: 2015-02-08)')
     parser.add_argument('--end-date', default=None, metavar='DATE',
                         help='End date for discovery, counts, and the Vertex URL, YYYY-MM-DD or YYYYMMDD (default: today)')
     parser.add_argument('--startDate', default=None, metavar='DATE',
@@ -1612,6 +1613,11 @@ def main(iargs=None):
             count_start = parse_cli_date(inps.startDate, '--startDate')
         if inps.endDate is not None:
             count_end = parse_cli_date(inps.endDate, '--endDate')
+    if start_given:
+        alos2_start = alos2_count_start = start
+    else:
+        alos2_start = ALOS2_START_DEFAULT
+        alos2_count_start = count_start if inps.startDate is not None else ALOS2_START_DEFAULT
     asf_dir = _asf_flight_direction(inps.flight_dir)
     display_dirs = _display_directions(inps.flight_dir)
 
@@ -1656,7 +1662,7 @@ def main(iargs=None):
     else:
         url_start = count_start if inps.startDate is not None else start
         url_end = count_end if inps.endDate is not None else end
-    print_asf_vertex_urls(wkt, url_start, url_end, platforms, inps.flight_dir)
+    print_asf_vertex_urls(wkt, url_start, url_end, platforms, inps.flight_dir, alos2_start=alos2_count_start)
 
     aoi_geom = None
     try:
@@ -1803,12 +1809,8 @@ def main(iargs=None):
         for pol_label, polarization in [('ALOS-2 HH', 'HH')]:  # ('ALOS-2 HH+HV', 'HH+HV') commented out
             print(f"\nQuerying {pol_label}...")
             _vprint(inps.verbose, f"  [{pol_label}]")
-            if dates_given:
-                alos_start, alos_end = start, end
-            else:
-                alos_start, alos_end = _ALOS2_DISCOVERY_START, _ALOS2_DISCOVERY_END
             alos_sample = query_alos2(
-                wkt, alos_start, alos_end,
+                wkt, alos2_start, end,
                 polarization=polarization, max_results=_ALOS2_DISCOVERY_MAX_RESULTS, verbose=inps.verbose,
                 flight_direction=asf_dir,
             )
@@ -1824,7 +1826,7 @@ def main(iargs=None):
                 orbit_dirs = [od for od in orbit_dirs if od[1] in display_dirs]
                 _vprint(inps.verbose, f"  [{pol_label} counts via API]")
                 counts, _, _, _, _, _ = fetch_orbit_counts(
-                    pol_label, orbit_dirs, wkt, count_start, count_end,
+                    pol_label, orbit_dirs, wkt, alos2_count_start, count_end,
                     verbose=inps.verbose,
                 )
                 if not inps.verbose:
@@ -1832,7 +1834,7 @@ def main(iargs=None):
                 if aoi_geom is not None:
                     for (orbit, direction) in sorted(orbit_dirs):
                         min_deg = _min_distance_to_footprint_deg(
-                            pol_label, orbit, direction, wkt, count_start, count_end, aoi_geom
+                            pol_label, orbit, direction, wkt, alos2_count_start, count_end, aoi_geom
                         )
                         if min_deg is not None:
                             lat_deg = aoi_geom.centroid.y
