@@ -83,6 +83,7 @@ ln -sf $MINSAR_HOME/additions/miaplpy/utils.py $MINSAR_HOME/tools/MiaplPy/src/mi
 ln -sf $MINSAR_HOME/additions/miaplpy/miaplpyApp_auto.cfg $MINSAR_HOME/tools/MiaplPy/src/miaplpy/defaults/miaplpyApp_auto.cfg
 ln -sf $MINSAR_HOME/additions/miaplpy/miaplpyApp.cfg $MINSAR_HOME/tools/MiaplPy/src/miaplpy/defaults/miaplpyApp.cfg
 ln -sf $MINSAR_HOME/additions/miaplpy/miaplpyApp.py $MINSAR_HOME/tools/MiaplPy/src/miaplpy/miaplpyApp.py
+ln -sf $MINSAR_HOME/additions/miaplpy/generate_temporal_coherence.py $MINSAR_HOME/tools/MiaplPy/src/miaplpy/generate_temporal_coherence.py
 
 ### Adding ISCE fixes ###
 if [[ "$(uname)" == "Linux" ]]; then
