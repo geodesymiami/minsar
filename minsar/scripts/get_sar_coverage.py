@@ -1558,7 +1558,7 @@ def create_parser() -> argparse.ArgumentParser:
                         help='Acquisition-count end when --start-date/--end-date are omitted, YYYY-MM-DD or YYYYMMDD (default: today)')
     parser.add_argument('--flight-dir', default=None, dest='flight_dir', metavar='DIR', type=_normalize_flight_dir,
                         help='asc, desc, asc,desc, desc,asc, or both (default: both)')
-    parser.add_argument('--relative-orbit', type=int, default=None, metavar='N', help='With --select: use this relative orbit instead of the best one')
+    parser.add_argument('--relative-orbit', '--asf.relativeOrbit', '--path', dest='relative_orbit', type=int, default=None, metavar='N', help='With --select: use this relative orbit instead of the best one')
     parser.add_argument('--max-discovery', type=int, default=_DISCOVERY_MAX_RESULTS_S1_DEFAULT,
                         metavar='N',
                         help='Max S1 SLC granules fetched for orbit discovery (default: %(default)s). Increase if orbits are missing.')

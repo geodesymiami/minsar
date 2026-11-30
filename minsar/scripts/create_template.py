@@ -19,7 +19,7 @@ complementary pass when both directions have coverage. If only one direction
 exists for the AOI, a note is printed and a single template is written for that
 pass (equivalent to ``--flight-dir asc`` or ``desc``). With explicit single-pass
 ``--flight-dir asc`` or ``desc``, only that pass is written.
-``--asf.relativeOrbit N`` uses orbit N instead of the selected one and writes
+``--asf.relativeOrbit N`` (also ``--relative-orbit``, ``--path``) uses orbit N instead of the selected one and writes
 one template; the direction comes from the coverage of that orbit. For Sentinel-1
 with ``--flight-dir asc`` or ``desc`` as well, get_sar_coverage.py is not run and
 coregistration stays NESD unless given.
@@ -669,7 +669,7 @@ Examples:
         help="Comma-separated YYYYMMDD to exclude (sets minsar.excludeDates and topsStack.excludeDates)",
     )
     parser.add_argument("--flight-dir", dest="flight_dir", default="asc,desc", type=normalize_flight_dir, metavar="DIR", help="asc, desc, asc,desc, desc,asc, both (Default: asc,desc)")
-    parser.add_argument("--asf.relativeOrbit", "--relative-orbit", dest="relative_orbit", type=int, metavar="N", help="use this relative orbit (one template; direction from coverage). S1 with --flight-dir asc or desc: no coverage search")
+    parser.add_argument("--asf.relativeOrbit", "--relative-orbit", "--path", dest="relative_orbit", type=int, metavar="N", help="use this relative orbit (one template; direction from coverage). S1 with --flight-dir asc or desc: no coverage search")
     parser.add_argument("--platform", default="S1", metavar="NAME", help="get_sar_coverage sensor (default S1). S1 or ALOS2 (NISAR is unsupported)")
     parser.add_argument(
         "--coregistration", "--topsstack.coregistration", "--topsStack.coregistration",
