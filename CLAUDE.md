@@ -63,6 +63,7 @@ Commit after each code change, in the same turn, without being asked. Skip for q
 - **`cd` to the right directory before rerunning a script.** Several launchers use `WORKDIR=$(pwd)` to decide where logs and jobfiles go.
 - **When a change to a bash function or sourced helper (`minsar/lib/*.sh`, `environment.bash`) seems not to work, first ask whether the user re-sourced** (e.g. `source $MINSAR_HOME/setup/environment.bash`). Behavior matching the old code usually means a stale shell. Only then look for logic bugs.
 - **Environments:** Stampede3 uses SLURM (`sbatch`/`srun`; check `#SBATCH --mem`, `sacct`, `scontrol show job` for OOM or limits). Jetstream is a plain Linux server with no SLURM; jobs run directly on the node (`free -h`; `dmesg` may be restricted). For "Killed" or resource problems, consider which one the job ran on.
+- **Record memory and walltime failures.** When investigating failed jobs and a failure is due to memory (OOM, `MemoryError`, `cannot allocate`) or walltime (`TIMEOUT`, `DUE TO TIME LIMIT`), add the case to `docs/memory_issues.md` (dataset, step, tasks/nodes, peak memory or elapsed time, result) for later memory/walltime optimization.
 - **Workflow nuances:**
   - MiaplPy needs the template file: `run_workflow.bash $TE/file.template --miaplpy`
   - `--jobfile` is a special path that bypasses the step logic
