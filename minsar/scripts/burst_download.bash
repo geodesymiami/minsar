@@ -385,7 +385,8 @@ print((d + timedelta(days=1)).strftime('%Y-%m-%d'))
     "$UTILS_DIR/burst2stack2vertex.bash" burst2stack \
         --rel-orbit "$rel_orbit" --start-date "$first_date" --end-date "$first_end_date" \
         --extent $extent | tee "$slc_dir/vertex.txt"
-    echo "Wrote $slc_dir/vertex.txt (ASF Vertex URL for first download date $first_date)."
+    cp "$slc_dir/vertex.txt" vertex.txt
+    echo "Wrote vertex.txt and $slc_dir/vertex.txt (ASF Vertex URL for first download date $first_date)."
 fi
 
 # 5. Compute parallelism

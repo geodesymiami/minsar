@@ -8,7 +8,9 @@ from asf_search.constants import INTERNAL
 import datetime
 import argparse
 import os
+import re
 from minsar.utils.exclude_season import parse_exclude_season, date_in_exclude_season
+from minsar.utils.convert_bbox import _asf_vertex_url
 
 INTERNAL.CMR_TIMEOUT = 90
 workDir = 'SCRATCHDIR'
@@ -263,6 +265,39 @@ def _select_first_covering_frame(products, intersects_with):
     chosen = min(covering)
     return _filter_results_by_frame(products, chosen), chosen
 
+def _vertex_url(inps):
+    """Return the ASF Vertex URL of the search (Sentinel-1 SLC and bursts, ALOS-2 L1.1), or None."""
+    if not inps.intersectsWith:
+        return None
+    if inps.processing_level == asf.PRODUCT_TYPE.BURST:
+        dataset, params = 'SENTINEL-1%20BURSTS', []
+    elif inps.processing_level == asf.PRODUCT_TYPE.SLC and inps.platform == asf.PLATFORM.SENTINEL1:
+        dataset, params = 'SENTINEL-1', ['productTypes=SLC', 'beamModes=IW']
+    elif inps.processing_level == asf.PRODUCT_TYPE.L1_1:
+        dataset, params = 'ALOS-2', ['processingLevel=L1.1']
+    else:
+        return None
+    wkt = inps.intersectsWith.strip().strip("'\"")
+    lon_min, lat_min, lon_max, lat_max = shapely.wkt.loads(wkt).bounds
+    wkt = re.sub(r'\s*,\s*', ',', re.sub(r'(?i)^polygon\s*', 'POLYGON', wkt))
+    if inps.relative_orbit is not None:
+        params += [f'relativeOrbit={inps.relative_orbit}', f'path={inps.relative_orbit}-']
+    if inps.flightDirection:
+        params.append(f'flightDirs={str(inps.flightDirection).capitalize()}')
+    start = inps.start_date or '2014-01-01'
+    return _asf_vertex_url(wkt, lat_min, lat_max, lon_min, lon_max, start, inps.end_date, dataset, extra_params=params)
+
+
+def _write_vertex_files(inps):
+    """Write the ASF Vertex URL of the search to vertex.txt in the current directory and the download directory."""
+    url = _vertex_url(inps)
+    if not url:
+        return
+    for directory in {os.path.abspath(os.getcwd()), os.path.abspath(inps.dir)}:
+        with open(os.path.join(directory, 'vertex.txt'), 'w') as f:
+            f.write(url + '\n')
+
+
 def main(iargs=None, namespace=None):
     """Main function to execute the search and download."""
     inps = create_parser(iargs, namespace)
@@ -324,6 +359,7 @@ def main(iargs=None, namespace=None):
         print(f"Downloading {len(result_list)} results...")
         print(f"Parallel: {inps.parallel}")
         print(f"Download directory: {inps.dir}")
+        _write_vertex_files(inps)
         if not result_list:
             print("Done")
             return result_list
