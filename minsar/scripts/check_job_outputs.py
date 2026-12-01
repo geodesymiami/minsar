@@ -21,7 +21,7 @@ ARGPARSE_ERROR_STRINGS = [
 ]
 ESD_PAIRS_MISREG_PHRASE = "No points left for reliable ESD estimate"
 USER_ERROR_ESD_PAIRS_MISREG = (
-    "USER ERROR. No points left for reliable ESD estimate.Process additional bursts using --delta-lat 0.2. For islands use --coreegistration geometry "
+    "No points left for reliable ESD estimate (NESD coregistration)."
 )
 
 

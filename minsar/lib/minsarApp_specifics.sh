@@ -527,6 +527,12 @@ function print_summary() {
         else
             local session_start_epoch="${MINSAR_RUN_START_EPOCH:-}"
             local tail_n insarmaps_log ingest_data_dir
+
+            # shown on every run on this work dir, not only the one that switched
+            if [[ -f coregistration_switch.log ]]; then
+                echo "### $(head -n1 coregistration_switch.log), see coregistration_switch.log"
+                echo
+            fi
             tail_n=$(_minsar_summary_log_tail_n "$mintpy_flag" "$miaplpy_flag")
 
             _minsar_print_summary_log_if_updated "upload.log" "upload.log" "$session_start_epoch" "$tail_n"
@@ -843,6 +849,48 @@ if [[ $network_type == "delaunay" ]];  then
    network_type=${network_type}_${delaunay_baseline_ratio}
 fi
 echo $network_type
+}
+
+#####################################################################
+# NESD -> geometry fallback is for a new Sentinel-1 stack only: a stack update keeps the
+# coregistration of the existing stack, and --isce-stop step numbers differ between the methods.
+function nesd_fallback_allowed() {
+    [[ "$platform_str" == *"SENTINEL-1"* ]] || return 1
+    [[ "${template[topsStack.coregistration]:-}" != "geometry" ]] || return 1
+    [[ "$stack_update_flag" != "1" && "$isce_stop_cli_flag" != "1" ]]
+}
+
+#####################################################################
+# After a failed NESD run: returns 1 unless ESD found no points. Otherwise records the switch in
+# coregistration_switch.log, recreates the run files with geometry and sets isce_stop.
+function switch_to_geometry_coregistration() {
+    local esd_phrase="No points left for reliable ESD estimate"
+    local switch_log="$WORK_DIR/coregistration_switch.log"
+    local num_failed num_pairs record
+    local -a failed_pairs
+
+    grep -qs "$esd_phrase" "$WORK_DIR"/out_run_*_pairs_misreg.e || return 1
+
+    # the clean step removes the job outputs, so the failed pairs are saved first
+    mapfile -t failed_pairs < <(grep -ls "$esd_phrase" "$WORK_DIR"/run_files/run_*_pairs_misreg_*.e | grep -oE '[0-9]{8}_[0-9]{8}' | sort -u)
+    num_failed=${#failed_pairs[@]}
+    num_pairs=$(cat "$WORK_DIR"/run_files/run_*_pairs_misreg 2>/dev/null | wc -l | tr -d ' ')
+    record="$(date +"%Y%m%d:%H-%M") switched to coregistration geometry: NESD failed for $num_failed of $num_pairs pairs ($esd_phrase)"
+    printf '%s\n' "$record" "${failed_pairs[@]}" > "$switch_log"
+    echo "$record" | tee -a "$WORK_DIR/log"
+
+    run_command "set_template_options.py $template_file topsStack.coregistration geometry"
+    create_template_array "$template_file"
+    run_command "run_clean_dir.bash $PWD --runfiles --ifgram"
+    run_command "create_runfiles.py $template_file --jobfiles --queue $QUEUENAME"
+
+    if [[ "${template[topsStack.workflow]:-}" == "slc" ]]; then
+        isce_stop=8
+    elif [[ "$no_mintpy_cli_flag" == "1" ]]; then
+        isce_stop=7
+    else
+        isce_stop=11
+    fi
 }
 
 #####################################################################

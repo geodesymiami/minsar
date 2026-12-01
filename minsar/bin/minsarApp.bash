@@ -1089,7 +1089,12 @@ if [[ $ifgram_flag == "1" ]]; then
                isce_stop=$(wc -l < "$WORK_DIR/run_files_list" | tr -d ' ')
            fi
        fi
-       run_command "run_workflow.bash --start $isce_start --stop $isce_stop"
+       workflow_status=0
+       ( run_command "run_workflow.bash --start $isce_start --stop $isce_stop" ) || workflow_status=$?
+       if [[ $workflow_status != "0" ]]; then
+           nesd_fallback_allowed && switch_to_geometry_coregistration || exit 1
+           run_command "run_workflow.bash --start 1 --stop $isce_stop"
+       fi
     fi
 
     if platform_is_alos2 "$platform_str"; then
