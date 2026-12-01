@@ -136,6 +136,12 @@ def _alos2_frames(template):
     return frames
 
 
+def _alos2_dates_missing_frames(slc_dir, date_dirs, frames):
+    """Return the YYMMDD date dirs that lack a leader file for any of the given frames (read_data.py would fail on them)."""
+    return [date for date in date_dirs
+            if any(not glob.glob(os.path.join(slc_dir, date, f'LED-ALOS2*{frame}-*')) for frame in frames)]
+
+
 def _alos2_network_properties(template):
     """Return alosStack.xml properties for the alos2Stack filter, pair and frame keys. Unset keys keep the alosStack defaults."""
     properties = {
@@ -246,7 +252,14 @@ class CreateRun:
         subprocess.run(['fixImageXml.py', '-i', water_body, '-f'], check=True)
 
         excluded_dates = _alos2_excluded_dates(self.inps.template)
+        frames = _alos2_frames(self.inps.template)
+        dates_missing_frames = _alos2_dates_missing_frames(slc_dir, date_dirs, frames) if frames else []
+        if dates_missing_frames:
+            print(f"Dates without frames {' '.join(frames)}: {' '.join(dates_missing_frames)}")
+            excluded_dates = sorted(set(excluded_dates) | set(dates_missing_frames))
         reference_date = stack_option(self.inps.template, 'referenceDate')
+        if reference_date not in (None, 'None', 'auto') and reference_date[-6:] in dates_missing_frames:
+            raise RuntimeError(f"ALOS-2 reference date {reference_date} lacks frames {' '.join(frames)}")
         if reference_date in (None, 'None', 'auto'):
             reference_date = next((date for date in date_dirs if date not in excluded_dates), None)
             if reference_date is None:
