@@ -175,7 +175,13 @@ def generate_download_command(template,inps):
     asf_ssaraopt = _expand_platform_args(ssaraopt)
     if is_alos2:
         asf_ssaraopt = [arg for arg in asf_ssaraopt if not arg.startswith('--frame=')]
-        asf_ssaraopt.append('--first-covering-frame')
+        alos2_frames = re.split(r'[,\s]+', str(dataset_template.get_options().get('alos2Stack.frames', 'auto')).strip())
+        alos2_frames = [frame for frame in alos2_frames if frame and frame not in ('auto', 'None')]
+        if len(alos2_frames) == 1:
+            asf_ssaraopt.append(f'--frame={alos2_frames[0]}')
+        elif not alos2_frames:
+            asf_ssaraopt.append('--first-covering-frame')
+        # several frames: download every intersecting frame; stack_run.py leaves out dates lacking one
         product_level = '1.1'
         asf_download_dir = 'SLC_ORIG'
     else:
