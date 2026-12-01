@@ -38,6 +38,7 @@ miaplpy.inversion.azimuthWindow      = 7    # azimuth window size for searching 
 miaplpy.inversion.patchSize          = 150  # patch size (n*n) to divide the image for parallel processing, auto for 200
 miaplpy.timeseries.tempCohType       = full     # [full, average], auto for full.
 miaplpy.interferograms.networkType   = delaunay # network
+miaplpy.unwrap.method                = whirlwind     # [snaphu, whirlwind], auto for snaphu
 miaplpy.unwrap.snaphu.tileNumPixels  = 10000000000     # number of pixels in a tile, auto for 10000000
 ######################################################
 minsar.miaplpyDir.addition           = date  #[name / lalo / no] auto for no (miaply_$name_startDate_endDate))
