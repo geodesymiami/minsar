@@ -54,6 +54,22 @@ Findings:
 - Burst download keeps the stack small (17 bursts, IW1 and IW2). SLC download with the bounding box derived from `mintpy.subset.lalo` (longitude widened by 3 degrees) processed all three swaths (28 bursts).
 - A failed task wrote `fine.int` but not `fine.int.xml`, the task and the SLURM job ended with exit 0, and the error only showed in step 15 (`FileNotFoundError: ...fine.int.xml`).
 
+## MiaplPy step 5 `unwrap_ifgram`
+
+Stampede3 skx-dev: 48 cores and 191 GB per node. snaphu (`miaplpy.unwrap.method = auto`), one tile (`--num_tiles 1`, `snaphu.tileNumPixels = 10000000000`). `LAUNCHER_PPN` is set by `resize_miaplpy_unwrap_jobfiles.py` (run after step 1), not by `job_defaults.cfg`: per task `LENGTH * WIDTH * 420` bytes (`minsar/utils/unwrap_memory.py`), `PPN = floor(192000 MB / per task) - 2`. Each task is `unwrap_ifgram.py` (Python) with a `snaphu` child; both stay resident.
+
+| Dataset | Grid (length x width) | Pixels | Tasks, nodes, tasks per node | Peak snaphu (median, max) | Python wrapper | Peak per task | Memory needed per node | Result |
+|---|---|---|---|---|---|---|---|---|
+| GrahamSenD13 (miaplpy_7-24_201506-202611, delaunay_4, 2026-12-01) | 1708 x 5657 | 9.66 M | 581, 13, 47 | 3.50, 3.50 GiB | 0.37 GiB | 3.88 GiB | 182 GiB (196 GB) | 24 of 581 tasks: snaphu `Out of memory` after 4 s; caught by `check_job_outputs.py` |
+
+Findings:
+
+- snaphu peaks at 389 bytes per pixel (one tile), with no spread between tasks. With the Python wrapper a task needs 431 bytes per pixel.
+- The 420 B/pixel model left out the wrapper: it gave 3870 MiB per task and 47 tasks per node. 47 x 3.88 GiB is more than the node has. Failed tasks die at startup (Python RSS only, 0.37 GiB), so they are the ones that started when the node was already full.
+- `/usr/bin/time` reports the larger of Python and snaphu, not their sum: `Maximum resident set size` in the `*.time_log` is the snaphu peak.
+- `resize_miaplpy_unwrap_jobfiles.py` now adds 400 MiB per task: 4270 MiB, 42 tasks per node, 163 GiB (175 GB) for GrahamSenD13.
+- The task exits 0 and SLURM says `COMPLETED`; only `Out of memory` in the task `.o` file shows the failure.
+
 ## How memory is set today
 
 - `job_submission.py`: `task_memory = c_memory + num_memory_units * s_memory`. For alosStack `num_memory_units` is a fixed 8 and `s_memory = 0`.
@@ -74,4 +90,5 @@ Findings:
 - Steps 7 to 16, and dependence on looks.
 - Make `split_multi_node_jobs` set tasks per node from memory, and give alosStack a real data size instead of `--numMemoryUnits 8`.
 - topsStack: recalibrate `s_memory` of steps 12, 13 and 15 before enforcing memory; measure step 16 `unwrap`.
+- MiaplPy unwrap: more datasets to fit bytes per pixel (snaphu plus wrapper), whirlwind, and tiled snaphu (`--num_tiles` > 1). `max_width_for_ppn48` in the resize printout still ignores the wrapper.
 - `summarize_resource_usage.py`: write `walltimes_memory.log` also for failed runs, with the number of failed tasks per step, so that peaks from memory-starved tasks are not used as measurements.

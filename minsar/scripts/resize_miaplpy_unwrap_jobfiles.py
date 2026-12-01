@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Resize miaplpy unwrap (run_05) launcher jobfiles from slcStack.h5 dimensions.
 
-Estimates snaphu memory from LENGTH x WIDTH (420 bytes/pixel), sets LAUNCHER_PPN,
+Estimates snaphu memory from LENGTH x WIDTH (420 bytes/pixel) plus 400 MiB for the
+unwrap_ifgram.py process, sets LAUNCHER_PPN,
 and by default increases the node number so the job finishes as quickly as possible.
 If the required node count exceeds MAX_NODES_PJ (16 on skx-dev), splits into multiple
 run_05_miaplpy_unwrap_ifgram_*.job files.
@@ -62,6 +63,9 @@ from minsar.utils.unwrap_memory import (
 )
 
 RUN05_BASE = 'run_05_miaplpy_unwrap_ifgram'
+
+# unwrap_ifgram.py stays resident (0.37 GiB, GrahamSenD13) while its snaphu child runs
+UNWRAP_IFGRAM_PY_MIB = 400
 
 
 def create_parser():
@@ -365,7 +369,7 @@ def main(iargs=None):
     tasks = read_unwrap_tasks(run_files_dir)
     n_tasks = len(tasks)
     num_tiles = parse_num_tiles_from_run_files(run_files_dir, tasks)
-    mem_mib = mem_per_task_mib(length, width, inps.bytes_per_pixel, num_tiles=num_tiles)
+    mem_mib = mem_per_task_mib(length, width, inps.bytes_per_pixel, num_tiles=num_tiles) + UNWRAP_IFGRAM_PY_MIB
     ppn = compute_ppn(
         mem_mib, queue_info['mem_per_node_mb'], queue_info['cpus_per_node'],
         num_tiles=num_tiles,
