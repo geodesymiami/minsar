@@ -58,9 +58,9 @@ Findings:
 
 Stampede3 skx-dev: 48 cores and 191 GB per node. snaphu (`miaplpy.unwrap.method = auto`), one tile (`--num_tiles 1`, `snaphu.tileNumPixels = 10000000000`). `LAUNCHER_PPN` is set by `resize_miaplpy_unwrap_jobfiles.py` (run after step 1), not by `job_defaults.cfg`: per task `LENGTH * WIDTH * 420` bytes (`minsar/utils/unwrap_memory.py`), `PPN = floor(192000 MB / per task) - 2`. Each task is `unwrap_ifgram.py` (Python) with a `snaphu` child; both stay resident.
 
-| Dataset | Grid (length x width) | Pixels | Tasks, nodes, tasks per node | Peak snaphu (median, max) | Python wrapper | Peak per task | Memory needed per node | Result |
-|---|---|---|---|---|---|---|---|---|
-| GrahamSenD13 (miaplpy_7-24_201506-202611, delaunay_4, 2026-12-01) | 1708 x 5657 | 9.66 M | 581, 13, 47 | 3.50, 3.50 GiB | 0.37 GiB | 3.88 GiB | 182 GiB (196 GB) | 24 of 581 tasks: snaphu `Out of memory` after 4 s; caught by `check_job_outputs.py` |
+| Dataset | Unwrapper | Grid (length x width) | Pixels | Tasks, nodes, tasks per node | Peak unwrapper (median, max) | Python wrapper | Peak per task | Memory needed per node | Result |
+|---|---|---|---|---|---|---|---|---|---|
+| GrahamSenD13 (miaplpy_7-24_201506-202611, delaunay_4, 2026-12-01) | snaphu, 1 tile, MCF | 1708 x 5657 | 9.66 M | 581, 13, 47 | 3.50, 3.50 GiB | 0.37 GiB | 3.88 GiB | 182 GiB (196 GB) | 24 of 581 tasks: snaphu `Out of memory` after 4 s; caught by `check_job_outputs.py` |
 
 Findings:
 
