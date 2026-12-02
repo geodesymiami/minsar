@@ -255,6 +255,12 @@ def build_sarvey_html(directory_path):
         with open(subset_log_path[0], 'r') as file:
             html_content += header_tag + '<pre>\n' + file.read() + '</pre>\n'
 
+    ingest_commands_log = os.path.join(parent_dir, "ingest_commands.log")
+    if os.path.isfile(ingest_commands_log):
+        header_tag = "  <h2>ingest_commands.log</h2>\n"
+        with open(ingest_commands_log, "r") as file:
+            html_content += header_tag + "<pre>\n" + file.read() + "</pre>\n"
+
     # add insarmaps URL
     if len(insarmaps_log_path) != 0:
         with open(insarmaps_log_path[0]) as f:
