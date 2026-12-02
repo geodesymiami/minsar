@@ -1546,6 +1546,7 @@ def _read_profiles(path: Path) -> dict[str, ResourceProfile]:
         "rerun_walltime_factor_switch",
         "execution_mode",
         "queue_class",
+        "memory_grid",
     ]
     profiles: dict[str, ResourceProfile] = {}
     header_found = False

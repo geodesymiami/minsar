@@ -13,6 +13,7 @@ from minsar.objects import message_rsmas
 from minsar.objects.auto_defaults import PathFind
 from minsar.utils.stack_run import CreateRun, stack_options_signature
 import minsar.utils.process_utilities as putils
+from minsar.utils import memory_units
 from minsar.utils.sar_platform import search_key
 from minsar.job_submission import JOB_SUBMIT
 from minsar.objects.unpack_sensors import Sensors
@@ -111,6 +112,19 @@ def get_bbox_from_template(inps, delta_lat, delta_lon):
     return boundingBox_string
 
 ###########################################################################################
+def write_memory_units_file(inps, job_obj):
+    """Write memory_units.txt (bursts or burst equivalents, looks, units per grid) for Sentinel-1 and ALOS-2 stacks."""
+    if putils.is_alos2_template(inps.template):
+        entries = memory_units.alos2_memory_units(inps.work_dir)
+    elif inps.prefix == 'tops':
+        if not job_obj.num_memory_units:
+            job_obj.num_memory_units = putils.get_number_of_bursts(inps)
+        entries = memory_units.sentinel1_memory_units(job_obj.num_memory_units, inps.template['topsStack.rangeLooks'], inps.template['topsStack.azimuthLooks'])
+    else:
+        return
+    print('memory units:', memory_units.write_memory_units(inps.work_dir, entries))
+
+
 def main(iargs=None):
     inps = putils.cmd_line_parse(iargs, script='create_runfiles')
 
@@ -200,6 +214,9 @@ def main(iargs=None):
     with open(inps.work_dir + '/run_files_list', 'w') as run_file:
         for item in run_file_list:
             run_file.writelines(item + '\n')
+
+    if run_file_list:
+        write_memory_units_file(inps, job_obj)
 
     if inps.prefix == 'tops':
         # check for orbits

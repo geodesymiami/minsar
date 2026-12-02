@@ -25,6 +25,7 @@ from shapely import wkt as _wkt
 from minsar.objects.dataset_template import Template
 from minsar.utils.sar_platform import move_search_defaults, search_prefix
 from minsar.objects.auto_defaults import PathFind, queue_config_file
+from minsar.utils import memory_units
 from mintpy.utils import readfile
 import time, datetime
 
@@ -541,6 +542,7 @@ def get_config_defaults(config_file='job_defaults.cfg'):
                 config.add_section(sections[0])
                 for t in range(0, len(fields)):
                     config.set(sections[0], fields[t], sections[t + 1])
+                config.set(sections[0], 'memory_grid', sections[13])
     else:
         config = configparser.ConfigParser(delimiters='=')
         config.optionxform = str
@@ -1470,7 +1472,11 @@ def compute_rerun_walltime_and_queue(job_file_path, config_file='job_defaults.cf
     new_queue_or_None is not None, replace_queuename_in_job_file.
     """
     config = get_config_defaults(config_file=config_file)
-    step_name = extract_step_name_from_job_file(job_file_path)
+    run_file = re.match(r'^(run_\d{2}_.+)_\d+$', os.path.basename(job_file_path).replace('.job', ''))
+    if run_file:
+        step_name = memory_units.job_defaults_row_name(os.path.dirname(job_file_path), run_file.group(1), config)
+    else:
+        step_name = extract_step_name_from_job_file(job_file_path)
     if step_name not in config.sections():
         step_name = 'default'
     rerun_factor = float(config[step_name].get('rerun_walltime_factor', '1.2'))

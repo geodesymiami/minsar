@@ -1,52 +1,49 @@
 #!/usr/bin/env python3
 """
-Summarize memory, wall time, and efficiency from multiple *.time_log files.
+Summarize memory, wall time and efficiency of the *.time_log files of a run in walltimes_memory.log.
 
-Output (walltimes_memory.log) is designed so that many such files (e.g. from 100 datasets)
-can be aggregated later to:
-  - Fit walltime/memory vs number of bursts (c_*, s_* in job_defaults.cfg).
-  - Assess whether num_threads per step is appropriate (CPU%, CPU_ratio).
-  - Determine tasks per node from memory per task and node size.
+The log is self-contained, so that logs of many datasets can be aggregated (aggregate_resource_usage.py)
+to fit c_memory and s_memory of job_defaults.cfg, and checked per run (check_memory_usage.py).
 
-Usage:
-    summarize_resource_usage.py $TE/GalapagosSenD128.template run_files [other_dir ...]
-
-Output format: Header lines (bursts, looks, queue); then one line per step with
-MaxMem, MedMem, MeanMem, MaxWall, MeanWall, MeanCPU%%, MinCPU%%, CPU_ratio, MaxMajorFaults,
-Efficiency (OK/LOW_CPU/HIGH_MAJOR_FAULTS/CHECK), LAUNCHER_PPN, LAUNCHER_NHOSTS, launcher_file_lines (lines in launcher task file when available), OMP_NUM_THREADS.
-Unwrap steps also get Unwrapper (whirlwind, snaphu, icu) from the run file.
+Header: 'key: value' lines (sensor, project, bursts, looks, MiaplPy subset).
+One line per step: Row (job_defaults.cfg row), Tasks, Failed, Units (grid the step works on, in Sentinel-1 burst sizes; from memory_units.txt
+and the memory_grid column of job_defaults.cfg), MaxMem, MedMem, MeanMem (MB), MaxWall, MeanWall, MeanCPU%, MinCPU%,
+CPU_ratio, MaxMajorFaults, Efficiency (OK/LOW_CPU/HIGH_MAJOR_FAULTS/CHECK), LAUNCHER_PPN, LAUNCHER_NHOSTS,
+launcher_file_lines, OMP_NUM_THREADS. Unwrap steps also get Unwrapper and Grid (length x width of the unwrapped interferogram).
 """
 
 import re
 import os
 import glob
 import sys
-import h5py
+import socket
 import argparse
-from osgeo import gdal
+import subprocess
+import h5py
 from collections import defaultdict
 from statistics import mean, median
-from datetime import timedelta
-from minsar.objects.dataset_template import Template
+from datetime import date, timedelta
 from minsar.utils import process_utilities as putils
+from minsar.utils import memory_units
 from minsar.objects import message_rsmas
-from argparse import Namespace
 
-NOMINAL_BURST_SIZE_SAMPLES = 23811 * 1505
+OUTPUT_FILE = 'walltimes_memory.log'
+
 
 ##########################################################
 def create_parser():
-    DESCRIPTION = "Summarize memory usage and walltimes from multiple *.time_log files in walltimes_memory.log."
+    DESCRIPTION = "Summarize memory usage and walltimes of the *.time_log files in walltimes_memory.log. Run in the project directory (reads memory_units.txt)."
     EXAMPLE = """
 Examples:
   summarize_resource_usage.py $TE/GalapagosSenD128.template run_files
   summarize_resource_usage.py $TE/qburstChilesSenD142.template run_files miaplpy_201411_201703/network_delaunay_4/run_files
+  summarize_resource_usage.py $TE/GalapagosSenD128.template run_files --outdir mintpy/pic
     """.strip()
 
-    parser = argparse.ArgumentParser( description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter)
-    parser.add_argument(dest='custom_template_file',  help="Template file with option settings (*.template)")
+    parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument(dest='custom_template_file', help="Template file with option settings (*.template)")
     parser.add_argument(dest="log_dirs", nargs="+", help="One or more dirs containing *.time_log files")
-    parser.add_argument('--outdir', dest="outdir", type=str, default=os.getcwd(),  help="Output directory for summary file (Default: current directory).")
+    parser.add_argument('--outdir', dest="outdir", type=str, default=os.getcwd(), help="Output directory for summary file (Default: current directory).")
 
     inps = parser.parse_args()
     inps = putils.create_or_update_template(inps)
@@ -56,10 +53,7 @@ Examples:
 
     log_files = []
     for pattern in inps.log_dirs:
-        matched = glob.glob(os.path.join(pattern, "*.time_log"))
-        if not matched:
-            print(f"Warning: No files matched pattern: {pattern}/*.time_log", file=sys.stderr)
-        log_files.extend(matched)
+        log_files.extend(glob.glob(os.path.join(pattern, "*.time_log")))
 
     if not log_files:
         parser.error("No valid *.time_log files found.")
@@ -67,6 +61,7 @@ Examples:
     inps.log_files = log_files
 
     return inps
+
 
 def _parse_optional_float(content, pattern, default=None):
     m = re.search(pattern, content)
@@ -76,9 +71,9 @@ def _parse_optional_float(content, pattern, default=None):
 ##########################################################
 def parse_time_log_file(filepath):
     """
-    Extract from a .time_log file (GNU time -v style): memory (MB), wall time (s),
-    user/system time (s), CPU%, major page faults. Returns a dict or None if essential
-    fields are missing. Keys: mem_mb, wall_sec, user_sec, system_sec, cpu_pct, cpu_ratio, major_faults.
+    Extract from a .time_log file (GNU time -v style): memory (MB), wall time (s), user/system time (s), CPU%,
+    major page faults and whether the task failed (non-zero exit status or terminated by a signal).
+    Returns None if memory or wall time are missing.
     """
     with open(filepath) as f:
         content = f.read()
@@ -86,7 +81,6 @@ def parse_time_log_file(filepath):
     mem_match = re.search(r"Maximum resident set size\s*\(kbytes\):\s*(\d+)", content)
     wall_match = re.search(r"Elapsed \(wall clock\) time.*: ([0-9:.]+)", content)
     if not mem_match or not wall_match:
-        print(f"Warning: failed to parse {filepath}", file=sys.stderr)
         return None
 
     mem_mb = int(mem_match.group(1)) / 1024
@@ -98,11 +92,9 @@ def parse_time_log_file(filepath):
             h, m = 0, float(hms[0])
             s = float(hms[1])
         else:
-            print(f"Warning: unrecognized wall time format in {filepath}", file=sys.stderr)
             return None
         wall_sec = int(h) * 3600 + int(m) * 60 + float(s)
     except ValueError:
-        print(f"Warning: invalid wall time format in {filepath}", file=sys.stderr)
         return None
 
     user_sec = _parse_optional_float(content, r"User time \(seconds\):\s*([\d.]+)")
@@ -111,6 +103,7 @@ def parse_time_log_file(filepath):
     major_faults = _parse_optional_float(content, r"Major \(requiring I/O\) page faults:\s*(\d+)")
     if major_faults is not None:
         major_faults = int(major_faults)
+    exit_status = _parse_optional_float(content, r"Exit status:\s*(\d+)")
 
     cpu_ratio = None
     if user_sec is not None and system_sec is not None and wall_sec and wall_sec > 0:
@@ -124,6 +117,7 @@ def parse_time_log_file(filepath):
         "cpu_pct": cpu_pct,
         "cpu_ratio": cpu_ratio,
         "major_faults": major_faults,
+        "failed": "terminated by signal" in content or exit_status not in (None, 0),
     }
 
 
@@ -152,8 +146,7 @@ def format_seconds(secs):
 def get_launcher_params_from_job_file(job_file_path):
     """
     Read from a .job file: LAUNCHER_PPN, LAUNCHER_NHOSTS, OMP_NUM_THREADS. If LAUNCHER_JOB_FILE
-    is set, resolve it and count non-empty lines (launcher tasks) -> launcher_file_lines. The file
-    path is not written to the summary; only the task count is reported. Returns dict or None.
+    is set, resolve it and count non-empty lines (launcher tasks) -> launcher_file_lines. Returns dict or None.
     """
     if not job_file_path or not os.path.isfile(job_file_path):
         return None
@@ -191,85 +184,66 @@ def get_launcher_params_from_job_file(job_file_path):
         pass
     return params if params else None
 
-##########################################################
-def get_unwrapper(run_dir, group):
-    """Return the unwrapper (whirlwind, snaphu, icu) of an unwrap step from its run file, or None."""
-    run_file = next((p for p in (os.path.join(run_dir, f"{group}_0"), os.path.join(run_dir, group)) if os.path.isfile(p)), None)
-    if not run_file:
-        return None
-    with open(run_file) as f:
-        first_line = next((ln for ln in f if ln.strip()), "")
-
-    text = first_line
-    config = re.search(r"SentinelWrapper\.py\s+-c\s+(\S+)", first_line)
-    task_script = re.search(r"\bbash\s+(\S+\.bash)", first_line)
-    referenced = config.group(1) if config else task_script.group(1) if task_script else None
-    if referenced and os.path.isfile(referenced):
-        with open(referenced) as f:
-            text = f.read()
-
-    method = re.search(r"^\s*method\s*:\s*(\w+)", text, re.MULTILINE)
-    if method:
-        return method.group(1)
-    for name in ("whirlwind", "snaphu", "icu"):
-        if name in text:
-            return name
-    if "unwrap_ifgram.py" in text:
-        return "snaphu"
-    return None
 
 ##########################################################
-def get_slc_data_size_from_data(dir, number_of_bursts):
-    
-    burst_files = glob.glob(f"{dir}/*.tiff")
-    if not burst_files:
-        raise FileNotFoundError(f"User error: no burst files (*.tiff) found in directory: {dir}")
-    dataset = gdal.Open(burst_files[0])
+def _isce_xml_shape(xml_file):
+    """Return (length, width) of an ISCE image xml."""
+    with open(xml_file) as f:
+        text = f.read()
+    width = re.search(r'name="width">\s*<value>(\d+)', text)
+    length = re.search(r'name="length">\s*<value>(\d+)', text)
+    return (int(length.group(1)), int(width.group(1))) if width and length else None
 
-    width = dataset.RasterXSize
-    length = dataset.RasterYSize
-    
-    number_of_samples = length * width
-    burst_size_units = number_of_samples / NOMINAL_BURST_SIZE_SAMPLES
-    total_burst_size_units = round(burst_size_units * number_of_bursts, 2)
-    return total_burst_size_units
 
-##########################################################
-def get_miaplpy_data_size_from_data(dir):
-    """Calculate the total SLC size in burst-size units based on the SLC data."""
-    slc_file = f"{dir}/slcStack.h5" 
-    with h5py.File(slc_file, 'r') as f:
-        shape = f['/slc'].shape  # Format: (time, length, width)
-        num_dates, length, width = shape
+def get_miaplpy_subset(miaplpy_dir):
+    """Return (length, width, burst units) of the MiaplPy slcStack."""
+    with h5py.File(os.path.join(miaplpy_dir, 'inputs', 'slcStack.h5'), 'r') as f:
+        _, length, width = f['/slc'].shape
+    return length, width, length * width / memory_units.NOMINAL_BURST_SIZE_SAMPLES
 
-    print(f"slcStack Width: {width}, Length: {length}, Dates: {num_dates}")
-    number_of_samples = length * width
-    burst_size_units = round(number_of_samples / NOMINAL_BURST_SIZE_SAMPLES, 3)
 
-    return burst_size_units
+def get_unwrap_grid(work_dir, step, sensor, miaplpy_subset):
+    """Return (length, width) of the interferogram an unwrap step works on, or None."""
+    if 'miaplpy' in step:
+        return miaplpy_subset[:2] if miaplpy_subset else None
+    if sensor == memory_units.ALOS2:
+        pattern = os.path.join(work_dir, 'pairs', '*', 'insar', 'filt_*rlks_*alks.int.xml')
+    else:
+        pattern = os.path.join(work_dir, 'merged', 'interferograms', '*', 'filt_fine.int.xml')
+    xml_files = sorted(glob.glob(pattern))
+    return _isce_xml_shape(xml_files[0]) if xml_files else None
 
-##########################################################
-def get_number_of_bursts_from_out_create_jobfiles(file_path='out_create_jobfiles.o'):
-    """Extracts and returns the number of bursts from the output file, or None if file missing."""
-    if not os.path.isfile(file_path):
-        return None
 
-    number_of_bursts = None
+def step_row_and_units(run_dir, step, config, units, miaplpy_subset):
+    """Return the job_defaults.cfg row of a step and its memory units (the units of the row's memory_grid)."""
+    row = memory_units.job_defaults_row_name(run_dir, step, config)
+    if row not in config:
+        row = 'default'
+    grid = config[row]['memory_grid']
+    if grid == 'subset':
+        return row, miaplpy_subset[2] if miaplpy_subset else None
+    return row, memory_units.units_of_grid(units, grid)
 
-    with open(file_path, 'r') as f:
-        for line in f:
-            if "number of bursts" in line:
-                match = re.search(r'number of bursts: (\d+)', line)
-                if match:
-                    number_of_bursts = int(match.group(1))
-                    break
-                else:
-                    raise ValueError("Line found but pattern did not match: " + line)
 
-   # if number_of_bursts is None:
-   #     raise ValueError("No line containing 'number of bursts' found.")
+def efficiency_label(mean_cpu_pct, max_major_faults):
+    if mean_cpu_pct is not None and max_major_faults is not None:
+        if mean_cpu_pct >= 85 and max_major_faults <= 10:
+            return "OK"
+        if mean_cpu_pct < 70:
+            return "LOW_CPU"
+        if max_major_faults > 100:
+            return "HIGH_MAJOR_FAULTS"
+        return "CHECK"
+    return "n/a"
 
-    return number_of_bursts
+
+def group_sort_key(name):
+    if "miaplpy" in name:
+        return (1, name)
+    if "mintpy" in name:
+        return (2, name)
+    return (0, name)
+
 
 ##########################################################
 def main(iargs=None):
@@ -281,83 +255,60 @@ def main(iargs=None):
     message_rsmas.log(os.getcwd(), os.path.basename(__file__) + ' ' + ' '.join(input_arguments))
     inps = create_parser()
 
-    isce_log_files = [f for f in inps.log_files if f.endswith(".time_log") and "miaplpy" not in f]
-    miaplpy_log_files = [f for f in inps.log_files if "miaplpy" in f and f.endswith(".time_log")]
+    work_dir = os.getcwd()
+    units = memory_units.read_memory_units(work_dir)
+    sensor = units['sensor']
+    config = putils.get_config_defaults(config_file='job_defaults.cfg')
 
+    miaplpy_log_files = [f for f in inps.log_files if "miaplpy" in f]
+    miaplpy_subset = None
     if miaplpy_log_files:
-        miaplpy_log_file = miaplpy_log_files[0]
-        miaplpy_dir = next(part for part in miaplpy_log_file.split("/") if part.startswith("miaplpy"))
+        miaplpy_dir = next(part for part in miaplpy_log_files[0].split("/") if part.startswith("miaplpy"))
+        miaplpy_subset = get_miaplpy_subset(miaplpy_dir)
 
-    dataset_template = Template(inps.custom_template_file)
-    az_looks = dataset_template.options.get('topsStack.azimuthLooks')
-    range_looks = dataset_template.options.get('topsStack.rangeLooks')
-    inps_dict = dataset_template.options
-
-    number_of_bursts = get_number_of_bursts_from_out_create_jobfiles()
-
-    if number_of_bursts is None:
-        print("Note: out_create_jobfiles.o not found; number of bursts will be reported as n/a.", file=sys.stderr)
-
-    slc_size_units = miaplpy_size_units = 0
-    if isce_log_files and number_of_bursts is not None:
-       slc_size_units = number_of_bursts
-    if miaplpy_log_files:
-       miaplpy_size_units = get_miaplpy_data_size_from_data(miaplpy_dir + '/inputs/')
-
-    job_submission_scheme = os.environ.get('JOB_SUBMISSION_SCHEME', '')
-    summary_lines = []
-    summary_lines.append("# Fields per step: MaxMem,MedMem,MeanMem (MB); MaxWall,MeanWall; MeanCPU%%,MinCPU%%,CPU_ratio,MaxMajorFaults,Efficiency; LAUNCHER_PPN,LAUNCHER_NHOSTS,launcher_file_lines,OMP_NUM_THREADS; Unwrapper (unwrap steps).")
-    number_of_bursts_str = str(number_of_bursts) if number_of_bursts is not None else "n/a"
-    summary_lines.append(f"Number of bursts, azimuth looks, range looks, miaplpy_file_size: {number_of_bursts_str} {az_looks} {range_looks}")
-    summary_lines.append(f"SLC and miaplpy burst units: {slc_size_units:.2f} {miaplpy_size_units:.3f}")
-    summary_lines.append(f"Queue: {os.getenv('QUEUENAME')}")
-    summary_lines.append(f"JOB_SUBMISSION_SCHEME: {job_submission_scheme}")
+    header = [
+        "# Mem in MB. Units: grid the step works on, in Sentinel-1 burst sizes (23811 x 1505 samples); see docs/README_memory.md.",
+        f"Sensor: {sensor}",
+        f"Project: {os.path.basename(work_dir)}",
+        f"Written: {date.today().isoformat()} {os.getenv('PLATFORM_NAME') or socket.gethostname()} {os.getenv('QUEUENAME')} {os.getenv('JOB_SUBMISSION_SCHEME', '')}",
+        f"Bursts: {units['bursts'] if sensor == memory_units.SENTINEL1 else units['burst equivalents']}",
+    ]
+    if sensor == memory_units.ALOS2:
+        header.append(f"Range looks 1, azimuth looks 1: {units['range looks 1, azimuth looks 1']}")
+    header.append(f"Range looks, azimuth looks: {units['range looks, azimuth looks']}")
+    if miaplpy_subset:
+        header.append(f"MiaplPy subset (length x width, burst units): {miaplpy_subset[0]} x {miaplpy_subset[1]} {miaplpy_subset[2]:.3f}")
+    else:
+        header.append("MiaplPy subset (length x width, burst units): n/a")
 
     data = defaultdict(list)
+    unparsed = defaultdict(int)
     group_dirs = {}
-    for file in isce_log_files + miaplpy_log_files:
+    for file in inps.log_files:
+        group = extract_runfile_name(file)
+        group_dirs.setdefault(group, os.path.dirname(file))
         row = parse_time_log_file(file)
-        if row is not None:
-            group = extract_runfile_name(file)
+        if row is None:
+            unparsed[group] += 1      # no memory or wall time: the task did not end normally
+        else:
             data[group].append(row)
-            if group not in group_dirs:
-                group_dirs[group] = os.path.dirname(file)
 
-    def efficiency_label(mean_cpu_pct, max_major_faults):
-        if mean_cpu_pct is not None and max_major_faults is not None:
-            if mean_cpu_pct >= 85 and max_major_faults <= 10:
-                return "OK"
-            if mean_cpu_pct < 70:
-                return "LOW_CPU"
-            if max_major_faults > 100:
-                return "HIGH_MAJOR_FAULTS"
-            return "CHECK"
-        return "n/a"
+    os.makedirs(inps.outdir, exist_ok=True)
+    output_file = os.path.join(inps.outdir, OUTPUT_FILE)
 
-    def group_sort_key(name):
-        if "miaplpy" in name:
-            return (1, name)
-        if "mintpy" in name:
-            return (2, name)
-        return (0, name)
-
-    if not os.path.isdir(inps.outdir):
-        os.makedirs(inps.outdir, exist_ok=True)
-
-    with open(f"{inps.outdir}/walltimes_memory.log", "w") as f:
-        f.write("\n".join(summary_lines) + "\n")
+    with open(output_file, "w") as f:
+        f.write("\n".join(header) + "\n")
         for group in sorted(data, key=group_sort_key):
             rows = data[group]
             mem_vals = [r["mem_mb"] for r in rows]
             wall_vals = [r["wall_sec"] for r in rows]
-            max_mem = max(mem_vals)
-            med_mem = median(mem_vals)
-            mean_mem = mean(mem_vals)
-            max_wall = format_seconds(max(wall_vals))
-            mean_wall = format_seconds(mean(wall_vals))
-            line = (
-                f"{group}: MaxMem={max_mem:.2f} MB  MedMem={med_mem:.2f} MB  "
-                f"MeanMem={mean_mem:.2f} MB  MaxWall={max_wall}  MeanWall={mean_wall}"
+            failed = sum(r["failed"] for r in rows) + unparsed[group]
+            row_name, unit_value = step_row_and_units(group_dirs[group], group, config, units, miaplpy_subset)
+            units_str = f"{unit_value:.3f}" if unit_value is not None else "n/a"
+            line = f"{group}: Row={row_name}  Tasks={len(rows) + unparsed[group]}  Failed={failed}  Units={units_str}  "
+            line += (
+                f"MaxMem={max(mem_vals):.2f} MB  MedMem={median(mem_vals):.2f} MB  "
+                f"MeanMem={mean(mem_vals):.2f} MB  MaxWall={format_seconds(max(wall_vals))}  MeanWall={format_seconds(mean(wall_vals))}"
             )
             cpu_pcts = [r["cpu_pct"] for r in rows if r.get("cpu_pct") is not None]
             cpu_ratios = [r["cpu_ratio"] for r in rows if r.get("cpu_ratio") is not None]
@@ -366,23 +317,24 @@ def main(iargs=None):
             min_cpu_pct = min(cpu_pcts) if cpu_pcts else None
             mean_cpu_ratio = mean(cpu_ratios) if cpu_ratios else None
             max_major_faults = max(major_faults_list) if major_faults_list else None
-            eff = efficiency_label(mean_cpu_pct, max_major_faults)
             line += f"  MeanCPU%={mean_cpu_pct:.0f}" if mean_cpu_pct is not None else "  MeanCPU%=n/a"
             line += f"  MinCPU%={min_cpu_pct:.0f}" if min_cpu_pct is not None else "  MinCPU%=n/a"
             line += f"  CPU_ratio={mean_cpu_ratio:.2f}" if mean_cpu_ratio is not None else "  CPU_ratio=n/a"
             line += f"  MaxMajorFaults={max_major_faults}" if max_major_faults is not None else "  MaxMajorFaults=n/a"
-            line += f"  Efficiency={eff}"
-            job_file = os.path.join(group_dirs.get(group, ''), f"{group}_0.job")
-            launcher_params = get_launcher_params_from_job_file(job_file)
+            line += f"  Efficiency={efficiency_label(mean_cpu_pct, max_major_faults)}"
+            launcher_params = get_launcher_params_from_job_file(os.path.join(group_dirs[group], f"{group}_0.job"))
             if launcher_params:
-                # Fixed order: LAUNCHER_PPN, LAUNCHER_NHOSTS, launcher_file_lines, OMP_NUM_THREADS
                 order = ("LAUNCHER_PPN", "LAUNCHER_NHOSTS", "launcher_file_lines", "OMP_NUM_THREADS")
-                launcher_str = "  ".join(f"{k}={launcher_params[k]}" for k in order if k in launcher_params)
-                line = f"{line}  {launcher_str}"
+                line += "  " + "  ".join(f"{k}={launcher_params[k]}" for k in order if k in launcher_params)
             if "unwrap" in group:
-                line += f"  Unwrapper={get_unwrapper(group_dirs.get(group, ''), group) or 'n/a'}"
-            print(line)
+                line += f"  Unwrapper={memory_units.get_unwrapper(group_dirs[group], group) or 'n/a'}"
+                grid = get_unwrap_grid(work_dir, group, sensor, miaplpy_subset)
+                line += f"  Grid={grid[0]}x{grid[1]}" if grid else "  Grid=n/a"
             f.write(line + "\n")
+
+    print(output_file)
+    subprocess.run(['check_memory_usage.py', output_file], check=False)
+
 
 if __name__ == "__main__":
     main()

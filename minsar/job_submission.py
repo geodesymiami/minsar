@@ -37,6 +37,7 @@ from minsar.objects import message_rsmas
 from minsar.objects.auto_defaults import queue_config_file, supported_platforms
 import warnings
 import minsar.utils.process_utilities as putils
+from minsar.utils import memory_units
 from datetime import datetime
 import re
 
@@ -666,8 +667,7 @@ class JOB_SUBMIT:
         config = putils.get_config_defaults(config_file='job_defaults.cfg')
 
         if job_type == 'batch':
-            step_name = '_'
-            step_name = step_name.join(job_name.split('/')[-1].split('_')[2::])
+            step_name = memory_units.job_defaults_row_name(os.path.dirname(job_name), os.path.basename(job_name), config)
         else:
             step_name = job_name
 
