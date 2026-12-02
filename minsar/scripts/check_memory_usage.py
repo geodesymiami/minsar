@@ -14,7 +14,7 @@ DESCRIPTION = """Check from walltimes_memory.log whether the node memory was wel
 
 node_fill: tasks per node x MaxMem / usable memory (0.9 x MEM_PER_NODE of queues.cfg).
 predicted: c_memory + Units x s_memory of the job_defaults.cfg row.
-limit:     what set the tasks per node, cores (cores // num_threads) or memory.
+limit:     what sets the tasks per node, cores (cores // num_threads) or memory (usable memory // predicted).
 verdict:   FAILED     tasks failed; MaxMem is a lower bound
            OVER       node_fill above 100% or MaxMem above predicted: raise the row
            UNDERUSED  limited by memory and node_fill below 60%: lower the row
@@ -66,7 +66,8 @@ def check_step(step, config, cores_per_node, mem_per_node_mb):
         predicted = float(row['c_memory']) + float(step['Units']) * float(row['s_memory'])
 
     core_ppn = max(1, cores_per_node // max(1, int(row['num_threads'])))
-    limit = 'cores' if ppn >= core_ppn else 'memory'
+    memory_limited = predicted is not None and row['memory_grid'] != 'subset' and usable // predicted < core_ppn
+    limit = 'memory' if memory_limited else 'cores'
 
     verdict = None
     if tasks > 1:
@@ -86,7 +87,7 @@ def main(argv=None):
     try:
         log_file = find_log(args.path)
         header, steps = memory_units.read_walltimes_memory_log(log_file)
-        platform, queue = header['Written'].split()[1:3]
+        platform, queue = header['Run'].split()[1:3]
         os.environ['PLATFORM_NAME'] = platform
         queue_row = load_queue_row(queue)
     except RuntimeError as error:

@@ -218,6 +218,6 @@ def read_walltimes_memory_log(path):
                 steps.append(fields)
             else:
                 header[key.strip()] = rest.strip()
-    if 'Sensor' not in header:
-        raise RuntimeError(f'{path}: no Sensor line (written before the current format; rerun summarize_resource_usage.py)')
+    if 'Sensor' not in header or 'Run' not in header:
+        raise RuntimeError(f'{path}: no Sensor and Run lines (written before the current format; rerun summarize_resource_usage.py)')
     return header, steps

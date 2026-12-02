@@ -1092,6 +1092,7 @@ if [[ $ifgram_flag == "1" ]]; then
        workflow_status=0
        ( run_command "run_workflow.bash --start $isce_start --stop $isce_stop" ) || workflow_status=$?
        if [[ $workflow_status != "0" ]]; then
+           if [[ $PROFILE_FLAG == "True" ]]; then summarize_resource_usage.py $template_file run_files || true; fi   # records the failed step
            nesd_fallback_allowed && switch_to_geometry_coregistration || exit 1
            run_command "run_workflow.bash --start 1 --stop $isce_stop"
        fi

@@ -5,7 +5,7 @@ Summarize memory, wall time and efficiency of the *.time_log files of a run in w
 The log is self-contained, so that logs of many datasets can be aggregated (aggregate_resource_usage.py)
 to fit c_memory and s_memory of job_defaults.cfg, and checked per run (check_memory_usage.py).
 
-Header: 'key: value' lines (sensor, project, bursts, looks, MiaplPy subset).
+Header: 'key: value' lines (sensor, project, run: date of the newest time log, platform, queue and scheme; bursts, looks, MiaplPy subset).
 One line per step: Row (job_defaults.cfg row), Tasks, Failed, Units (grid the step works on, in Sentinel-1 burst sizes; from memory_units.txt
 and the memory_grid column of job_defaults.cfg), MaxMem, MedMem, MeanMem (MB), MaxWall, MeanWall, MeanCPU%, MinCPU%,
 CPU_ratio, MaxMajorFaults, Efficiency (OK/LOW_CPU/HIGH_MAJOR_FAULTS/CHECK), LAUNCHER_PPN, LAUNCHER_NHOSTS,
@@ -186,6 +186,17 @@ def get_launcher_params_from_job_file(job_file_path):
 
 
 ##########################################################
+def get_queue(log_dirs):
+    """Return the queue of the first job file in the log directories, else $QUEUENAME."""
+    for log_dir in log_dirs:
+        for job_file in sorted(glob.glob(os.path.join(log_dir, '*.job'))):
+            with open(job_file) as f:
+                match = re.search(r'^#SBATCH\s+-p\s+(\S+)', f.read(), re.MULTILINE)
+            if match:
+                return match.group(1)
+    return os.getenv('QUEUENAME')
+
+
 def _isce_xml_shape(xml_file):
     """Return (length, width) of an ISCE image xml."""
     with open(xml_file) as f:
@@ -196,7 +207,9 @@ def _isce_xml_shape(xml_file):
 
 
 def get_miaplpy_subset(miaplpy_dir):
-    """Return (length, width, burst units) of the MiaplPy slcStack."""
+    """Return (length, width, burst units) of the MiaplPy slcStack, or None when it was removed."""
+    if not os.path.isfile(os.path.join(miaplpy_dir, 'inputs', 'slcStack.h5')):
+        return None
     with h5py.File(os.path.join(miaplpy_dir, 'inputs', 'slcStack.h5'), 'r') as f:
         _, length, width = f['/slc'].shape
     return length, width, length * width / memory_units.NOMINAL_BURST_SIZE_SAMPLES
@@ -266,11 +279,12 @@ def main(iargs=None):
         miaplpy_dir = next(part for part in miaplpy_log_files[0].split("/") if part.startswith("miaplpy"))
         miaplpy_subset = get_miaplpy_subset(miaplpy_dir)
 
+    run_date = date.fromtimestamp(max(os.path.getmtime(f) for f in inps.log_files)).isoformat()
     header = [
         "# Mem in MB. Units: grid the step works on, in Sentinel-1 burst sizes (23811 x 1505 samples); see docs/README_memory.md.",
         f"Sensor: {sensor}",
         f"Project: {os.path.basename(work_dir)}",
-        f"Written: {date.today().isoformat()} {os.getenv('PLATFORM_NAME') or socket.gethostname()} {os.getenv('QUEUENAME')} {os.getenv('JOB_SUBMISSION_SCHEME', '')}",
+        f"Run: {run_date} {os.getenv('PLATFORM_NAME') or socket.gethostname()} {get_queue(inps.log_dirs)} {os.getenv('JOB_SUBMISSION_SCHEME', '')}",
         f"Bursts: {units['bursts'] if sensor == memory_units.SENTINEL1 else units['burst equivalents']}",
     ]
     if sensor == memory_units.ALOS2:
