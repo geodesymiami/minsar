@@ -18,12 +18,13 @@ DESCRIPTION = """Aggregate walltimes_memory.log files (summarize_resource_usage.
 
 Writes memory_<sensor>_tables.md and memory_<sensor>.png: sources, datasets, per job_defaults.cfg row the measured
 memory and walltime against the memory units, and suggested c_memory, s_memory, c_walltime, s_walltime
-(line through the runs, raised to cover all of them, x 1.3 for memory and x 2 for walltime). Steps with failed tasks are listed separately.
+(line through the runs, raised to cover all of them, x 1.3 for memory and x 2 for walltime).
+The section 'Rows to change' (--diff) judges memory only; walltimes are listed for reference. Steps with failed tasks are listed separately.
 Nothing is written to job_defaults.cfg. See docs/README_memory.md."""
 EXAMPLE = """
 Examples:
   aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs
-  aggregate_resource_usage.py --sensor Alos2 --outdir $MINSAR_HOME/docs --diff
+  aggregate_resource_usage.py --sensor Alos2 --outdir $MINSAR_HOME/docs --diff --exclude par3CameroonAlos2D89 q1EurekaAlos2D170 q20TamboraAlos2D26
   aggregate_resource_usage.py --sensor Sentinel1 --since 2026-12-02 --outdir tmp_memory
 """
 SENSORS = {'Sentinel1': memory_units.SENTINEL1, 'Alos2': memory_units.ALOS2}
@@ -43,7 +44,8 @@ def create_parser():
     parser.add_argument("--sensor", required=True, choices=sorted(SENSORS), help="sensor of the runs")
     parser.add_argument("--root", default=os.getenv('SCRATCHDIR'), help="directory with the project directories (default: $SCRATCHDIR)")
     parser.add_argument("--since", default=None, metavar="YYYY-MM-DD", help="only runs of this date or later (date of the newest time log)")
-    parser.add_argument("--diff", action="store_true", help="add the section 'Rows to change' (rows differing by more than 20%% from job_defaults.cfg)")
+    parser.add_argument("--exclude", nargs="+", default=[], metavar="PROJECT", help="projects to leave out (e.g. tests whose memory_units.txt does not describe the processed data)")
+    parser.add_argument("--diff", action="store_true", help="add the section 'Rows to change' (suggested memory differing by more than 20%% from job_defaults.cfg)")
     parser.add_argument("--outdir", default=".", help="output directory (default: .)")
     return parser
 
@@ -75,7 +77,7 @@ def grid_units(header, step):
     return units
 
 
-def read_logs(root, sensor, since):
+def read_logs(root, sensor, since, exclude):
     """Return (records, datasets, counts). One record per step of a run; steps repeated in several logs of a project are taken once."""
     paths = sorted(path for pattern in LOG_PATTERNS for path in glob.glob(os.path.join(root, '*', pattern)))
     records, datasets, seen = [], {}, set()
@@ -87,8 +89,8 @@ def read_logs(root, sensor, since):
             counts['old format'] += 1
             continue
         run_date = header['Run'].split()[0]
-        if header['Sensor'] != sensor or (since and run_date < since):
-            counts['other sensor or date'] += 1
+        if header['Sensor'] != sensor or (since and run_date < since) or header['Project'] in exclude:
+            counts['other sensor or date, excluded'] += 1
             continue
         counts['used'] += 1
         datasets[header['Project']] = header
@@ -105,7 +107,7 @@ def read_logs(root, sensor, since):
                 'units': None if step['Units'] == 'n/a' else float(step['Units']),
                 'all_units': grid_units(header, step['step']),
                 'max_mem': float(step['MaxMem']), 'med_mem': float(step['MedMem']), 'max_wall': seconds_of(step['MaxWall']),
-                'ppn': step.get('LAUNCHER_PPN', ''), 'unwrapper': step.get('Unwrapper'), 'grid': step.get('Grid'),
+                'ppn': step.get('LAUNCHER_PPN', ''), 'unwrapper': step.get('Unwrapper') if step.get('Unwrapper') != 'n/a' else None, 'grid': step.get('Grid'),
                 'looks': header['Range looks, azimuth looks'].replace(' ', ' x '),
             })
     return records, datasets, counts
@@ -149,7 +151,7 @@ def round_slope(value):
     if value <= 0:
         return 0
     magnitude = 10 ** (math.floor(math.log10(value)) - 1)
-    return int(math.ceil(value / magnitude) * magnitude) if magnitude >= 1 else round(math.ceil(value / magnitude) * magnitude, 3)
+    return int(math.ceil(value / max(1, magnitude)) * max(1, magnitude))
 
 
 def read_cfg_lines(cfg_file):
@@ -205,22 +207,13 @@ def predicted_memory(values, units):
     return float(values['c_memory']) + units * float(values['s_memory'])
 
 
-def predicted_walltime(values, units):
-    return seconds_of(values['c_walltime']) + units * (seconds_of(values['s_walltime']) if values['s_walltime'] != '0' else 0)
-
-
 def differs(result):
-    """Whether suggested memory or walltime differ by more than the threshold from the current row at the smallest or largest units measured."""
+    """Whether the suggested memory differs by more than the threshold from the current row at the smallest or largest units measured."""
     current, suggested = result['current'], result.get('suggested')
     if not current or not suggested or current['c_memory'] == 'all':
         return False
     units = [r['units'] for r in result['runs'] if r['units'] is not None]
-    for u in (min(units), max(units)):
-        for predict in (predicted_memory, predicted_walltime):
-            now = predict(current, u)
-            if now <= 0 or abs(predict(suggested, u) - now) / now > CHANGE_THRESHOLD:
-                return True
-    return False
+    return any(abs(predicted_memory(suggested, u) - predicted_memory(current, u)) / predicted_memory(current, u) > CHANGE_THRESHOLD for u in (min(units), max(units)))
 
 
 def fmt(value, pattern='{:.0f}'):
@@ -301,7 +294,7 @@ def main(argv=None):
     cfg_file = os.path.join(os.environ['MINSAR_HOME'], 'minsar', 'defaults', 'job_defaults.cfg')
     cfg_rows, columns = read_cfg_lines(cfg_file)
 
-    records, datasets, counts = read_logs(args.root, sensor, args.since)
+    records, datasets, counts = read_logs(args.root, sensor, args.since, args.exclude)
     if not records:
         print(f'ERROR: no {LOG_NAME} of {sensor} in the current format under {args.root}', file=sys.stderr)
         return 1
@@ -313,7 +306,7 @@ def main(argv=None):
     lines = [f'# Memory and walltime of {sensor} runs: tables', '',
              f'Generated by `{command}`. Do not edit; findings are in `memory_{args.sensor}.md`, the method in `README_memory.md`.', '',
              '## Sources', '',
-             f'- Generated: {date.today().isoformat()} on {os.getenv("PLATFORM_NAME") or socket.gethostname()}, root `{args.root}`' + (f', runs since {args.since}' if args.since else ''),
+             f'- Generated: {date.today().isoformat()} on {os.getenv("PLATFORM_NAME") or socket.gethostname()}, root `{args.root}`' + (f', runs since {args.since}' if args.since else '') + (f", excluded: {' '.join(args.exclude)}" if args.exclude else ''),
              f"- Logs: {counts['used']} used, {counts['old format']} skipped (written before the current format), {len(datasets)} datasets, runs of {run_dates[0]} to {run_dates[-1]}",
              '- Unwrap runs: ' + (', '.join(f'{name} {n}' for name, n in sorted(unwrappers.items())) or 'none'),
              '- Datasets per looks: ' + ', '.join(f'{looks} ({n})' for looks, n in sorted(Counter(h['Range looks, azimuth looks'].replace(' ', ' x ') for h in datasets.values()).items())),
@@ -367,12 +360,12 @@ def main(argv=None):
     diff_lines = []
     if args.diff:
         diff_lines = ['', '## Rows to change', '',
-                      f'Rows whose suggested memory or walltime differs by more than {CHANGE_THRESHOLD:.0%} from `job_defaults.cfg` at the smallest or largest units measured.'
+                      f'Rows whose suggested memory differs by more than {CHANGE_THRESHOLD:.0%} from `job_defaults.cfg` at the smallest or largest units measured.'
                       ' Lines in `job_defaults.cfg` format: current, then suggested. Rows with few runs: check before accepting.', '', '```']
         changed = [result for result in results if differs(result) and not result['split']]
         for result in changed:
             line = cfg_rows[result['row']]
-            diff_lines += [f"# {result['row']}: {len(result['runs'])} runs", line, replace_fields(line, columns, result['suggested'])]
+            diff_lines += [f"# {result['row']}: {len(result['runs'])} runs", line, replace_fields(line, columns, {column: result['suggested'][column] for column in ('c_memory', 's_memory')})]
         diff_lines += ['```'] if changed else ['# none', '```']
         lines += diff_lines
 

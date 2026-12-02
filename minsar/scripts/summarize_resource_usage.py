@@ -28,6 +28,7 @@ from minsar.utils import memory_units
 from minsar.objects import message_rsmas
 
 OUTPUT_FILE = 'walltimes_memory.log'
+EXIT_STATUS_UNRELIABLE = ('miaplpy_load_data', 'miaplpy_load_ifgram')     # exit status 1 also after a successful run
 
 
 ##########################################################
@@ -117,7 +118,8 @@ def parse_time_log_file(filepath):
         "cpu_pct": cpu_pct,
         "cpu_ratio": cpu_ratio,
         "major_faults": major_faults,
-        "failed": "terminated by signal" in content or exit_status not in (None, 0),
+        "signal": "terminated by signal" in content,
+        "exit_status": exit_status,
     }
 
 
@@ -316,7 +318,8 @@ def main(iargs=None):
             rows = data[group]
             mem_vals = [r["mem_mb"] for r in rows]
             wall_vals = [r["wall_sec"] for r in rows]
-            failed = sum(r["failed"] for r in rows) + unparsed[group]
+            check_exit_status = not group.endswith(EXIT_STATUS_UNRELIABLE)
+            failed = sum(r["signal"] or (check_exit_status and r["exit_status"] not in (None, 0)) for r in rows) + unparsed[group]
             row_name, unit_value = step_row_and_units(group_dirs[group], group, config, units, miaplpy_subset)
             units_str = f"{unit_value:.3f}" if unit_value is not None else "n/a"
             line = f"{group}: Row={row_name}  Tasks={len(rows) + unparsed[group]}  Failed={failed}  Units={units_str}  "

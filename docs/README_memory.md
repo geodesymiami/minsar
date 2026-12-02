@@ -68,12 +68,12 @@ units looks: 0.227
 3. **Memory per task** = `c_memory + num_memory_units * s_memory` (MB). **Walltime** = `c_walltime + num_memory_units * s_walltime`.
 4. **Tasks per node** (`launcher_multiTask_multiNode`): `LAUNCHER_PPN = min(cores // num_threads, floor(0.9 * MEM_PER_NODE / memory per task))`, nodes = `ceil(tasks / LAUNCHER_PPN)`. Rows with `c_memory = all` get one task per node. The factor 0.9 (`USABLE_MEMORY_FRACTION`): tasks failed above about 175 GB on 192 GB nodes.
 
-Example, BouldersCreekAlos2D169 `run_06_geo2rdr` (159 tasks, `skx-dev` 48 cores, 192000 MB): row `alos2_geo2rdr`, grid `looks1`, 6.271 units; with `c_memory s_memory` = `500 1300` a task gets 8652 MB, `LAUNCHER_PPN = min(48, floor(172800 / 8652)) = 19`, 9 nodes.
+Example, BouldersCreekAlos2D169 `run_06_geo2rdr` (159 tasks, `skx-dev` 48 cores, 192000 MB): row `alos2_geo2rdr`, grid `looks1`, 6.271 units; with `c_memory s_memory` = `800 980` a task gets 6946 MB, `LAUNCHER_PPN = min(48, floor(172800 / 6946)) = 24`, 7 nodes.
 
 Not covered:
 
 - Projects without `memory_units.txt` (other sensors): bursts for topsStack, 8 for stripmap stacks, tasks per node from `num_threads` only.
-- MiaplPy rows (`memory_grid = subset`): units are the bursts of the stack and tasks per node come from the cores. The unwrap job is resized by `resize_miaplpy_unwrap_jobfiles.py`.
+- MiaplPy job files (run files in `miaplpy*/network*/run_files`, rows with `memory_grid = subset` and `miaplpy_load_data`): units are the bursts of the stack and tasks per node come from the cores. The unwrap job is resized by `resize_miaplpy_unwrap_jobfiles.py` (420 bytes per pixel for snaphu, 120 for whirlwind, read from the run file).
 
 ## After a run: was the memory well used?
 
@@ -94,8 +94,8 @@ Reads the newest `walltimes_memory.log` of the project (also printed at the end 
 
 ## Updating `job_defaults.cfg` after new runs
 
-1. `aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs --diff` and the same with `--sensor Alos2`. Reads all `walltimes_memory.log` under `$SCRATCHDIR` (project directory, `mintpy*/pic/`, `miaplpy*/network*/pic/`), writes `docs/memory_<sensor>_tables.md` and `docs/memory_<sensor>.png`. `--since YYYY-MM-DD` restricts it to recent logs.
-2. Read the section "Rows to change": rows whose suggested values differ by more than 20% from the current ones, as complete `job_defaults.cfg` lines (current, suggested) with the number of runs. Suggested = line covering all runs x 1.3.
+1. `aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs --diff` and the same with `--sensor Alos2`. Reads all `walltimes_memory.log` under `$SCRATCHDIR` (project directory, `mintpy*/pic/`, `miaplpy*/network*/pic/`), writes `docs/memory_<sensor>_tables.md` and `docs/memory_<sensor>.png`. `--since YYYY-MM-DD` restricts it to recent runs, `--exclude` leaves projects out.
+2. Read the section "Rows to change": rows whose suggested memory differs by more than 20% from the current one, as complete `job_defaults.cfg` lines (current, suggested) with the number of runs. Suggested = line covering all runs x 1.3. Walltimes (x 2) are in the "Steps" table for reference and are changed by hand.
 3. Paste the accepted lines into `minsar/defaults/job_defaults.cfg`. Nothing is written there automatically. Check rows with few runs or a narrow range of units against the "Steps" table first.
 4. Note the date and what changed under "Update log" of `memory_<sensor>.md`, and commit it with the regenerated tables.
 

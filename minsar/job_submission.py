@@ -153,6 +153,7 @@ class JOB_SUBMIT:
         self.num_data = inps.num_data
 
         self.default_memory = None
+        self.memory_tasks_per_node = None
         self.default_wall_time = None
         self.default_num_threads = None
         if not 'reserve_node' in inps or not inps.reserve_node:
@@ -223,8 +224,8 @@ class JOB_SUBMIT:
         if self.platform_name in supported_platforms:
             #print('\nWorking on a {} machine ...\n'.format(self.scheduler))
 
-            # assume stripmap size corredponds to 8 busts
-            if self.prefix == 'stripmap':
+            # stripmap stacks without memory_units.txt: assume the size of 8 bursts
+            if self.prefix == 'stripmap' and not os.path.isfile(os.path.join(self.project_dir_of(batch_file), memory_units.MEMORY_UNITS_FILE)):
                self.num_memory_units = 8
 
             self.get_memory_walltime(batch_file, job_type='batch')
@@ -278,6 +279,9 @@ class JOB_SUBMIT:
                 if num_cores_per_task is None:
                     nthreads = int(self.default_num_threads) or 1
                     self.number_of_parallel_tasks_per_node = self.number_of_cores_per_node // nthreads
+                    if self.memory_tasks_per_node:
+                        self.number_of_parallel_tasks_per_node = max(1, min(self.number_of_parallel_tasks_per_node, self.memory_tasks_per_node))
+                        number_of_nodes = int(np.ceil(number_of_tasks / self.number_of_parallel_tasks_per_node))
                 self.split_multi_node_jobs(batch_file, tasks, number_of_nodes, distribute=distribute,
                                            num_cores_per_task=num_cores_per_task)
 
@@ -638,6 +642,8 @@ class JOB_SUBMIT:
             self.number_of_parallel_tasks_per_node = self.number_of_cores_per_node // num_cores_per_task
         else:
             self.number_of_parallel_tasks_per_node = math.ceil(number_of_parallel_tasks / number_of_nodes_per_job)
+            if self.memory_tasks_per_node:
+                self.number_of_parallel_tasks_per_node = min(self.number_of_parallel_tasks_per_node, self.memory_tasks_per_node)
 
         start_lines = np.ogrid[0:len(tasks):number_of_parallel_tasks].tolist()
         end_lines = [x + number_of_parallel_tasks for x in start_lines]
@@ -658,6 +664,11 @@ class JOB_SUBMIT:
                                                              distribute=distribute)
             self.job_files.append(job_file_name)
 
+    @staticmethod
+    def project_dir_of(run_file):
+        """Return the project directory of a run file in <project>/run_files (where memory_units.txt is)."""
+        return os.path.dirname(os.path.dirname(os.path.abspath(run_file)))
+
     def get_memory_walltime(self, job_name, job_type='batch'):
         """
         get memory, walltime and number of threads for the job from job_defaults.cfg
@@ -671,14 +682,18 @@ class JOB_SUBMIT:
         else:
             step_name = job_name
 
-        if self.prefix == 'tops' and job_type == 'batch':
-            if self.num_memory_units is None:
-                self.num_memory_units = putils.get_number_of_bursts(self.inps)
+        row = config[step_name] if step_name in config else config['default']
+        units_file_dir = self.project_dir_of(job_name)
+        use_memory_grid = (job_type == 'batch' and not self.num_memory_units and row['memory_grid'] != 'subset'
+                           and os.path.isfile(os.path.join(units_file_dir, memory_units.MEMORY_UNITS_FILE)))
 
-        if self.num_memory_units:
-            number_of_memory_units = self.num_memory_units
+        if use_memory_grid:
+            number_of_memory_units = memory_units.units_of_grid(memory_units.read_memory_units(units_file_dir), row['memory_grid'])
         else:
-            number_of_memory_units = 1
+            if self.prefix == 'tops' and job_type == 'batch':
+                if self.num_memory_units is None:
+                    self.num_memory_units = putils.get_number_of_bursts(self.inps)
+            number_of_memory_units = self.num_memory_units or 1
 
         if self.memory in [None, 'None']:
             if step_name in config:
@@ -690,7 +705,17 @@ class JOB_SUBMIT:
 
             self.default_memory = putils.scale_memory(number_of_memory_units, c_memory, s_memory)
         else:
+            c_memory = None
             self.default_memory = self.memory
+
+        # tasks per node the node memory allows (multiTask_multiNode); None: tasks per node from num_threads only
+        self.memory_tasks_per_node = None
+        if use_memory_grid:
+            if c_memory == 'all':
+                self.memory_tasks_per_node = 1
+            else:
+                usable_memory = memory_units.USABLE_MEMORY_FRACTION * float(self.max_memory_per_node)
+                self.memory_tasks_per_node = max(1, int(usable_memory // float(self.default_memory)))
 
         if self.wall_time in [None, 'None']:
             if step_name in config:

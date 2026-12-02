@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 
 BYTES_PER_PIXEL = 420
+# measured: snaphu 390, whirlwind 100 to 120 bytes per pixel (docs/memory_Sentinel1.md)
+BYTES_PER_PIXEL_BY_UNWRAPPER = {'snaphu': BYTES_PER_PIXEL, 'whirlwind': 120}
 # Reserve slots below floor(mem/node) so concurrent snaphu startups
 # (many large mallocs at once) do not fail at the node memory cliff.
 PPN_SAFETY_MARGIN = 2

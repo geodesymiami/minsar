@@ -117,9 +117,8 @@ def write_memory_units_file(inps, job_obj):
     if putils.is_alos2_template(inps.template):
         entries = memory_units.alos2_memory_units(inps.work_dir)
     elif inps.prefix == 'tops':
-        if not job_obj.num_memory_units:
-            job_obj.num_memory_units = putils.get_number_of_bursts(inps)
-        entries = memory_units.sentinel1_memory_units(job_obj.num_memory_units, inps.template['topsStack.rangeLooks'], inps.template['topsStack.azimuthLooks'])
+        bursts = job_obj.num_memory_units or putils.get_number_of_bursts(inps)
+        entries = memory_units.sentinel1_memory_units(bursts, inps.template['topsStack.rangeLooks'], inps.template['topsStack.azimuthLooks'])
     else:
         return
     print('memory units:', memory_units.write_memory_units(inps.work_dir, entries))

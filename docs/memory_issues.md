@@ -1,6 +1,6 @@
 # Memory issues
 
-Out-of-memory cases, kept to eventually compute per-task memory from data size and from it the number of tasks per node (candidate unit: 0.1 GB or one Sentinel-1 burst).
+Out-of-memory and walltime cases. The memory model and the `job_defaults.cfg` rows derived from them are in `memory_Sentinel1.md` and `memory_Alos2.md`, the method in `README_memory.md`.
 
 ## alos2Stack
 
@@ -36,11 +36,11 @@ Findings:
 - Step 4 peaks at 10 to 15 GB, 1.5 to 2.4 times the largest swath SLC, and the ratio does not follow swath count or dates. With `num_threads = 4` (12 tasks per node) the 14.7 to 14.8 GB stacks (BouldersCreek, Cameroon) need 176 to 178 GB per node and 30 to 40 percent of tasks hit GDAL `cannot allocate`. All failures needed 176 to 196 GB per node; all runs needing 150 GB or less passed. The usable limit is about 175 GB per node, not 191.
 - Step 4 GDAL `cannot allocate` tasks exit 0 and `check_job_outputs.py` passes the step. The resampled SLCs of BouldersCreekAlos2D169 and CameroonAlos2D89 are suspect.
 - Raw data size in `SLC/` is useless as a predictor (it holds all swaths and polarizations).
-- Settings that fit 175 GB: step 4 `num_threads = 5` (9 tasks per node, 134 GB at 14.9 GB); steps 6 and 12 `num_threads = 2` (24 tasks per node, 150 GB at 6.2 GB). Steps 6 and 12 take 3 to 14 minutes, so halving the tasks per node costs little.
+- Since 2026-12-02 the tasks per node follow from the memory rows `alos2_*` of `job_defaults.cfg` (BouldersCreekAlos2D169: step 4 7 per node, steps 6 and 12 24 per node). The model and the rows are in `memory_Alos2.md`.
 
 ## topsStack
 
-Stampede3 skx-dev: 48 cores and 191 GB per node. Only step 14 `merge_burst_igram` has run out of memory. Its row in `job_defaults.cfg` is `c_memory = 2000`, `s_memory = 334`, `num_threads = 1`.
+Stampede3 skx-dev: 48 cores and 191 GB per node. Step 14 `merge_burst_igram` has run out of memory for large stacks, and once the `unwrap` step for low looks (below the table). At the time the row of step 14 in `job_defaults.cfg` was `c_memory = 2000`, `s_memory = 334`, `num_threads = 1` and memory was ignored (48 tasks per node); since 2026-12-02 the row `500 330` limits the tasks per node (28 at 17 bursts, 17 at 28).
 
 | Dataset | Bursts | Swaths | Merged full-res size | Looks (rg, az) | Step 14: tasks, nodes, tasks per node | Peak per task (median, max) | Memory needed per node | Result |
 |---|---|---|---|---|---|---|---|---|
@@ -70,6 +70,14 @@ Findings:
 - Burst download keeps the stack small (17 bursts, IW1 and IW2). SLC download with the bounding box derived from `mintpy.subset.lalo` (longitude widened by 3 degrees) processed all three swaths (28 bursts).
 - A failed task wrote `fine.int` but not `fine.int.xml`, the task and the SLURM job ended with exit 0, and the error only showed in step 15 (`FileNotFoundError: ...fine.int.xml`).
 
+`unwrap` (snaphu) out of memory, found 2026-12-02 in the time logs:
+
+| Dataset | Bursts | Looks (rg, az) | Unwrapped grid | Step, tasks, tasks per node | Peak per task | Memory needed per node | Result |
+|---|---|---|---|---|---|---|---|
+| MiamiMiaSenA48 (2026-10-01) | 3 | 6, 1 | 2848 x 7957 (22.7 M pixels) | `run_11_unwrap`, 1134, 24 | 8.2 GB (387 bytes per pixel) | 197 GB | 176 of 1134 tasks exit 1, snaphu `Out of memory` |
+
+With the row `unwrap_snaphu` (0.5 `looks` units) a task gets 9.6 GB and 18 tasks per node.
+
 ## MiaplPy step 5 `unwrap_ifgram`
 
 Stampede3 skx-dev: 48 cores and 191 GB per node. snaphu (`miaplpy.unwrap.method = auto`), one tile (`--num_tiles 1`, `snaphu.tileNumPixels = 10000000000`). `LAUNCHER_PPN` is set by `resize_miaplpy_unwrap_jobfiles.py` (run after step 1), not by `job_defaults.cfg`: per task `LENGTH * WIDTH * 420` bytes (`minsar/utils/unwrap_memory.py`), `PPN = floor(192000 MB / per task) - 2`. Each task is `unwrap_ifgram.py` (Python) with a `snaphu` child; both stay resident.
@@ -94,12 +102,9 @@ Findings:
 - The task exits 0 and SLURM says `COMPLETED`; only `Out of memory` in the task `.o` file shows the failure.
 - whirlwind needs less than 1 GiB per task (GrahamSenD13: 0.07 GiB median, 0.93 max), so memory does not limit tasks per node.
 
-## How memory is set today
+## How memory is set
 
-- `job_submission.py`: `task_memory = c_memory + num_memory_units * s_memory`. For alosStack `num_memory_units` is a fixed 8 and `s_memory = 0`.
-- **With** `launcher_multiTask_multiNode` **(default) this memory is ignored.** `split_multi_node_jobs` uses only `num_threads`: `LAUNCHER_PPN = cores_per_node // num_threads`, `nodes = ceil(tasks * num_threads / cores_per_node)`. The only lever in `job_defaults.cfg` is `num_threads`, which also sets `OMP_NUM_THREADS`.
-- The `multiTask_singleNode` schemes do use `max_memory_per_node / task_memory`.
-- Current `resample_common_grid` row: `c_memory = 14000`, `num_threads = 4`: 12 tasks per node, 178 GB at the 14.8 GB BouldersCreek peak, which is too much (see alos2Stack). `c_memory` documents the per-task need; only `num_threads` takes effect.
+See `README_memory.md`. In short: `task_memory = c_memory + num_memory_units * s_memory`, with `num_memory_units` the size of the grid the step works on (`memory_units.txt`), and for `launcher_multiTask_multiNode` `LAUNCHER_PPN = min(cores // num_threads, floor(0.9 * MEM_PER_NODE / task_memory))`. Until 2026-12-02 the memory was ignored and only `num_threads` set the tasks per node; the cases above are from that time unless noted.
 
 ## Out-of-memory signatures
 
@@ -112,8 +117,4 @@ Findings:
 ## To do
 
 - Per step, peak memory (`Maximum resident set size` in `run_files/run_NN_*__*.time_log`) against data size (`width * length * 8` bytes from the `*.slc.xml` files, summed over swaths and frames), including multi-swath, multi-frame and stripmap stacks.
-- Steps 7 to 16, and dependence on looks.
-- Make `split_multi_node_jobs` set tasks per node from memory, and give alosStack a real data size instead of `--numMemoryUnits 8`.
-- topsStack: recalibrate `s_memory` of steps 12, 13 and 15 before enforcing memory; measure step 16 `unwrap`.
 - MiaplPy unwrap: more datasets to fit bytes per pixel (snaphu plus wrapper), whirlwind, and tiled snaphu (`--num_tiles` > 1). `max_width_for_ppn48` in the resize printout still ignores the wrapper.
-- `summarize_resource_usage.py`: write `walltimes_memory.log` also for failed runs, with the number of failed tasks per step, so that peaks from memory-starved tasks are not used as measurements.

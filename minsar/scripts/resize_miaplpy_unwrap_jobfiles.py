@@ -54,8 +54,10 @@ except ImportError as exc:  # pragma: no cover
     print(f'Error: h5py is required ({exc})', file=sys.stderr)
     sys.exit(1)
 
+from minsar.utils import memory_units
 from minsar.utils.unwrap_memory import (
     BYTES_PER_PIXEL,
+    BYTES_PER_PIXEL_BY_UNWRAPPER,
     compute_ppn,
     load_queue_row,
     max_width_for_ppn48,
@@ -98,8 +100,8 @@ def create_parser():
     parser.add_argument(
         '--bytes-per-pixel',
         type=float,
-        default=BYTES_PER_PIXEL,
-        help=f'Snaphu memory model in bytes/pixel (default: {BYTES_PER_PIXEL})',
+        default=None,
+        help=f'Memory model in bytes/pixel (default: by the unwrapper of the run file, {BYTES_PER_PIXEL_BY_UNWRAPPER})',
     )
     return parser
 
@@ -369,6 +371,10 @@ def main(iargs=None):
     tasks = read_unwrap_tasks(run_files_dir)
     n_tasks = len(tasks)
     num_tiles = parse_num_tiles_from_run_files(run_files_dir, tasks)
+    if inps.bytes_per_pixel is None:
+        unwrapper = memory_units.get_unwrapper(str(run_files_dir), RUN05_BASE)
+        inps.bytes_per_pixel = BYTES_PER_PIXEL_BY_UNWRAPPER.get(unwrapper, BYTES_PER_PIXEL)
+        print(f'unwrapper={unwrapper}')
     mem_mib = mem_per_task_mib(length, width, inps.bytes_per_pixel, num_tiles=num_tiles) + UNWRAP_IFGRAM_PY_MIB
     ppn = compute_ppn(
         mem_mib, queue_info['mem_per_node_mb'], queue_info['cpus_per_node'],

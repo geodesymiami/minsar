@@ -1,6 +1,34 @@
 # Memory of Sentinel-1 runs
 
-Peak memory per processing step against the number of Sentinel-1 bursts, from the `walltimes_memory.log` files in `*/mintpy*/pic/` and `*/miaplpy*/network*/pic/` under `$SCRATCHDIR` on Jetstream (2 December 2026). Kept to derive `c_memory` and `s_memory` in `minsar/defaults/job_defaults.cfg`. Out-of-memory cases are in `memory_issues.md`.
+Findings on the peak memory of the topsStack and MiaplPy steps, and the rows of `minsar/defaults/job_defaults.cfg` derived from them. The current numbers are in `memory_Sentinel1_tables.md` (generated), the method in `README_memory.md`, the out-of-memory cases in `memory_issues.md`.
+
+## Basis
+
+- `memory_Sentinel1_tables.md`: 551 `walltimes_memory.log` files of 320 datasets under `$SCRATCHDIR` on Stampede3, runs of 2025-08-21 to 2026-12-02, regenerated from the `*.time_log` files on 2026-12-02. Unwrap runs: 371 snaphu, 5 whirlwind. The rows in `job_defaults.cfg` come from this file.
+- The sections "Data", "topsStack" and "MiaplPy" below are an earlier survey (434 logs on Jetstream, against bursts only, looks not separated). They agree with the tables file for the steps that do not depend on looks and are kept for the MiaplPy analysis.
+
+## Memory units
+
+The grid a step works on, in Sentinel-1 burst sizes (23811 x 1505 samples):
+
+| Grid | Units | Steps |
+|---|---|---|
+| `full` | bursts | all steps up to `merge_burst_igram` |
+| `looks` | bursts / (range looks x azimuth looks) | `filter_coherence`, `unwrap_snaphu`, `unwrap_whirlwind`, `unwrap_icu` |
+
+The later steps depend on the looks, the earlier ones do not: `merge_burst_igram` needs the same memory at 36, 64 and 100 looks (r 1.00 with bursts, 0.74 with the `looks` units); `unwrap` has r 0.85 with bursts and 0.99 with the `looks` units, `filter_coherence` 0.58 and 0.88.
+
+Examples (in `memory_units.txt` of each project):
+
+| Dataset | Bursts = `full` units | Range x azimuth looks | `looks` units | Unwrapped grid | Unwrap peak per task |
+|---|---|---|---|---|---|
+| BlueLagoonSenD155 | 1 | 16 x 4 | 0.016 | 378 x 1528 | 0.28 GB (snaphu) |
+| AtacamaSenA149 | 5 | 20 x 5 | 0.050 | 930 x 2367 | 0.85 GB (snaphu) |
+| KilaueaSenA124 | 5 | 16 x 4 | 0.078 | 1045 x 2981 | 1.18 GB (snaphu) |
+| EtnaSenA44 | 10 | 20 x 5 | 0.100 | | |
+| GalapagosSenD128 | 17 | 20 x 5 | 0.170 | 2444 x 2217 | 0.57 GB (whirlwind) |
+| GalapagosSenA106 | 17 | 15 x 5 | 0.227 | 2445 x 3171 | 0.86 GB (whirlwind), 2.86 GB (snaphu) |
+| MaunaLoaSenA124 | 26 | 15 x 4 | 0.433 | 3276 x 4504 | 5.36 GB (snaphu) |
 
 ## Data
 
@@ -48,7 +76,7 @@ Findings:
 - Memory is flat for the per-burst steps: `fullBurst_geo2rdr` 0.9 GB, `fullBurst_resample` 1.0 to 1.4 GB, `generate_burst_igram` 1.4 to 1.7 GB. `generate_burst_igram` has `s_memory = 790` although its memory does not depend on bursts.
 - The steps before `fullBurst_geo2rdr` need 0.05 to 0.75 GB against `c_memory = 4000`.
 - `filter_coherence`: one run (GalapagosSenDT128, 9 bursts, 5 x 20 looks) peaked at 4.1 GB; the next highest is 0.9 GB. The suggested 5500 MB comes from that run alone.
-- **`merge_burst_igram` is short of memory per node for 17 bursts and more.** It runs 48 tasks per node (`num_threads = 1`). At 17 to 20 bursts each task peaks at 4.5 to 4.9 GB, 217 to 237 GB per node against 192 GB. `s_memory` does not help: `launcher_multiTask_multiNode` ignores memory and sets tasks per node from `num_threads` only (see `memory_issues.md`). No failure is recorded, but failed tasks would not be in these logs.
+- **`merge_burst_igram` is short of memory per node for 17 bursts and more.** It runs 48 tasks per node (`num_threads = 1`). At 17 to 20 bursts each task peaks at 4.5 to 4.9 GB, 217 to 237 GB per node against 192 GB. Until 2026-12-02 `launcher_multiTask_multiNode` ignored memory and set tasks per node from `num_threads` only. No failure is recorded, but failed tasks would not be in these logs.
 - All other topsStack steps stay below 160 GB per node at the tasks per node they ran with.
 
 ## MiaplPy
@@ -124,9 +152,58 @@ Findings:
 - At 48 tasks per node, whirlwind stays below 50 GiB per node for every grid here. snaphu reaches 150 GiB at 8.6 M pixels (GrahamSenA35, plus the wrapper).
 - With whirlwind as the default (`topsStack.unwMethod`, `alos2Stack.unwMethod`, `miaplpy.unwrap.method`), the snaphu-based rows above overestimate. Suggested whirlwind rows (envelope x 1.3, at 4 x 16 to 5 x 20 looks): `unwrap` 500 MB + 50 MB per burst; `miaplpy_unwrap_ifgram` 1500 MB flat (largest grid 9.7 M pixels). snaphu needs the rows above.
 
-## Suggested `job_defaults.cfg` rows
+## Memory ratio whirlwind / snaphu
 
-Not applied. Taken from the envelope except where noted.
+**Inferred relationship: whirlwind needs 0.29 of the memory of snaphu** for grids of 5 Mpixel and more (median 112 against 387 bytes per pixel; 4 whirlwind and 21 snaphu runs; ALOS-2: 0.28). Per `looks` unit (35.8 M pixels): snaphu about 14 GB, whirlwind about 3.6 to 4 GB. For small grids the constants dominate and the ratio rises (0.4 to 0.6 below 1 Mpixel).
+
+The whirlwind side rests on 5 Sentinel-1 runs (3 of them the same Galapagos stack) and 12 ALOS-2 runs. **Recheck around 2026-12-23**, when more whirlwind runs exist:
+
+```
+aggregate_resource_usage.py --sensor Sentinel1 --since 2026-12-02 --outdir tmp_memory --diff
+```
+
+Read the lines `- whirlwind: ...` and `whirlwind / snaphu memory ratio` under "Unwrapping by unwrapper" and the row `unwrap_whirlwind` under "Rows to change" in `tmp_memory/memory_Sentinel1_tables.md`. If the bytes per pixel hold (100 to 120), the rows `unwrap_whirlwind`, `alos2_unwrap_whirlwind` and `BYTES_PER_PIXEL_BY_UNWRAPPER` in `minsar/utils/unwrap_memory.py` stay.
+
+## Rows in `job_defaults.cfg`
+
+Applied 2026-12-02 from `memory_Sentinel1_tables.md` (line covering all runs x 1.3):
+
+| Row | Grid | Runs | `c_memory s_memory` | Memory per task and tasks per node for 17 bursts, 15 x 5 looks (192 GB node) |
+|---|---|---|---|---|
+| `unpack_topo_reference`, `average_baseline`, `extract_burst_overlaps`, `overlap_geo2rdr`, `timeseries_misreg`, `extract_stack_valid_region` | `full` | 163 to 317 | 500 0 | 0.5 GB, cores |
+| `unpack_secondary_slc` | `full` | 315 | 500 2 | 0.5 GB, 48 |
+| `overlap_resample` | `full` | 175 | 800 0 | 0.8 GB, cores |
+| `pairs_misreg` | `full` | 161 | 1000 0 | 1.0 GB, cores |
+| `fullBurst_geo2rdr` | `full` | 280 | 1500 0 | 1.5 GB, cores |
+| `fullBurst_resample` | `full` | 284 | 2000 0 | 2.0 GB, cores |
+| `merge_reference_secondary_slc` | `full` | 279 | 1200 75 | 2.5 GB, 48 |
+| `generate_burst_igram` | `full` | 164 | 2200 0 | 2.2 GB, 48 |
+| `merge_burst_igram` | `full` | 161 | 500 330 | 6.1 GB, 28 |
+| `filter_coherence` | `looks` | 160 | 1300 2600 | 1.9 GB, 48 |
+| `unwrap_snaphu` | `looks` | 151 | 1100 17000 | 5.0 GB, 34 |
+| `unwrap_whirlwind` | `looks` | 3 | 500 4700 | 1.6 GB, 48 |
+
+- `merge_burst_igram` was the step that ran out of memory at 17 bursts and more (48 tasks x 4.5 GB); it now gets 28 tasks per node at 17 bursts and 19 at 26.
+- `unwrap_whirlwind`: the 3 runs have nearly the same size, so the row is not from the fit: 100 bytes per pixel are 3.6 GB per `looks` unit, x 1.3 = 4700.
+- `unwrap_icu`: no runs; memory row unchanged.
+- **Walltime of the `looks` rows.** `s_walltime` is multiplied by the same units, so these were set again: `filter_coherence` `00:10:00 0` (largest task 1:17), `unwrap_snaphu` and `unwrap_icu` `00:15:00 01:40:00` (covers all runs x 2; 38 minutes at 0.227 units), `unwrap_whirlwind` `00:10:00 00:30:00` (largest task 1:58). All other walltimes are unchanged.
+- MiaplPy rows are not applied to tasks per node (see `README_memory.md`) and are unchanged. The tables file suggests `miaplpy_load_data` `2700 1300` (r 0.98 with bursts) and, against the subset size, `miaplpy_unwrap_ifgram` (snaphu) `500 18000`, `miaplpy_generate_ifgram` `600 3900`, `miaplpy_concatenate_patches` `600 1700`, `miaplpy_load_ifgram` `500 810`.
+
+Confidence: constants and flat steps rest on 300 stacks of 1 to 12 bursts; the slopes on the few stacks above 12 bursts, most of them Galapagos, one at 26 bursts.
+
+## Update
+
+1. `aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs --diff`
+2. Read "Rows to change" in `memory_Sentinel1_tables.md`, paste the accepted lines into `job_defaults.cfg`.
+3. Update the table above and add a line below.
+
+Update log:
+
+- 2026-12-02: first calibration of the topsStack rows, 551 logs.
+
+## Earlier suggestion against bursts (superseded)
+
+From the earlier survey, against bursts only. The topsStack rows are superseded by the table above; the MiaplPy rows are still the reference for a later MiaplPy calibration.
 
 | jobname | c_memory | s_memory | Note |
 |---|---|---|---|
@@ -160,12 +237,8 @@ Confidence:
 
 - Constants and the flat steps: well supported for 1 to 12 bursts (336 stacks).
 - Slopes: set by the 12 stacks above 12 bursts, and at 28 bursts by one stack.
-- With `launcher_multiTask_multiNode` the values document the need; only `num_threads` takes effect.
 
 ## To do
 
-- Set tasks per node from memory in `split_multi_node_jobs`, so that `merge_burst_igram` gets fewer tasks per node for large stacks.
 - Pass the MiaplPy subset size and the number of interferograms to `job_submission.py` and scale the MiaplPy rows with them.
-- More stacks above 12 bursts, outside Galapagos.
-- Separate the interferogram steps by looks.
-- Record tasks that ran out of memory.
+- More stacks above 12 bursts, outside Galapagos, and more whirlwind runs.
