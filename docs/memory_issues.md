@@ -4,23 +4,39 @@ Out-of-memory cases, kept to eventually compute per-task memory from data size a
 
 ## alos2Stack
 
-Stampede3 skx-dev: 48 cores and 191 GB per node. All steps except `resample_common_grid` have `c_memory = 4000` MB in `job_defaults.cfg`.
+Stampede3 skx-dev: 48 cores and 191 GB per node. All steps except `resample_common_grid` have `c_memory = 4000` MB and `num_threads = 1` (48 tasks per node) in `job_defaults.cfg`. All runs use 1 range and 14 azimuth looks for the full-resolution geometry and interferograms.
 
-| Dataset | Dates | Swaths | SLC in per date | Step 4 `resample_common_grid`: tasks, nodes, tasks per node | Peak per task (step 4) | Memory needed per node | Result |
+Peak per task (`Maximum resident set size` in `run_files/*.time_log`, median of tasks that succeeded; survey of 2026-12-02 over all `*Alos2*` projects with time logs). Largest swath: largest `*.slc` of one date in `dates_resampled/`. Geometry: `*_1rlks_14alks.lat` of the reference date.
+
+| Dataset | Dates | Swaths | Largest swath SLC | Geometry (length x width) | Step 4 `resample_common_grid`: tasks per node, peak, result | Step 6 `geo2rdr`: tasks per node, peak, result | Step 12 `diff_look_filt` peak |
 |---|---|---|---|---|---|---|---|
-| CameroonAlos2D89 | 88 | 1 | 5.4 GB | 88, 2, 44 | 5.5 GB median, 5.7 max | 242 GB | 26 of 88 tasks exit 1 (`MemoryError`, numpy import, GDAL) |
-| CameroonAlos2D89 (rerun, `num_threads = 2`) | 88 | 1 | | 88, 4, 22 | 10.5 GB median, 13.8 max (6.3 min) | 230 GB or more | 24 of 88 tasks: GDAL `cannot allocate`, then `resamp_slc.f90` `Error allocating 7457257728 bytes`; caught by `check_job_outputs.py` (` Error`) |
-| q20TamboraAlos2D26 | 18 | 1 | 5.2 GB | 18, 1, 18 | 9.8 GB median, 10.3 max | 176 GB or more | all exit 0, but 16 tasks logged GDAL `cannot allocate`; output suspect |
+| BouldersCreekAlos2D169 (2026-12-01) | 160 | 4 | 8.9 GB | 12315 x 21289 (262 M) | 12, 14.8 GB, 48 of 160 tasks GDAL `cannot allocate` (exit 0) | 48 (3 full nodes, 15 on the 4th), 6.2 GB, 139 of 159 tasks `Segmentation fault` (exit 139) | not run |
+| par2CameroonAlos2D89 | 6 | 5 | 7.0 GB | 9891 x 25506 (252 M) | 6, 14.7 GB, OK | 5, 6.0 GB, OK | 6.0 GB |
+| MerapiAlos2D30 | 141 | 2 | 7.9 GB | 12312 x 9804 (121 M) | 12, 12.1 GB, OK | 47, 2.9 GB, OK | 2.9 GB |
+| CameroonAlos2D89 (2026-11-25) | 85 | 2 | 6.0 GB | 8434 x 11746 (99 M) | 12, 14.7 GB, 29 of 85 tasks GDAL `cannot allocate` (exit 0) | 42, 2.4 GB, OK | 2.4 GB |
+| GrahamAlos2D170 | 114 | 2 | 5.8 GB | 8939 x 11145 (100 M) | 12, 11.3 GB, OK | 38, 2.4 GB, OK | 2.4 GB |
+| q24TamboraAlos2D25 | 10 | 2 | 6.1 GB | 8434 x 11863 (100 M) | 10, 14.9 GB, OK | 9, 2.4 GB, OK | 2.4 GB |
+| q23TamboraAlos2D25 | 13 | 2 | 6.1 GB | 8434 x 11862 (100 M) | 13, 13.6 GB median, 14.9 max, 10 of 13 tasks GDAL `cannot allocate` | not run | not run |
+| q25TamboraAlos2D26 | 3 | 2 | 5.2 GB | 9888 x 8851 (88 M) | 3, 12.1 GB, OK | 2, 2.1 GB, OK | 1.8 GB median, 2.1 max |
+| EurekaAlos2D170 | 114 | 1 | 5.7 GB | 8938 x 5696 (51 M) | 12, 11.3 GB, OK | 38, 1.3 GB, OK | 1.3 GB |
+| TamboraAlos2D25 | 138 | 1 | 5.5 GB | 8433 x 5842 (49 M) | 12, 10.9 GB, OK | 46, 1.2 GB, OK | 1.2 GB |
+| par5CameroonAlos2D89 | 9 | 1 | 5.4 GB | 8433 x 5746 (48 M) | 9, 10.7 GB, OK | 8, 1.2 GB, OK | 1.2 GB |
+| q21TamboraAlos2D25 | 18 | 1 | 5.5 GB | | 18, 10.4 GB median, 10.9 max, 14 of 18 tasks GDAL `cannot allocate` | 17, 1.2 GB, OK | 1.2 GB |
+| q19TamboraAlos2D26 | 18 | 1 | 5.2 GB | | 18, 9.3 GB median, 10.3 max, 11 of 18 tasks GDAL `cannot allocate` | 17, 1.2 GB, OK | 1.2 GB |
+| q20TamboraAlos2D26 | 18 | 1 | 5.2 GB | 9887 x 4688 (46 M) | 18, 9.9 GB median, 10.3 max, 16 of 18 tasks GDAL `cannot allocate` | 17, 1.2 GB, OK | 1.2 GB |
 
-Peak memory of other steps (Cameroon / Tambora D26): step 2 `estimate_slc_offset` 3.1 / 2.6 GB, step 3 `estimate_swath_frame_offset` 0.07 / 0.1 GB, step 5 `mosaic_rdr2geo` not run / 0.4 GB, step 6 `geo2rdr` not run / 1.2 GB. Steps 7 to 16 not measured. Peaks from tasks that were short of memory are lower bounds.
+Earlier step 4 runs of CameroonAlos2D89 (88 dates, before the current stack): 44 tasks per node, 5.5 GB median, 26 of 88 tasks exit 1 (`MemoryError`, numpy import, GDAL); `num_threads = 2` (22 tasks per node), 10.5 GB median, 13.8 max, 24 of 88 tasks GDAL `cannot allocate` then `resamp_slc.f90` `Error allocating 7457257728 bytes`.
+
+Peak memory of the other steps: step 2 `estimate_slc_offset` 2.1 to 3.5 GB (5.0 GB for 5 swaths); step 3 `estimate_swath_frame_offset` (one task) 0.07 GB for 1 swath, 5.7 to 6.9 GB for 2 or more swaths; step 5 `mosaic_rdr2geo` (one task) 0.4 to 1.7 GB; steps 8, 9 `form_interferogram`, `mosaic_interferogram` 0.08 GB; step 11 `rect_range_offset` 0.3 to 1.1 GB; step 15 `unwrap` 0.2 to 1.0 GB at 48 tasks per node (1.7 to 1.8 GB for q17, q18 Tambora D26 and par5 Cameroon, 9.5 GB for par3 Cameroon with 5 swaths); step 16 `geocode` 0.2 to 0.3 GB. Ionosphere steps (ionoEurekaAlos2D170, 1 swath): `ion_subband` 1.3 GB, all others 0.5 GB or less.
 
 Findings:
 
-- Only step 4 runs out of memory.
-- The Cameroon peaks from the first run (5.5 GB median) were lower bounds: with 22 tasks per node the same dataset peaks at 10.5 GB median, 13.8 GB max.
-- Peak memory is not simply proportional to the input SLC: 1.0 x the input for Cameroon but 1.6 to 2.0 x for Tambora D26, with similar input size and the same looks (1 range, 14 azimuth). The cause is not yet known. More cases are needed.
+- Step 6 `geo2rdr` and step 12 `diff_look_filt` need 24 bytes per geometry pixel (23.7 to 25.3 in all 9 datasets): lat, lon and height as float64. Peak = `24 * length * width` at 1 x 14 looks. For 4 or 5 swaths (250 M pixels) that is 6.0 to 6.2 GB, and 48 tasks per node need 300 GB.
+- BouldersCreekAlos2D169 step 6 failed for this reason. The 3 full nodes (48 tasks each) ran out of memory: 139 tasks segfaulted after about 8 minutes at 3.5 GB. The 15 tasks on the 4th node and 5 survivors on the full nodes finished at 6.2 GB in 13.7 minutes. geo2rdr reports an out-of-memory as `Segmentation fault`, not as an allocation error. Step 12 will fail the same way.
+- Step 4 peaks at 10 to 15 GB, 1.5 to 2.4 times the largest swath SLC, and the ratio does not follow swath count or dates. With `num_threads = 4` (12 tasks per node) the 14.7 to 14.8 GB stacks (BouldersCreek, Cameroon) need 176 to 178 GB per node and 30 to 40 percent of tasks hit GDAL `cannot allocate`. All failures needed 176 to 196 GB per node; all runs needing 150 GB or less passed. The usable limit is about 175 GB per node, not 191.
+- Step 4 GDAL `cannot allocate` tasks exit 0 and `check_job_outputs.py` passes the step. The resampled SLCs of BouldersCreekAlos2D169 and CameroonAlos2D89 are suspect.
 - Raw data size in `SLC/` is useless as a predictor (it holds all swaths and polarizations).
-- Tambora D26 ran with `num_threads = 2` (24 tasks per node), which does not help because 18 tasks are fewer than 24: all 18 run at once on one node. It needs at most 12 tasks per node (`num_threads = 4`).
+- Settings that fit 175 GB: step 4 `num_threads = 5` (9 tasks per node, 134 GB at 14.9 GB); steps 6 and 12 `num_threads = 2` (24 tasks per node, 150 GB at 6.2 GB). Steps 6 and 12 take 3 to 14 minutes, so halving the tasks per node costs little.
 
 ## topsStack
 
@@ -61,26 +77,35 @@ Stampede3 skx-dev: 48 cores and 191 GB per node. snaphu (`miaplpy.unwrap.method 
 | Dataset | Unwrapper | Grid (length x width) | Pixels | Tasks, nodes, tasks per node | Peak unwrapper (median, max) | Python wrapper | Peak per task | Memory needed per node | Result |
 |---|---|---|---|---|---|---|---|---|---|
 | GrahamSenD13 (miaplpy_7-24_201506-202611, delaunay_4, 2026-12-01) | snaphu, 1 tile, MCF | 1708 x 5657 | 9.66 M | 581, 13, 47 | 3.50, 3.50 GiB | 0.37 GiB | 3.88 GiB | 182 GiB (196 GB) | 24 of 581 tasks: snaphu `Out of memory` after 4 s; caught by `check_job_outputs.py` |
+| GrahamSenD13 (same, rerun 2026-12-01) | whirlwind | 1708 x 5657 | 9.66 M | 581, 14, 42 | 0.07, 0.93 GiB | | | | OK |
+| GrahamSenA35 (miaplpy_7-24_201503-202611) | snaphu, 1 tile | 1708 x 5042 | 8.61 M | 790, 9, 48 | 3.12, 3.12 GiB | 0.37 GiB | 3.49 GiB | 168 GiB (180 GB) | OK |
+| TamboraSenA83 (miaplpy_201410_202605) | snaphu, 1 tile | 1251 x 4646 | 5.81 M | 423, 9, 48 | 2.11, 2.11 GiB | 0.37 GiB | 2.48 GiB | 119 GiB | OK |
+| UlawunSenA67 (miaplpy_7-24_201504-202608) | snaphu, 1 tile | 1313 x 4383 | 5.75 M | 619, 13, 48 | 2.09, 2.09 GiB | 0.37 GiB | 2.46 GiB | 118 GiB | OK |
+| AlcedoSenA106 (miaplpy_7-24_201611-202610) | snaphu, 1 tile | 796 x 3289 | 2.62 M | 823, 9, 48 | 0.98, 0.98 GiB | 0.37 GiB | 1.35 GiB | 65 GiB | OK |
+| LengaiSenD152 (miaplpy_201808_202112) | snaphu, 1 tile | 838 x 2661 | 2.23 M | 230, 5, 48 | 0.83, 0.83 GiB | 0.37 GiB | 1.20 GiB | 58 GiB | OK |
+| TamboraSenA83 (miaplpy_7-24_202401-202605) | whirlwind | | | 174, 4, 48 | 0.60, 0.62 GiB | | | | OK |
 
 Findings:
 
-- snaphu peaks at 389 bytes per pixel (one tile), with no spread between tasks. With the Python wrapper a task needs 431 bytes per pixel.
+- snaphu peaks at 389 bytes per pixel (one tile) for 5.7 to 9.7 M pixels and 401 for 2.2 to 2.6 M pixels, with no spread between tasks. With the Python wrapper a task needs 431 bytes per pixel.
 - The 420 B/pixel model left out the wrapper: it gave 3870 MiB per task and 47 tasks per node. 47 x 3.88 GiB is more than the node has. Failed tasks die at startup (Python RSS only, 0.37 GiB), so they are the ones that started when the node was already full.
 - `/usr/bin/time` reports the larger of Python and snaphu, not their sum: `Maximum resident set size` in the `*.time_log` is the snaphu peak.
 - `resize_miaplpy_unwrap_jobfiles.py` now adds 400 MiB per task: 4270 MiB, 42 tasks per node, 163 GiB (175 GB) for GrahamSenD13.
 - The task exits 0 and SLURM says `COMPLETED`; only `Out of memory` in the task `.o` file shows the failure.
+- whirlwind needs less than 1 GiB per task (GrahamSenD13: 0.07 GiB median, 0.93 max), so memory does not limit tasks per node.
 
 ## How memory is set today
 
 - `job_submission.py`: `task_memory = c_memory + num_memory_units * s_memory`. For alosStack `num_memory_units` is a fixed 8 and `s_memory = 0`.
 - **With** `launcher_multiTask_multiNode` **(default) this memory is ignored.** `split_multi_node_jobs` uses only `num_threads`: `LAUNCHER_PPN = cores_per_node // num_threads`, `nodes = ceil(tasks * num_threads / cores_per_node)`. The only lever in `job_defaults.cfg` is `num_threads`, which also sets `OMP_NUM_THREADS`.
 - The `multiTask_singleNode` schemes do use `max_memory_per_node / task_memory`.
-- Current `resample_common_grid` row: `c_memory = 14000`, `num_threads = 4`: 12 tasks per node, 166 GB at the 13.8 GB Cameroon peak. `num_threads = 2` (24 tasks per node) failed for Cameroon. `c_memory` documents the per-task need; only `num_threads` takes effect.
+- Current `resample_common_grid` row: `c_memory = 14000`, `num_threads = 4`: 12 tasks per node, 178 GB at the 14.8 GB BouldersCreek peak, which is too much (see alos2Stack). `c_memory` documents the per-task need; only `num_threads` takes effect.
 
 ## Out-of-memory signatures
 
 - Python `MemoryError`, or numpy `failed to map segment from shared object`: task exits 1.
 - GDAL `ERROR 2: ...gdalrasterblock.cpp, 1102: cannot allocate N bytes` and `GetBlockRef failed`: **task exits 0**, SLURM says `COMPLETED`, output blocks are missing. Printing stops after 1000 messages.
+- alosStack `geo2rdr.py`: `Segmentation fault` in the task `.e` file, exit status 139; caught by `check_job_outputs.py`.
 - topsStack `mergeBursts.py`: `Command terminated by signal 11` in the `*.time_log`, **exit status 0**, SLURM says `COMPLETED`. Nothing in the `.e` file.
 - `check_job_outputs.py` does not detect the GDAL signature (plain `ERROR` is not in `error_strings`) and does not read the `*.time_log` files.
 
