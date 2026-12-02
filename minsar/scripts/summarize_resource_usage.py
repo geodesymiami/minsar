@@ -14,6 +14,7 @@ Usage:
 Output format: Header lines (bursts, looks, queue); then one line per step with
 MaxMem, MedMem, MeanMem, MaxWall, MeanWall, MeanCPU%%, MinCPU%%, CPU_ratio, MaxMajorFaults,
 Efficiency (OK/LOW_CPU/HIGH_MAJOR_FAULTS/CHECK), LAUNCHER_PPN, LAUNCHER_NHOSTS, launcher_file_lines (lines in launcher task file when available), OMP_NUM_THREADS.
+Unwrap steps also get Unwrapper (whirlwind, snaphu, icu) from the run file.
 """
 
 import re
@@ -191,6 +192,33 @@ def get_launcher_params_from_job_file(job_file_path):
     return params if params else None
 
 ##########################################################
+def get_unwrapper(run_dir, group):
+    """Return the unwrapper (whirlwind, snaphu, icu) of an unwrap step from its run file, or None."""
+    run_file = next((p for p in (os.path.join(run_dir, f"{group}_0"), os.path.join(run_dir, group)) if os.path.isfile(p)), None)
+    if not run_file:
+        return None
+    with open(run_file) as f:
+        first_line = next((ln for ln in f if ln.strip()), "")
+
+    text = first_line
+    config = re.search(r"SentinelWrapper\.py\s+-c\s+(\S+)", first_line)
+    task_script = re.search(r"\bbash\s+(\S+\.bash)", first_line)
+    referenced = config.group(1) if config else task_script.group(1) if task_script else None
+    if referenced and os.path.isfile(referenced):
+        with open(referenced) as f:
+            text = f.read()
+
+    method = re.search(r"^\s*method\s*:\s*(\w+)", text, re.MULTILINE)
+    if method:
+        return method.group(1)
+    for name in ("whirlwind", "snaphu", "icu"):
+        if name in text:
+            return name
+    if "unwrap_ifgram.py" in text:
+        return "snaphu"
+    return None
+
+##########################################################
 def get_slc_data_size_from_data(dir, number_of_bursts):
     
     burst_files = glob.glob(f"{dir}/*.tiff")
@@ -278,7 +306,7 @@ def main(iargs=None):
 
     job_submission_scheme = os.environ.get('JOB_SUBMISSION_SCHEME', '')
     summary_lines = []
-    summary_lines.append("# Fields per step: MaxMem,MedMem,MeanMem (MB); MaxWall,MeanWall; MeanCPU%%,MinCPU%%,CPU_ratio,MaxMajorFaults,Efficiency; LAUNCHER_PPN,LAUNCHER_NHOSTS,launcher_file_lines,OMP_NUM_THREADS (for aggregation across runs).")
+    summary_lines.append("# Fields per step: MaxMem,MedMem,MeanMem (MB); MaxWall,MeanWall; MeanCPU%%,MinCPU%%,CPU_ratio,MaxMajorFaults,Efficiency; LAUNCHER_PPN,LAUNCHER_NHOSTS,launcher_file_lines,OMP_NUM_THREADS; Unwrapper (unwrap steps).")
     number_of_bursts_str = str(number_of_bursts) if number_of_bursts is not None else "n/a"
     summary_lines.append(f"Number of bursts, azimuth looks, range looks, miaplpy_file_size: {number_of_bursts_str} {az_looks} {range_looks}")
     summary_lines.append(f"SLC and miaplpy burst units: {slc_size_units:.2f} {miaplpy_size_units:.3f}")
@@ -351,6 +379,8 @@ def main(iargs=None):
                 order = ("LAUNCHER_PPN", "LAUNCHER_NHOSTS", "launcher_file_lines", "OMP_NUM_THREADS")
                 launcher_str = "  ".join(f"{k}={launcher_params[k]}" for k in order if k in launcher_params)
                 line = f"{line}  {launcher_str}"
+            if "unwrap" in group:
+                line += f"  Unwrapper={get_unwrapper(group_dirs.get(group, ''), group) or 'n/a'}"
             print(line)
             f.write(line + "\n")
 
