@@ -90,6 +90,40 @@ Apart from `miaplpy_load_data`, the better predictor is the subset size (`miaplp
 | `mintpy_timeseries_correction` | subset size x interferograms | 0.74 | 2.8 GB + 0.36 GB per unit |
 | `miaplpy_invert_network` | subset size x interferograms | 0.66 | 3.7 GB + 0.08 GB per unit |
 
+## Unwrapping: snaphu and whirlwind
+
+The `unwrap` and `miaplpy_unwrap_ifgram` rows above mix both unwrappers, mostly snaphu. `walltimes_memory.log` has an `Unwrapper=` field on unwrap steps since 2 December 2026; older logs do not say which was used. The runs below are the Sentinel-1 datasets processed between 25 November and 2 December 2026 on Stampede3. The unwrapper comes from the run file, memory from the `*.time_log` files, and the grid is the unwrapped interferogram (`filt_fine.int` for topsStack, `slcStack.h5` for MiaplPy).
+
+| Dataset | Workflow | Unwrapper | Bursts | Tasks | Tasks per node | Grid (length x width) | Pixels | Peak per task (median, max) | Bytes per pixel (max) |
+|---|---|---|---|---|---|---|---|---|---|
+| qsnaphuGalapagosSenA106 | topsStack 5 x 15 | snaphu | 17 | 78 | 48 | 2445 x 3171 | 7.75 M | 2.79, 2.79 GiB | 387 |
+| qwhirlwindGalapagosSenA106 (same data) | topsStack 5 x 15 | whirlwind | 17 | 78 | 48 | 2445 x 3171 | 7.75 M | 0.81, 0.84 GiB | 116 |
+| GalapagosSenA106 | topsStack 5 x 15 | whirlwind | 17 | 342 | 48 | 2445 x 3171 | 7.75 M | 0.81, 0.84 GiB | 116 |
+| GalapagosSenD128 | topsStack 5 x 20 | whirlwind | 17 | 18 | 48 | 2444 x 2217 | 5.42 M | 0.55, 0.55 GiB | 109 |
+| unittestGalapagosSenD128 | topsStack | whirlwind | | 15 | 24 | 403 x 974 | 0.39 M | 0.11, 0.11 GiB | 299 |
+| qqBiggerdownloadMarunSenD108 | topsStack | snaphu | 4 | 99 | 24 | 1162 x 2833 | 3.29 M | 1.21, 1.21 GiB | 394 |
+| qgChilesSenA120 | topsStack | snaphu | 1 | 10 | 24 | 749 x 4191 | 3.14 M | 1.15, 1.15 GiB | 395 |
+| ChilesSenD142 | topsStack | snaphu | 4 | 1619 | 46 | 1382 x 1485 | 2.05 M | 0.77, 0.78 GiB | 406 |
+| FortPeckSenA78 | topsStack | snaphu | 2 | 698 | 24 | 713 x 1620 | 1.16 M | 0.47, 0.47 GiB | 434 |
+| qg1ChilesSenD142 | topsStack | snaphu | 4 | 860 | 48 | 921 x 990 | 0.91 M | 0.38, 0.38 GiB | 449 |
+| GyaliSenA29 | topsStack | snaphu | 1 | 2134 | 48 | 428 x 1559 | 0.67 M | 0.29, 0.29 GiB | 470 |
+| GrahamSenD13 (miaplpy_7-24_201506-202611) | MiaplPy | whirlwind | 3 | 581 | 42 | 1708 x 5657 | 9.66 M | max 0.93 GiB | 104 |
+| GrahamSenA35 (miaplpy_7-24_201503-202611) | MiaplPy | snaphu | 2 | 790 | 48 | 1708 x 5042 | 8.61 M | 3.12, 3.12 GiB | 389 |
+| TamboraSenA83 (miaplpy_201410_202605, 3 runs) | MiaplPy | snaphu | 4 | 39 to 423 | 48, 96 (`pvc`) | 1251 x 4646 | 5.81 M | 2.11, 2.11 GiB | 389 |
+| TamboraSenA83 (miaplpy_7-24_202401-202605) | MiaplPy | whirlwind | 4 | 174 | 48 | | | 0.61, 0.63 GiB | |
+| UlawunSenA67 (miaplpy_7-24_201504-202608) | MiaplPy | snaphu | 2 | 619 | 48 | 1313 x 4383 | 5.75 M | 2.09, 2.09 GiB | 389 |
+| AlcedoSenA106 (miaplpy_7-24_201611-202610) | MiaplPy | snaphu | 2 | 823 | 48 | 796 x 3289 | 2.62 M | 0.98, 0.98 GiB | 401 |
+| unittestGalapagosSenD128 (single_reference) | MiaplPy | whirlwind | | 6 | 48 | 500 x 1880 | 0.94 M | 0.16, 0.16 GiB | 186 |
+
+Findings:
+
+- **snaphu:** 0.03 GiB + 390 bytes per pixel (one tile), in topsStack and MiaplPy alike. Small grids reach 430 to 470 bytes per pixel because of the constant. MiaplPy also keeps its Python wrapper resident (0.37 GiB, not in the time log; see `memory_issues.md`).
+- **whirlwind:** 0.07 GiB + 100 bytes per pixel, a quarter of snaphu for large grids. On the same Galapagos stack: 0.84 GiB against 2.79 GiB.
+- Memory follows the grid in pixels, not the bursts. Bursts only predict it for fixed looks: about 165 MB per burst (snaphu) and 50 MB per burst (whirlwind) at 5 x 15 looks.
+- The GrahamSenD13 whirlwind rerun skipped interferograms already unwrapped by snaphu (mean wall time 4 s), so only its maximum counts.
+- At 48 tasks per node, whirlwind stays below 50 GiB per node for every grid here. snaphu reaches 150 GiB at 8.6 M pixels (GrahamSenA35, plus the wrapper).
+- With whirlwind as the default (`topsStack.unwMethod`, `alos2Stack.unwMethod`, `miaplpy.unwrap.method`), the snaphu-based rows above overestimate. Suggested whirlwind rows (envelope x 1.3, at 4 x 16 to 5 x 20 looks): `unwrap` 500 MB + 50 MB per burst; `miaplpy_unwrap_ifgram` 1500 MB flat (largest grid 9.7 M pixels). snaphu needs the rows above.
+
 ## Suggested `job_defaults.cfg` rows
 
 Not applied. Taken from the envelope except where noted.
@@ -111,12 +145,12 @@ Not applied. Taken from the envelope except where noted.
 | `generate_burst_igram` | 2500 | 0 | |
 | `merge_burst_igram` | 1000 | 370 | `num_threads = 2` for 16 bursts and more; not expressible in the file today |
 | `filter_coherence` | 2000 | 300 | unchanged: covers the single 4.1 GB run |
-| `unwrap` | 2500 | 200 | |
+| `unwrap` | 2500 | 200 | snaphu; whirlwind 500 50 |
 | `miaplpy_load_data` | 1000 | 1570 | |
 | `miaplpy_phase_linking` | 1000 | 0 | |
 | `miaplpy_concatenate_patches` | 1500 | 100 | |
 | `miaplpy_generate_ifgram` | 2500 | 60 | |
-| `miaplpy_unwrap_ifgram` | 8500 | 930 | |
+| `miaplpy_unwrap_ifgram` | 8500 | 930 | snaphu; whirlwind 1500 0 |
 | `miaplpy_load_ifgram` | 1000 | 50 | |
 | `mintpy_ifgram_correction` | all | 0 | envelope 31000 |
 | `miaplpy_invert_network` | all | 0 | envelope 35500 |
