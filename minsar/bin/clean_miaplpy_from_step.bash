@@ -166,6 +166,7 @@ clean_step_7() {
     echo "--- step 7 (ifgram_correction) ---"
     [[ -d "$NETWORK_DIR" ]] || return 0
     execute_removal "rm -f '${NETWORK_DIR}/avgPhaseVelocity.h5' '${NETWORK_DIR}/avgSpatialCoh.h5' '${NETWORK_DIR}/coherenceSpatialAvg.txt' '${NETWORK_DIR}/maskConnComp.h5'"
+    execute_removal "rm -f '${NETWORK_DIR}/waterMask.h5' '${NETWORK_DIR}/network.pdf' '${NETWORK_DIR}/numTriNonzeroIntAmbiguity.h5' '${NETWORK_DIR}/numTriNonzeroIntAmbiguity.png'"
     execute_removal "rm -rf '${NETWORK_DIR}/pic'"
     clean_run_logs 7
 }
@@ -180,8 +181,8 @@ clean_step_8() {
 clean_step_9() {
     echo "--- step 9 (timeseries_correction) ---"
     [[ -d "$NETWORK_DIR" ]] || return 0
-    execute_removal "rm -f '${NETWORK_DIR}/demErr.h5' '${NETWORK_DIR}/reference_date.txt' '${NETWORK_DIR}/rms_timeseriesResidual_ramp.txt'"
-    execute_removal "rm -f '${NETWORK_DIR}'/*lowpass*.h5 '${NETWORK_DIR}/timeseries_'*.h5 '${NETWORK_DIR}/timeseriesR'*.h5 '${NETWORK_DIR}/velocity.h5'"
+    execute_removal "rm -f '${NETWORK_DIR}/demErr.h5' '${NETWORK_DIR}/reference_date.txt' '${NETWORK_DIR}/rms_timeseriesResidual_ramp.txt' '${NETWORK_DIR}/rms_timeseriesResidual_ramp.pdf' '${NETWORK_DIR}/exclude_date.txt'"
+    execute_removal "rm -f '${NETWORK_DIR}'/*lowpass*.h5 '${NETWORK_DIR}/timeseries_'*.h5 '${NETWORK_DIR}/timeseriesR'*.h5 '${NETWORK_DIR}/velocity'*.h5"
     clean_run_logs 9
 }
 
