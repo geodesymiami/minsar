@@ -55,6 +55,7 @@ Commit after each code change, in the same turn, without being asked. Skip for q
 - End every summary of changes with `Files modified: path/to/a.bash, path/to/b.py`.
 - For edits to `minsar/bin/minsarApp.bash`, show a short before/after in chat (old lines, then new lines) for each substantive edit.
 - Put shell commands and copy-paste snippets on **one line** each. No `\` continuations, no flags on following lines.
+- When giving the user commands to run, leave out the `cd` into the project directory; that is obvious.
 - Plans read as a first draft: state only the current design. No "previously", "changed from", "instead of X", change logs or "updated:" markers. When a plan is revised, rewrite the affected sections in place.
 - "This notebook" / "the notebook" without a path means the currently open notebook in the editor. Do not guess from chat history or recently modified files; if none is open, ask.
 
