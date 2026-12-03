@@ -150,7 +150,7 @@ clean_step_4() {
 
 clean_step_5() {
     echo "--- step 5 (unwrap_ifgram) ---"
-    execute_removal "find ${MIAPLPY_DIR}/inverted/interferograms* -name '*.unw' -delete 2>/dev/null || true"
+    execute_removal "find ${MIAPLPY_DIR}/inverted/interferograms* -name '*.unw*' -delete 2>/dev/null || true"
     clean_run_logs 5
 }
 

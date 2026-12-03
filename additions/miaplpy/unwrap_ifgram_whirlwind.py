@@ -76,7 +76,7 @@ def main(iargs=None):
     unw_file = inps.unwrapped_ifg
     cc_file = unw_file + '.conncomp'
 
-    if not os.path.exists(cc_file + '.vrt'):
+    if not (os.path.exists(unw_file) and os.path.exists(cc_file + '.vrt')):
         igram = read_band(inps.input_ifg).astype(np.complex64)
         length, width = igram.shape
         corr = np.nan_to_num(read_band(inps.input_cor).astype(np.float32))
