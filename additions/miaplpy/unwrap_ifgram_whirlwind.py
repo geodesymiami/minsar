@@ -30,6 +30,8 @@ def create_parser():
                    help='Maximum number of connected components (snaphu MAXNCOMPS, 100)')
     p.add_argument('--conncomp-reliability', dest='conncomp_reliability', type=float, default=0.5,
                    help='Connected component conservativeness; higher cuts more (whirlwind default 0.5)')
+    p.add_argument('--conncomp-min-coherence', dest='conncomp_min_coherence', type=float, default=None,
+                   help='Pixels below this coherence get conncomp label 0 (default: reliability test only)')
     p.add_argument('--connect-gaps', dest='connect_gaps', action='store_true',
                    help='Level mask-separated regions directly in the solver')
     p.add_argument('--interpolate', dest='interpolate', action='store_true',
@@ -90,12 +92,13 @@ def main(iargs=None):
             whirlwind.__version__, os.path.basename(os.path.dirname(unw_file)), length, width, inps.nlooks))
         min_size_px = max(1, int(round(inps.min_conncomp_frac * length * width)))
         print('whirlwind options: threads={} min_size_px={} max_ncomps={} conncomp_reliability={} '
-              'connect_gaps={} interpolate={} downsample={}'.format(
+              'conncomp_min_coherence={} connect_gaps={} interpolate={} downsample={}'.format(
                   inps.num_threads, min_size_px, inps.max_ncomps, inps.conncomp_reliability,
-                  inps.connect_gaps, inps.interpolate, inps.downsample))
+                  inps.conncomp_min_coherence, inps.connect_gaps, inps.interpolate, inps.downsample))
         unw, conncomp = whirlwind.unwrap(igram, corr, float(inps.nlooks), mask=mask,
                                          min_size_px=min_size_px, max_ncomps=inps.max_ncomps,
                                          conncomp_reliability=inps.conncomp_reliability,
+                                         conncomp_min_coherence=inps.conncomp_min_coherence,
                                          connect_gaps=inps.connect_gaps, interpolate=inps.interpolate,
                                          downsample=inps.downsample)
 

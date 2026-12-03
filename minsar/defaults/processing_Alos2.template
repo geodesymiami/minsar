@@ -58,6 +58,7 @@ miaplpy.inversion.patchSize          = 150  # patch size (n*n) to divide the ima
 miaplpy.timeseries.tempCohType       = full     # [full, average], auto for full.
 miaplpy.interferograms.networkType   = delaunay # network
 miaplpy.unwrap.method                = whirlwind     # [snaphu, whirlwind], auto for snaphu
+miaplpy.unwrap.whirlwind.connCompMinCoherence = auto  #[0-1], auto for none; pixels below this temporal coherence get conncomp label 0
 miaplpy.unwrap.snaphu.tileNumPixels  = 10000000000     # number of pixels in a tile, auto for 10000000
 ######################################################
 minsar.mintpyDir.addition            = date  #[name / lalo / no] auto for no (miaply_$name_startDate_endDate))

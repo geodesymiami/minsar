@@ -591,6 +591,8 @@ class miaplpyTimeSeriesAnalysis(TimeSeriesAnalysis):
                     t['miaplpy.unwrap.whirlwind.numThreads'], t['miaplpy.unwrap.whirlwind.minConnCompFrac'],
                     t['miaplpy.unwrap.whirlwind.maxNComps'], t['miaplpy.unwrap.whirlwind.connCompReliability'],
                     t['miaplpy.unwrap.whirlwind.downsample'])
+                if t['miaplpy.unwrap.whirlwind.connCompMinCoherence']:
+                    ww_args += ' --conncomp-min-coherence {}'.format(t['miaplpy.unwrap.whirlwind.connCompMinCoherence'])
                 if str(t['miaplpy.unwrap.whirlwind.connectGaps']).lower() in ('yes', 'true'):
                     ww_args += ' --connect-gaps'
                 if str(t['miaplpy.unwrap.whirlwind.interpolate']).lower() in ('yes', 'true'):
