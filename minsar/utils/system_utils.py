@@ -7,6 +7,7 @@
 #
 ###############################################################################
 
+import getpass
 import os
 import sys
 import platform
@@ -34,6 +35,19 @@ def detect_operating_system():
         return system
 
 
+def _have_running_job_on_this_node():
+    """True if squeue shows a running job of the current user on this host."""
+    if not shutil.which("squeue"):
+        return False
+    node = socket.gethostname().split(".")[0]
+    try:
+        result = subprocess.run(["squeue", "-h", "-u", getpass.getuser(), "-w", node, "-t", "RUNNING", "-o", "%i"],
+                                capture_output=True, text=True, timeout=10)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return result.returncode == 0 and result.stdout.strip() != ""
+
+
 def are_we_on_slurm_system():
     """Determine whether we are on a SLURM system.
     
@@ -46,8 +60,8 @@ def are_we_on_slurm_system():
     if not (shutil.which("sinfo") or shutil.which("scontrol")):
         return False
 
-    # SLURMD_NODENAME is set only on compute nodes
-    if "SLURMD_NODENAME" in os.environ:
+    # SLURMD_NODENAME is set only in shells SLURM starts (sbatch, srun, idev), not after ssh into an allocated node
+    if "SLURMD_NODENAME" in os.environ or _have_running_job_on_this_node():
         return "compute_node"
 
     # SLURM installed but not a compute node → login/head node
