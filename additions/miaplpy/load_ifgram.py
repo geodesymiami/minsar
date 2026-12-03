@@ -509,7 +509,7 @@ def main(iargs=None):
         msg = 'step load_ifgram: NOT all required dataset found, exit.'
         raise SystemExit(msg)
 
-    return inps.outfile
+    return
 
 
 #################################################################
