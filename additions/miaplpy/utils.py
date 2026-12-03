@@ -1271,7 +1271,7 @@ def read_initial_info(work_dir, templateFile):
     return date_list, num_pixels, metadata
 
 
-def set_alosStack_auto_path(project_dir, template):
+def set_alosStack_auto_path(project_dir, template, baseline_dir='merged/baselines'):
     """Fill the miaplpy.load.* options in auto for an alosStack project (merged/ from prep_alos2_slc_for_miaplpy.py).
 
     The other options in auto get the stripmapStack paths from auto_path.get_auto_path.
@@ -1280,7 +1280,7 @@ def set_alosStack_auto_path(project_dir, template):
         return template
     geom = os.path.join(project_dir, 'merged/geom_reference')
     paths = {'metaFile'     : os.path.join(project_dir, 'merged/reference/*.track.xml'),
-             'baselineDir'  : os.path.join(project_dir, 'merged/baselines'),
+             'baselineDir'  : os.path.join(project_dir, baseline_dir),
              'slcFile'      : os.path.join(project_dir, 'merged/SLC/*/*.slc'),
              'demFile'      : os.path.join(geom, '*_1rlks_1alks.hgt'),
              'lookupYFile'  : os.path.join(geom, '*_1rlks_1alks.lat'),
