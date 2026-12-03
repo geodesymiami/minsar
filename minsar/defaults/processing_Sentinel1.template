@@ -51,5 +51,5 @@ mintpy.networkInversion.minTempCoh   = 0.75
 ######################################################
 minsar.insarmaps_flag                = True
 minsar.upload_flag                   = True
-minsar.insarmaps_dataset             = DS,filt*DS
+minsar.insarmaps_dataset             = DS
 minsar.product.suffix                = auto
