@@ -1,6 +1,6 @@
 # Walltime of ALOS-2 runs
 
-Elapsed time of the alosStack jobs against the size of the stack. Analysis of 2026-12-03; **nothing is applied**. Method and units as in `walltime_Sentinel1_sacct.md`; the memory counterpart is `memory_Alos2.md`.
+Elapsed time of the alosStack jobs against the size of the stack. Analysis of 2026-12-03; **nothing is applied**. Method and units as in `local_walltime_Sentinel1.md`; the memory counterpart is `memory_Alos2.md`.
 
 ## Basis
 
