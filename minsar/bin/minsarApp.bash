@@ -1181,6 +1181,10 @@ if [[ $miaplpy_flag == "1" ]]; then
                exit 1
            fi
        fi
+       # alosStack SLCs are not flattened and have no full-resolution geometry
+       if platform_is_alos2 "$platform_str" && [[ "$miaplpy_startstep" -eq 1 ]]; then
+           run_command "prep_alos2_slc_for_miaplpy.py $template_file"
+       fi
        run_command "clean_miaplpy_from_step.bash ${network_dir} --step ${miaplpy_startstep}"
        run_command "create_jobfile_to_generate_miaplpy_jobfiles.py $template_file $miaplpy_dir_name"
        run_command "run_workflow.bash $template_file --jobfile $PWD/create_miaplpy_jobfiles.job"

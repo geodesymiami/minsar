@@ -125,8 +125,10 @@ def extract_isce_metadata(meta_file, geom_dir=None, rsc_file=None, update_mode=T
 
     elif processor == 'alosStack':
         print('extract metadata from ISCE/alosStack xml file:', meta_file)
-        metadata, frame = isce_utils.extract_alosStack_metadata(meta_file)
+        metadata, frame = isce_utils.extract_alosStack_metadata(meta_file, geom_dir)
         metadata['sensor_type'] = 'alos2'
+        # auto_path.get_auto_path knows the beam modes SM and IW only; the merged/ layout is the stripmap one
+        metadata['beam_mode'] = 'SM'
 
     elif processor == 'stripmap':
         print('extract metadata from ISCE/stripmapStack data file:', meta_file)
@@ -264,8 +266,9 @@ def prepare_geometry(geom_dir, geom_files=[], metadata=dict(), processor='tops',
         elif processor in ['alosStack']:
             alooks = metadata['ALOOKS']
             rlooks = metadata['RLOOKS']
-            fexts = ['.hgt', '.lat', '.lon', '.los', '.wbd']
-            geom_files = ['*_{}rlks_{}alks{}.full'.format(rlooks, alooks, fext) for fext in fexts]
+            fexts = ['.hgt', '.lat', '.lon', '.los']
+            geom_files = ['*_{}rlks_{}alks{}.xml'.format(rlooks, alooks, fext) for fext in fexts] + ['waterMask.rdr.xml']
+            geom_files = [f for i in geom_files for f in glob.glob(os.path.join(os.path.abspath(geom_dir), i))]
 
         else:
             raise Exception('unknown processor: {}'.format(processor))
@@ -273,7 +276,7 @@ def prepare_geometry(geom_dir, geom_files=[], metadata=dict(), processor='tops',
     # get absolute file paths
     geom_files = [os.path.join(geom_dir, i) for i in geom_files]
 
-    if not os.path.exists(geom_files[0]):
+    if processor != 'alosStack' and not os.path.exists(geom_files[0]):
         geom_files = [os.path.join(os.path.abspath(geom_dir), x + '.rdr.xml') for x in GEOMETRY_PREFIXS]
 
     geom_files = [i for i in geom_files if os.path.isfile(i)]
@@ -297,10 +300,8 @@ def prepare_stack(inputDir, filePattern, processor='tops', metadata=dict(), base
         filePattern = filePattern.split('.full')[0]
     print('preparing RSC file for ', filePattern)
 
-    if processor in ['tops', 'stripmap']:
+    if processor in ['tops', 'stripmap', 'alosStack']:
         isce_files = sorted(glob.glob(os.path.join(os.path.abspath(inputDir), '*', filePattern + '.xml')))
-    elif processor == 'alosStack':
-        isce_files = sorted(glob.glob(os.path.join(os.path.abspath(inputDir), filePattern + '.xml')))    # not sure
     else:
         raise ValueError('Un-recognized ISCE stack processor: {}'.format(processor))
 
@@ -375,8 +376,10 @@ def main(iargs=None):
     # read baseline info
     baseline_dict = {}
     if inps.baselineDir:
+        # merged/baselines of an alosStack project is in stripmapStack format (prep_alos2_slc_for_miaplpy.py)
+        baseline_processor = 'stripmap' if inps.processor == 'alosStack' else inps.processor
         baseline_dict = isce_utils.read_baseline_timeseries(inps.baselineDir,
-                                                            processor=inps.processor)
+                                                            processor=baseline_processor)
 
     ''' 
     # read baseline info

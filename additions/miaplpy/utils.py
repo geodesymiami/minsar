@@ -1271,6 +1271,30 @@ def read_initial_info(work_dir, templateFile):
     return date_list, num_pixels, metadata
 
 
+def set_alosStack_auto_path(project_dir, template):
+    """Fill the miaplpy.load.* options in auto for an alosStack project (merged/ from prep_alos2_slc_for_miaplpy.py).
+
+    The other options in auto get the stripmapStack paths from auto_path.get_auto_path.
+    """
+    if not os.path.isfile(os.path.join(project_dir, 'alosStack.xml')):
+        return template
+    geom = os.path.join(project_dir, 'merged/geom_reference')
+    paths = {'metaFile'     : os.path.join(project_dir, 'merged/reference/*.track.xml'),
+             'baselineDir'  : os.path.join(project_dir, 'merged/baselines'),
+             'slcFile'      : os.path.join(project_dir, 'merged/SLC/*/*.slc'),
+             'demFile'      : os.path.join(geom, '*_1rlks_1alks.hgt'),
+             'lookupYFile'  : os.path.join(geom, '*_1rlks_1alks.lat'),
+             'lookupXFile'  : os.path.join(geom, '*_1rlks_1alks.lon'),
+             'incAngleFile' : os.path.join(geom, '*_1rlks_1alks.los'),
+             'azAngleFile'  : os.path.join(geom, '*_1rlks_1alks.los'),
+             'shadowMaskFile': 'None',
+             'waterMaskFile': os.path.join(geom, 'waterMask.rdr')}
+    for key, value in paths.items():
+        if template.get('miaplpy.load.' + key, 'auto') == 'auto':
+            template['miaplpy.load.' + key] = value
+    return template
+
+
 def read_inps2dict(inps):
     """Read input Namespace object info into inpsDict"""
 
@@ -1325,6 +1349,7 @@ def read_inps2dict(inps):
     if inpsDict.get('autoPath', False):
         print(('check auto path setting for Univ of Miami users'
                ' for processor: {}'.format(inpsDict['processor'])))
+        inpsDict = set_alosStack_auto_path(os.path.dirname(inps.work_dir), inpsDict)
         inpsDict = auto_path.get_auto_path(processor=inpsDict['processor'],
                                            work_dir=inps.work_dir,
                                            template=inpsDict)
