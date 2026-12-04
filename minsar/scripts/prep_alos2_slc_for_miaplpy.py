@@ -12,7 +12,7 @@ miaplpy.subset.lalo this writes:
   merged/reference/<ref>.track.xml             track metadata with start range / time of the cropped area
   merged/baselines/<ref>_<date>.txt            perpendicular baselines of baseline/baseline_center.txt, stripmapStack format
 
-One frame and one swath only.
+One frame; the subset must fit one swath.
 """
 
 import argparse
@@ -55,6 +55,46 @@ def image_size(data_file):
     """(length, width) from the ISCE xml of a data file."""
     xml_file = f"{data_file}.xml"
     return int(xml_value(xml_file, "length")), int(xml_value(xml_file, "width"))
+
+
+def xml_values(xml_file, name):
+    """All values of a property in an ISCE xml file, in file order."""
+    return re.findall(rf'(?is)<property name="{name}">\s*<value>(.*?)</value>', Path(xml_file).read_text())
+
+
+def swath_boxes(frame_xml, track_xml, swath_names):
+    """{swath: (first_col, first_line, width, length)} of the resampled swath SLCs in track SLC coordinates.
+
+    frame.xml lists the frame first, then its swaths in swath order. All share the pixel sizes of the track.
+    """
+    def seconds(text):
+        return datetime.datetime.strptime(text, "%Y-%m-%d %H:%M:%S.%f")
+
+    range_pixel_size = float(xml_value(track_xml, "rangepixelsize"))
+    line_interval = float(xml_value(track_xml, "azimuthlineinterval"))
+    track_range, track_start = float(xml_value(track_xml, "startingrange")), seconds(xml_value(track_xml, "sensingstart"))
+    ranges, starts = xml_values(frame_xml, "startingrange")[1:], xml_values(frame_xml, "sensingstart")[1:]
+    widths, lengths = xml_values(frame_xml, "numberofsamples")[1:], xml_values(frame_xml, "numberoflines")[1:]
+    if not len(swath_names) == len(ranges) == len(starts) == len(widths) == len(lengths):
+        raise ValueError(f"{frame_xml} does not describe the {len(swath_names)} swaths {' '.join(swath_names)}")
+    boxes = {}
+    for name, start_range, start, width, length in zip(swath_names, ranges, starts, widths, lengths):
+        col = (float(start_range) - track_range) / range_pixel_size
+        line = (seconds(start) - track_start).total_seconds() / line_interval
+        if abs(col - round(col)) > 0.01 or abs(line - round(line)) > 0.01:
+            raise ValueError(f"swath {name} is not on the track grid: shift {col:.3f} samples, {line:.3f} lines")
+        boxes[name] = (round(col), round(line), int(width), int(length))
+    return boxes
+
+
+def choose_swath(boxes, col0, col1):
+    """Swath that contains track columns [col0, col1); in a swath overlap the one with the larger distance to its edge."""
+    inside = {name: min(col0 - first_col, first_col + width - col1) for name, (first_col, _, width, _) in boxes.items()
+              if first_col <= col0 and col1 <= first_col + width}
+    if not inside:
+        touched = [name for name, (first_col, _, width, _) in boxes.items() if first_col < col1 and col0 < first_col + width]
+        raise ValueError(f"miaplpy.subset.lalo spans swaths {', '.join(touched)}; it must fit one swath")
+    return max(inside, key=inside.get)
 
 
 def subset_snwe(text):
@@ -151,9 +191,11 @@ def main(argv=None):
         snwe = subset_snwe(Path(args.template).read_text())
         ref = xml_value(work / "alosStack.xml", "reference date of the stack")
         resampled = work / "dates_resampled"
-        slc_files = {path.parent.parent.parent.name: path for path in sorted(resampled.glob("*/f*_*/s*/*.slc"))}
-        if len(list(resampled.glob("*/f*_*/s*/*.slc"))) != len(slc_files) or ref not in slc_files:
-            raise ValueError(f"need one frame and one swath per date, with reference date {ref}, in {resampled}")
+        frame_dirs = sorted((resampled / ref).glob("f*_*"))
+        if len(frame_dirs) != 1:
+            raise ValueError(f"need one frame, found {len(frame_dirs)} in {resampled / ref}")
+        frame = frame_dirs[0].name
+        swath_names = sorted(path.name for path in frame_dirs[0].glob("s*") if path.is_dir())
         geom_dir = resampled / ref / "insar"
         lat_file = next(iter(sorted(geom_dir.glob(f"{ref}_1rlks_*alks.lat"))), None)
         if lat_file is None:
@@ -161,7 +203,6 @@ def main(argv=None):
         looks1 = re.search(r"_(1rlks_(\d+)alks)\.lat$", lat_file.name)
         suffix, azimuth_looks = looks1.group(1), int(looks1.group(2))
         length1, width = image_size(lat_file)
-        slc_length = image_size(slc_files[ref])[0]
 
         def looks1_map(name, dtype, bands=1):
             shape = (length1, bands, width) if bands > 1 else (length1, width)
@@ -170,18 +211,34 @@ def main(argv=None):
         lat = looks1_map(lat_file, np.float64)
         lon = looks1_map(geom_dir / f"{ref}_{suffix}.lon", np.float64)
         row0, row1, col0, col1 = looks1_box(lat, lon, snwe)
+
+        track_xml = resampled / ref / f"{ref}.track.xml"
+        boxes = swath_boxes(frame_dirs[0] / f"{ref}.frame.xml", track_xml, swath_names)
+        swath = choose_swath(boxes, col0, col1)
+        swath_col, swath_line, swath_width, swath_length = boxes[swath]
+        # looks 1 rows whose SLC lines are all inside the swath
+        row0 = max(row0, -(-swath_line // azimuth_looks))
+        row1 = min(row1, (swath_line + swath_length) // azimuth_looks)
+        if row0 >= row1:
+            raise ValueError(f"miaplpy.subset.lalo {snwe} is outside swath {swath}")
+        dates = sorted(path.name for path in resampled.iterdir() if (path / frame).is_dir())
+        slc_files = {date: resampled / date / frame / swath / f"{date}.slc" for date in dates}
+        missing = [date for date, path in slc_files.items() if not path.is_file()]
+        if missing or ref not in slc_files:
+            raise ValueError(f"no swath {swath} SLC for {' '.join(missing) or ref} in {resampled}")
     except (ValueError, FileNotFoundError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     line0, line1 = row0 * azimuth_looks, row1 * azimuth_looks
-    print(f"SLC lines {line0}:{line1}, samples {col0}:{col1} of {slc_length} x {width}; {len(slc_files)} dates")
+    swath_lines, swath_columns = slice(line0 - swath_line, line1 - swath_line), slice(col0 - swath_col, col1 - swath_col)
+    print(f"swath {swath}, SLC lines {swath_lines.start}:{swath_lines.stop}, samples {swath_columns.start}:{swath_columns.stop} "
+          f"of {swath_length} x {swath_width}; {len(slc_files)} dates")
 
     merged = work / "merged"
     for name in ("SLC", "geom_reference", "reference", "baselines"):
         shutil.rmtree(merged / name, ignore_errors=True)
     write_baseline_files(work / "baseline" / "baseline_center.txt", merged / "baselines")
 
-    track_xml = resampled / ref / f"{ref}.track.xml"
     range_pixel_size = write_cropped_track(track_xml, merged / "reference" / track_xml.name, line0, col0)
     for frame_xml in (resampled / ref).glob(f"f*_*/{ref}.frame.xml"):
         (merged / "reference" / frame_xml.parent.name).mkdir()
@@ -200,7 +257,7 @@ def main(argv=None):
     write_image(out_geom / "waterMask.rdr", (water_body == 0).astype(np.uint8), "BYTE")
 
     for date, slc_file in slc_files.items():
-        slc = np.memmap(slc_file, dtype=np.complex64, mode="r", shape=(slc_length, width))[line0:line1, columns]
+        slc = np.memmap(slc_file, dtype=np.complex64, mode="r", shape=image_size(slc_file))[swath_lines, swath_columns]
         if date == ref:
             flat = np.array(slc)
         else:
