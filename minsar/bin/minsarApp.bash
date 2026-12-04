@@ -729,6 +729,7 @@ else
          partial_isce_run_stop=12
     fi
 fi
+alos2_partial_isce_run_stop=11   # rect_range_offset: last alosStack step MiaplPy needs
 
 #############################################################
 # Value only. The usual Sentinel-1 line comments ALOS2, TerraSAR-X, and COSMO-Skymed.
@@ -795,6 +796,8 @@ if [[ "$isce_stop_cli_flag" == "1" ]]; then
     isce_stop="$isce_stop_cli"
 elif [[ "$platform_str" == *"SENTINEL-1"* && "$no_mintpy_cli_flag" == "1" && "$isce_start" -le "$partial_isce_run_stop" ]]; then
     isce_stop="$partial_isce_run_stop"
+elif platform_is_alos2 "$platform_str" && [[ "$no_mintpy_cli_flag" == "1" && "$isce_start" -le "$alos2_partial_isce_run_stop" ]]; then
+    isce_stop="$alos2_partial_isce_run_stop"
 else
     isce_stop="$full_isce_run_stop"
 fi
@@ -1075,7 +1078,7 @@ if [[ $ifgram_flag == "1" ]]; then
         run_command "run_workflow.bash --dostep ifgram"
         PATH="$OLD_PATH"
     else
-       if platform_is_alos2 "$platform_str" && [[ "$isce_stop_cli_flag" != "1" && -f "$WORK_DIR/run_files_list" ]]; then
+       if platform_is_alos2 "$platform_str" && [[ "$isce_stop_cli_flag" != "1" && -f "$WORK_DIR/run_files_list" ]] && [[ "$no_mintpy_cli_flag" != "1" || "$isce_start" -gt "$alos2_partial_isce_run_stop" ]]; then
            isce_stop=$(wc -l < "$WORK_DIR/run_files_list" | tr -d ' ')
        fi
        # run files of a stack update have fewer steps than those of a new stack
