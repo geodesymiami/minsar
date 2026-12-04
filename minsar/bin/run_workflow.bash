@@ -506,10 +506,24 @@ run_task_list() {
 run_local_jobfile() {
     local job_file="$1"
     local run_file="${job_file%.job}"
+    local status
 
     echo "######################"
     echo "Running:    $(basename "$run_file")"
     echo "######################"
+
+    # .o/.e as SLURM writes them: a job's exit status is that of its last line, so errors are found by check_job_outputs.py
+    run_local_jobfile_body "$job_file" 2> "${run_file}_local.e" | tee "${run_file}_local.o"
+    status=${PIPESTATUS[0]}
+    if [[ "$status" -ne 0 ]]; then
+        tail -n 20 "${run_file}_local.e"
+    fi
+    return "$status"
+}
+
+run_local_jobfile_body() {
+    local job_file="$1"
+    local run_file="${job_file%.job}"
 
     if job_uses_launcher "$job_file"; then
         [[ -f "$run_file" ]] || {
