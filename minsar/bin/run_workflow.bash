@@ -483,7 +483,8 @@ run_task_list() {
         [[ "$task" != wait && "$task" != wait\;* ]] || continue
         task_index=$((task_index + 1))
         export LAUNCHER_JID="$task_index"
-        bash -c "$task" &
+        # stdin would otherwise be the run file: tasks could consume its lines, and MintPy's os.path.isfile(False) checks fd 0
+        bash -c "$task" < /dev/null &
         pids+=("$!")
         if [[ "${#pids[@]}" -ge "$max_parallel" ]]; then
             if ! wait "${pids[0]}"; then
