@@ -193,7 +193,7 @@ def read_inps2dict(inps):
         print(('check auto path setting for Univ of Miami users'
                ' for processor: {}'.format(inpsDict['processor'])))
         # mintpy prep_isce.py reads the alosStack baseline file, not the stripmapStack copies in merged/baselines
-        inpsDict = set_alosStack_auto_path(os.path.dirname(work_dir), inpsDict, baseline_dir='baseline')
+        inpsDict = set_alosStack_auto_path(work_dir, inpsDict, baseline_dir='baseline')
         inpsDict = auto_path.get_auto_path(processor=inpsDict['processor'],
                                            work_dir=work_dir,
                                            template=inpsDict)

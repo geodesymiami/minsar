@@ -12,7 +12,8 @@ miaplpy.subset.lalo this writes:
   merged/reference/<ref>.track.xml             track metadata with start range / time of the cropped area
   merged/baselines/<ref>_<date>.txt            perpendicular baselines of baseline/baseline_center.txt, stripmapStack format
 
-One frame; the subset must fit one swath.
+One frame. The SLCs exist per swath only: a subset over several swaths is cut along the swath edges, and every
+swath with more than 10% of the subset is prepared on its own (--swath N, into merged_swath<N>/).
 """
 
 import argparse
@@ -27,11 +28,14 @@ import numpy as np
 from minsar.utils.template_looks import _active_value
 
 MARGIN_ROWS, MARGIN_COLS = 2, 20   # looks 1 pixels around the area
+MINIMUM_SWATH_SHARE = 0.10         # of the subset; swaths below it are not prepared
 
 EXAMPLE = """
 Examples:
     prep_alos2_slc_for_miaplpy.py $TE/TamboraAlos2D25.template
     prep_alos2_slc_for_miaplpy.py $TE/TamboraAlos2D25.template --work-dir $SCRATCHDIR/TamboraAlos2D25
+    prep_alos2_slc_for_miaplpy.py $ATE/AgamSenyarAlos2D37.template --list-swaths
+    prep_alos2_slc_for_miaplpy.py $ATE/AgamSenyarAlos2D37.template --swath 2
 """
 
 
@@ -40,6 +44,8 @@ def create_parser():
                                      epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("template", metavar="TEMPLATE", help="template file with miaplpy.subset.lalo")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd(), help="project directory (default: current directory)")
+    parser.add_argument("--swath", type=int, metavar="N", help="prepare the part of the subset in swath N, into merged_swath<N>/")
+    parser.add_argument("--list-swaths", action="store_true", help="print the swaths with more than 10%% of the subset, largest first, and exit")
     return parser
 
 
@@ -87,14 +93,21 @@ def swath_boxes(frame_xml, track_xml, swath_names):
     return boxes
 
 
-def choose_swath(boxes, col0, col1):
-    """Swath that contains track columns [col0, col1); in a swath overlap the one with the larger distance to its edge."""
+def swaths_to_run(boxes, col0, col1, pixels_per_column):
+    """Swaths to prepare, largest part of the subset first, and {swath: share of the subset pixels}.
+
+    Subset inside one swath: that swath (in a swath overlap the one with the larger distance to its edge).
+    Else every swath with more than MINIMUM_SWATH_SHARE of the subset, at least the one with the largest share.
+    """
     inside = {name: min(col0 - first_col, first_col + width - col1) for name, (first_col, _, width, _) in boxes.items()
               if first_col <= col0 and col1 <= first_col + width}
-    if not inside:
-        touched = [name for name, (first_col, _, width, _) in boxes.items() if first_col < col1 and col0 < first_col + width]
-        raise ValueError(f"miaplpy.subset.lalo spans swaths {', '.join(touched)}; it must fit one swath")
-    return max(inside, key=inside.get)
+    if inside:
+        return [max(inside, key=inside.get)], {name: 1.0 for name in inside}
+    total = pixels_per_column.sum()
+    shares = {name: pixels_per_column[max(first_col, 0):first_col + width].sum() / total for name, (first_col, _, width, _) in boxes.items()}
+    shares = {name: share for name, share in shares.items() if share > 0}
+    ranked = sorted(shares, key=shares.get, reverse=True)
+    return [name for index, name in enumerate(ranked) if index == 0 or shares[name] > MINIMUM_SWATH_SHARE], shares
 
 
 def subset_snwe(text):
@@ -107,7 +120,7 @@ def subset_snwe(text):
 
 
 def looks1_box(lat, lon, snwe):
-    """(row0, row1, col0, col1) of the area in the looks 1 grid, with a margin; row1 / col1 exclusive."""
+    """(row0, row1, col0, col1) of the area in the looks 1 grid, with a margin; row1 / col1 exclusive. Also the area pixels per column."""
     south, north, west, east = snwe
     inside = (lat >= south) & (lat <= north) & (lon >= west) & (lon <= east)
     rows, cols = np.nonzero(inside.any(axis=1))[0], np.nonzero(inside.any(axis=0))[0]
@@ -115,7 +128,7 @@ def looks1_box(lat, lon, snwe):
         raise ValueError(f"miaplpy.subset.lalo {snwe} is outside the swath")
     length, width = lat.shape
     return (max(rows[0] - MARGIN_ROWS, 0), min(rows[-1] + 1 + MARGIN_ROWS, length),
-            max(cols[0] - MARGIN_COLS, 0), min(cols[-1] + 1 + MARGIN_COLS, width))
+            max(cols[0] - MARGIN_COLS, 0), min(cols[-1] + 1 + MARGIN_COLS, width), inside.sum(axis=0))
 
 
 def to_slc_lines(looks1_data, row0, row1, azimuth_looks, nearest=False, zero_is_invalid=False):
@@ -210,12 +223,24 @@ def main(argv=None):
 
         lat = looks1_map(lat_file, np.float64)
         lon = looks1_map(geom_dir / f"{ref}_{suffix}.lon", np.float64)
-        row0, row1, col0, col1 = looks1_box(lat, lon, snwe)
+        row0, row1, col0, col1, pixels_per_column = looks1_box(lat, lon, snwe)
 
         track_xml = resampled / ref / f"{ref}.track.xml"
         boxes = swath_boxes(frame_dirs[0] / f"{ref}.frame.xml", track_xml, swath_names)
-        swath = choose_swath(boxes, col0, col1)
+        swaths, shares = swaths_to_run(boxes, col0, col1, pixels_per_column)
+        if args.list_swaths:
+            print(" ".join(name.lstrip("s") for name in swaths))
+            return 0
+        if args.swath is None and len(swaths) > 1:
+            raise ValueError(f"miaplpy.subset.lalo covers swaths {' '.join(name.lstrip('s') for name in swaths)}: use --swath")
+        swath = f"s{args.swath}" if args.swath is not None else swaths[0]
+        if swath not in shares:
+            raise ValueError(f"miaplpy.subset.lalo {snwe} is outside swath {swath}")
         swath_col, swath_line, swath_width, swath_length = boxes[swath]
+        if shares[swath] < 1:
+            percent = min(95, max(5, int(round(shares[swath] * 20)) * 5))
+            print(f"miaplpy.subset.lalo spans swaths {', '.join(sorted(shares))}: swath {swath.lstrip('s')} has about {percent}% of the area")
+            col0, col1 = max(col0, swath_col), min(col1, swath_col + swath_width)
         # looks 1 rows whose SLC lines are all inside the swath
         row0 = max(row0, -(-swath_line // azimuth_looks))
         row1 = min(row1, (swath_line + swath_length) // azimuth_looks)
@@ -234,7 +259,7 @@ def main(argv=None):
     print(f"swath {swath}, SLC lines {swath_lines.start}:{swath_lines.stop}, samples {swath_columns.start}:{swath_columns.stop} "
           f"of {swath_length} x {swath_width}; {len(slc_files)} dates")
 
-    merged = work / "merged"
+    merged = work / ("merged" if args.swath is None else f"merged_swath{args.swath}")
     for name in ("SLC", "geom_reference", "reference", "baselines"):
         shutil.rmtree(merged / name, ignore_errors=True)
     write_baseline_files(work / "baseline" / "baseline_center.txt", merged / "baselines")

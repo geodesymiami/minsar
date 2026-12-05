@@ -1177,7 +1177,11 @@ if [[ $miaplpy_flag == "1" ]]; then
     #   [ -n "$dir" ] && rm -r "$dir"
     #fi
 
+    miaplpy_swaths=$(get_alos2_miaplpy_swaths) || exit 1
+    for miaplpy_swath in $miaplpy_swaths; do    # ALOS-2 subset over several swaths: one run per swath; else one pass ("-")
     miaplpy_dir_name=$(get_miaplpy_dir_name)
+    miaplpy_swath_opt=""
+    [[ "$miaplpy_swath" != "-" ]] && miaplpy_dir_name="${miaplpy_dir_name}_swath${miaplpy_swath}" && miaplpy_swath_opt=" --swath $miaplpy_swath"
     network_type=$(get_network_type)
     network_dir=${miaplpy_dir_name}/network_${network_type}
 
@@ -1195,7 +1199,7 @@ if [[ $miaplpy_flag == "1" ]]; then
        fi
        # alosStack SLCs are not flattened and have no full-resolution geometry
        if platform_is_alos2 "$platform_str" && [[ "$miaplpy_startstep" -eq 1 ]]; then
-           run_command "prep_alos2_slc_for_miaplpy.py $template_file"
+           run_command "prep_alos2_slc_for_miaplpy.py ${template_file}${miaplpy_swath_opt}"
        fi
        run_command "clean_miaplpy_from_step.bash ${network_dir} --step ${miaplpy_startstep}"
        run_command "create_jobfile_to_generate_miaplpy_jobfiles.py $template_file $miaplpy_dir_name"
@@ -1261,6 +1265,7 @@ if [[ $miaplpy_flag == "1" ]]; then
             run_command "upload_data_products.py $network_dir ${template[minsar.upload_option]} --quiet-summary"
         fi
     fi
+    done
 
 fi
 

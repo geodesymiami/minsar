@@ -150,6 +150,9 @@ def main(argv=None):
     text, (box_south, box_north, box_west, box_east) = subset_lalo(bounds)
     share = (box_north - box_south) * (box_east - box_west) / aoi.area
     print(f"Inside swath {swath}: miaplpy.subset.lalo = {text}   (about {rough_percent(share)}% of the AOI)")
+    separate = [str(name) for name in sorted(touched, key=touched.get, reverse=True) if touched[name] > 0.10]
+    if len(separate) > 1:
+        print(f"With the full AOI, MiaplPy runs swaths {' and '.join(separate)} separately.")
     return 0
 
 

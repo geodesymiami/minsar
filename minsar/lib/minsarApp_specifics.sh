@@ -156,6 +156,18 @@ PY
 }
 
 ###########################################
+# ALOS-2 swaths that get their own MiaplPy run (miaplpy.subset.lalo over several ScanSAR swaths), e.g. "2 1".
+# "-" for one run without a swath: other platforms, or the subset in one swath.
+function get_alos2_miaplpy_swaths() {
+    local swaths="-"
+    if platform_is_alos2 "$platform_str"; then
+        swaths=$(prep_alos2_slc_for_miaplpy.py "$template_file" --list-swaths) || return 1
+        [[ "$swaths" == *" "* ]] || swaths="-"
+    fi
+    echo "$swaths"
+}
+
+###########################################
 # --mintpy-subset: limit MintPy to the AOI (miaplpy.subset.lalo of the template).
 function set_mintpy_subset_to_aoi() {
     local file="$1"

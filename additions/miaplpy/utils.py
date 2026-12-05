@@ -1271,17 +1271,23 @@ def read_initial_info(work_dir, templateFile):
     return date_list, num_pixels, metadata
 
 
-def set_alosStack_auto_path(project_dir, template, baseline_dir='merged/baselines'):
+def set_alosStack_auto_path(work_dir, template, baseline_dir=None):
     """Fill the miaplpy.load.* options in auto for an alosStack project (merged/ from prep_alos2_slc_for_miaplpy.py).
 
+    work_dir is the MiaplPy directory. A name ending in _swath<N> (one MiaplPy run per ScanSAR swath) reads merged_swath<N>/.
+    baseline_dir is relative to the project directory; default: baselines/ of the merged directory.
     The other options in auto get the stripmapStack paths from auto_path.get_auto_path.
     """
+    work_dir = os.path.normpath(work_dir)
+    project_dir = os.path.dirname(work_dir)
     if not os.path.isfile(os.path.join(project_dir, 'alosStack.xml')):
         return template
-    geom = os.path.join(project_dir, 'merged/geom_reference')
-    paths = {'metaFile'     : os.path.join(project_dir, 'merged/reference/*.track.xml'),
-             'baselineDir'  : os.path.join(project_dir, baseline_dir),
-             'slcFile'      : os.path.join(project_dir, 'merged/SLC/*/*.slc'),
+    swath = re.search(r'_swath\d+$', os.path.basename(work_dir))
+    merged = os.path.join(project_dir, 'merged' + (swath.group(0) if swath else ''))
+    geom = os.path.join(merged, 'geom_reference')
+    paths = {'metaFile'     : os.path.join(merged, 'reference/*.track.xml'),
+             'baselineDir'  : os.path.join(project_dir, baseline_dir) if baseline_dir else os.path.join(merged, 'baselines'),
+             'slcFile'      : os.path.join(merged, 'SLC/*/*.slc'),
              'demFile'      : os.path.join(geom, '*_1rlks_1alks.hgt'),
              'lookupYFile'  : os.path.join(geom, '*_1rlks_1alks.lat'),
              'lookupXFile'  : os.path.join(geom, '*_1rlks_1alks.lon'),
@@ -1349,7 +1355,7 @@ def read_inps2dict(inps):
     if inpsDict.get('autoPath', False):
         print(('check auto path setting for Univ of Miami users'
                ' for processor: {}'.format(inpsDict['processor'])))
-        inpsDict = set_alosStack_auto_path(os.path.dirname(inps.work_dir), inpsDict)
+        inpsDict = set_alosStack_auto_path(inps.work_dir, inpsDict)
         inpsDict = auto_path.get_auto_path(processor=inpsDict['processor'],
                                            work_dir=inps.work_dir,
                                            template=inpsDict)
