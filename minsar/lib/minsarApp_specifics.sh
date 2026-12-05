@@ -134,6 +134,19 @@ PY
 }
 
 ###########################################
+# --mintpy-subset: limit MintPy to the AOI (miaplpy.subset.lalo of the template).
+function set_mintpy_subset_to_aoi() {
+    local file="$1"
+    create_template_array "$file"
+    local aoi="${template[miaplpy.subset.lalo]:-}"
+    if [[ -z "$aoi" || "$aoi" == "auto" || "$aoi" == "no" || "$aoi" == "None" ]]; then
+        echo "Error: --mintpy-subset needs miaplpy.subset.lalo in $file" >&2
+        return 1
+    fi
+    set_template_assignment "$file" mintpy.subset.lalo "$aoi"
+}
+
+###########################################
 # Reference lat/lon for horzvert (and similar): prefer minsar.reference.lalo, else
 # mintpy.reference.lalo, else empty minsar key. Uses global associative array
 # `template` (populate with create_template_array first).

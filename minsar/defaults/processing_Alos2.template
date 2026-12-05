@@ -27,7 +27,6 @@ alos2Stack.azimuthLooks              = 28  #[multiple of 14], final azimuth look
 alos2Stack.unwMethod                 = auto  #[snaphu / whirlwind], auto for whirlwind, unwrapper of the unwrap run file
 alos2Stack.whirlwind.connCompMinCoherence = auto  #[0-1], auto for none; pixels below it get conncomp label 0 and are masked in the unwrapped file
 ######################################################
-mintpy.subset.lalo                   = 0:0,0:0    #[S:N,W:E / no], auto for no
 mintpy.load.autoPath                 = yes   # [yes / no], auto for no, use pre-defined auto path
 minsar.mintpyDir.addition            = date  #[name / lalo / no] auto for no (miaply_$name_startDate_endDate))
 mintpy.compute.cluster               = local #[local / slurm / pbs / lsf / none], auto for none, cluster type

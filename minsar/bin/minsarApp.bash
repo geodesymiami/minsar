@@ -52,6 +52,7 @@ helptext="                                                                      
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
    --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
+   --mintpy-subset       limit MintPy to the AOI (mintpy.subset.lalo = miaplpy.subset.lalo); default: all that ISCE processed \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
    --suffix [TAG | auto]   pass --suffix to ingest_insarmaps (bare --suffix: auto from minTempCoh) \n\
@@ -84,6 +85,7 @@ create_template.py --help lists the template options.\n\
 Per-dataset keys from MINSAR_CUSTOM_OPTIONS are applied only when AUTO_TEMPLATE is in the template path.\n\
       minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --platform S1 --flight-dir asc --quick-run 2026 --no-mintpy --miaplpy  \n\
       minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2  \n\
+      minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy-subset  \n\
       minsarApp.bash 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170  \n\
       minsarApp.bash \$TE/par7CameroonAlos2D89.template  \n\
       minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --period 20210101:20221231 --exclude-season 1101-0430 --exclude-dates 20260619 --coregistration geometry --tropo no --insarmaps-dataset DS  \n\
@@ -387,6 +389,10 @@ do
             cli_looks_args+=("$1" "$2")
             shift 2
             ;;
+        --mintpy-subset)
+            mintpy_subset_flag=1
+            shift
+            ;;
         --range-window|--azimuth-window)
             [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: $1 requires a window size." >&2; exit 1; }
             [[ "$1" == "--range-window" ]] && cli_template_options+=("miaplpy.inversion.rangeWindow" "$2") || cli_template_options+=("miaplpy.inversion.azimuthWindow" "$2")
@@ -542,6 +548,7 @@ if [[ ( -n "$cli_start_date" || -n "$cli_end_date" ) && "$date_stage" != "miaplp
         run_command "set_template_assignment \"${template_file}\" ${date_prefix}.endDate ${cli_end_date}"
     fi
 fi
+[[ -n "${mintpy_subset_flag:-}" ]] && run_command "set_mintpy_subset_to_aoi \"${template_file}\""
 [[ ${#cli_looks_args[@]} -gt 0 ]] && run_command "set_template_looks.py \"${template_file}\" ${cli_looks_args[*]}"
 # Explicit --<family>.key value options are written last, so they win over the custom options file and the shortcuts.
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
