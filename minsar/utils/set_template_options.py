@@ -108,10 +108,12 @@ def main(iargs=None) -> int:
         pairs = list(zip(args.pairs[0::2], args.pairs[1::2]))
         check_keys([key for key, _ in pairs])
         path = Path(args.template)
-        text = path.read_text(encoding="utf-8")
+        before = path.read_text(encoding="utf-8")
+        text = before
         for key, value in pairs:
             text = set_option(text, key, value)
-        path.write_text(text, encoding="utf-8")
+        if text != before:
+            path.write_text(text, encoding="utf-8")
     except (ValueError, OSError) as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1

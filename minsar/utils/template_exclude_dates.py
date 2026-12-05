@@ -113,7 +113,9 @@ def apply_exclude_dates_to_template(
         return ""
     path = Path(template_path)
     content = path.read_text()
-    path.write_text(patch_template_text(content, dates_csv, merge=merge))
+    patched = patch_template_text(content, dates_csv, merge=merge)
+    if patched != content:
+        path.write_text(patched)
     if merge:
         return merge_exclude_date_csv(_existing_from_content(content), dates_csv)
     return dates_csv

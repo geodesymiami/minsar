@@ -201,7 +201,9 @@ def apply_to_template(template_path: Path, custom_path: Path | None = None) -> l
     if not lines:
         return []
     text = template_path.read_text(encoding="utf-8")
-    template_path.write_text(_custom_on_top(text, lines), encoding="utf-8")
+    updated = _custom_on_top(text, lines)
+    if updated != text:
+        template_path.write_text(updated, encoding="utf-8")
     print(f"custom_template_options: [{name}]")
     for line in lines:
         print(f"custom_template_options: {line}")

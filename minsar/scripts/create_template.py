@@ -981,8 +981,11 @@ def main(
         out_dir = Path.cwd()
 
     out_path = out_dir / f"{out_base}.template"
-    out_path.write_text(content)
-    print(f"Wrote {out_path}", flush=True)
+    if out_path.is_file() and out_path.read_text() == content:
+        print(f"Unchanged {out_path}", flush=True)
+    else:
+        out_path.write_text(content)
+        print(f"Wrote {out_path}", flush=True)
 
     if flight_dir_eff in ("both", "asc,desc", "desc,asc"):
         same_dir = out_path.parent

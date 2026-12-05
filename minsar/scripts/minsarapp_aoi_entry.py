@@ -28,6 +28,7 @@ before ``create_template`` and the minsarApp re-exec.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shlex
@@ -80,6 +81,16 @@ def pop_template_dir(argv: list[str]) -> tuple[list[str], Path | None]:
         out.append(tok)
         i += 1
     return out, dest
+
+
+def _templates_state(tdir: Path) -> dict[str, tuple[int, str]]:
+    """Modification time and checksum of every template in *tdir*, by resolved path."""
+    state = {}
+    for path in tdir.glob("*.template"):
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            state[str(path.resolve())] = (path.stat().st_mtime_ns, digest)
+    return state
 
 
 def _templates_dir() -> Path:
@@ -391,6 +402,7 @@ def run() -> None:
     efd = expand_flight_dir_for_dual_templates(_ns.flight_dir, list(rest))
     if efd != _ns.flight_dir:
         ct_list = apply_flight_dir_to_ct_list(ct_list, efd)
+    before = _templates_state(tdir)
     code, primary, _opposite, flight_dir_eff = main(iargs=ct_list)
     if code != 0 or primary is None:
         sys.exit(int(code) if code else 1)
@@ -405,6 +417,11 @@ def run() -> None:
         os.environ["MINSAR_OPPOSITE_ORBIT_TEMPLATE"] = str(Path(_opposite).resolve())
     else:
         os.environ.pop("MINSAR_OPPOSITE_ORBIT_TEMPLATE", None)
+    # minsarApp.bash gives a template its date back when the rerun leaves it as it was.
+    written = [primary_s] + ([str(Path(_opposite).resolve())] if _opposite is not None else [])
+    os.environ["MINSAR_TEMPLATES_BEFORE_RUN"] = "\n".join(
+        f"{before[path][0]} {before[path][1]} {path}" for path in written if path in before
+    )
     # As typed (raw, not reordered); minsarApp.bash logs it and prints it in the footer.
     os.environ["MINSAR_CLI_COMMAND_AOI"] = shlex.join([Path(mapp).name] + raw)
     os.execv("/bin/bash", ["/bin/bash", mapp, *margs])

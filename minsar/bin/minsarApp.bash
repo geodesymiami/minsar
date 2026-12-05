@@ -554,6 +554,7 @@ fi
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
     run_command "set_template_options.py $(printf '%q ' "$template_file" "${cli_template_options[@]}")"
 fi
+keep_template_date_if_unchanged "$template_file"
 create_template_array "$template_file"
 
 ingest_suffix_opt=""
@@ -1059,6 +1060,7 @@ if [[ $jobfiles_flag == "1" ]]; then
     if platform_is_alos2 "$platform_str"; then
         snwe=$(alos2_snwe_from_template) || exit 1
         run_command "get_alos2_swaths.py $snwe \"$WORK_DIR/SLC\" \"$template_file\""
+        keep_template_date_if_unchanged "$template_file"
     fi
     create_runfiles_status=0
     ( run_command "$BUFFOPT create_runfiles.py $template_file --jobfiles --queue $QUEUENAME $reference_date_opt" ) 2> >(tee out_create_jobfiles.e >&2) | tee out_create_jobfiles.o || create_runfiles_status=$?

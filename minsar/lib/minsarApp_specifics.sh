@@ -128,8 +128,30 @@ if not matches:
 else:
     last = matches[-1]
     updated = text[:last.start()] + last.group(1) + value + text[last.end():]
-with open(path, "w", encoding="utf-8") as handle:
-    handle.write(updated)
+if updated != text:
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(updated)
+PY
+}
+
+###########################################
+# An AOI rerun rewrites the template; when the result equals the template before the run, give it back its date.
+# MINSAR_TEMPLATES_BEFORE_RUN (minsarapp_aoi_entry.py): lines "mtime_ns sha256 path".
+function keep_template_date_if_unchanged() {
+    [[ -n "${MINSAR_TEMPLATES_BEFORE_RUN:-}" ]] || return 0
+    python3 - "$1" <<'PY'
+import hashlib
+import os
+import sys
+
+path = os.path.realpath(sys.argv[1])
+for line in os.environ["MINSAR_TEMPLATES_BEFORE_RUN"].splitlines():
+    mtime_ns, sha, before_path = line.split(" ", 2)
+    if before_path != path:
+        continue
+    with open(path, "rb") as handle:
+        if hashlib.sha256(handle.read()).hexdigest() == sha:
+            os.utime(path, ns=(os.stat(path).st_atime_ns, int(mtime_ns)))
 PY
 }
 

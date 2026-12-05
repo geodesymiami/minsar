@@ -270,7 +270,8 @@ def write_template(template: Path, starting: int, ending: int) -> None:
             _format_key(text, key, keys[key]) + f"  # {_SWATH_NOTES[key]}\n" for key in missing
         )
         updated.insert(insert_at, block)
-    template.write_text("".join(updated))
+    if "".join(updated) != text:
+        template.write_text("".join(updated))
 
 
 def main(argv: list[str] | None = None) -> int:
