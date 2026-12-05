@@ -10,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-FAMILIES = ("mintpy", "miaplpy", "minsar", "topsStack", "stripmapStack", "alos2Stack")
+FAMILIES = ("mintpy", "miaplpy", "minsar", "topsStack", "stripmapStack", "alos2Stack", "asf")
 _DEFAULTS_DIR = Path(__file__).resolve().parents[1] / "defaults"
 _MINSAR_KEY_FILES = ("minsar_template.cfg", "minsar_template_defaults.cfg", "processing_Sentinel1.template", "processing_Alos2.template")
 _PACKAGE_KEY_FILES = {"mintpy": "smallbaselineApp.cfg", "miaplpy": "miaplpyApp.cfg"}
@@ -90,7 +90,7 @@ def set_option(text: str, key: str, value: str) -> str:
 
 
 def create_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Write template options into a template file. Keys must be known mintpy, miaplpy, minsar, topsStack, stripmapStack or alos2Stack options.", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description="Write template options into a template file. Keys must be known mintpy, miaplpy, minsar, topsStack, stripmapStack, alos2Stack or asf options.", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("template", metavar="TEMPLATE", nargs="?", help="template file to edit (omit with --check)")
     parser.add_argument("pairs", metavar="KEY VALUE", nargs="*", help="template key followed by its value (with --check: keys only)")
     parser.add_argument("--check", action="store_true", help="only check the key names; nothing is written")

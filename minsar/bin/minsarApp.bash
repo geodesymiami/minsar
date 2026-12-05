@@ -47,7 +47,7 @@ helptext="                                                                      
    --minsar.excludeDates | --exclude-dates DATES  exclude YYYYMMDD scenes (comma-separated; merges with template) \n\
    --start-date DATE | --end-date DATE   YYYYMMDD, YYYY-MM-DD or auto. Dates of the stage where processing starts; the omitted side keeps the template value \n\
                          download to ifgram: asf.startDate/endDate (TSX, CSK: ssaraopt); --start miaplpy: miaplpy.load.*; --start mintpy: mintpy.network.* \n\
-   --<key> VALUE         write any mintpy.*, miaplpy.*, minsar.*, topsStack.*, stripmapStack.* or alos2Stack.* option into the template (key names are checked) \n\
+   --<key> VALUE         write any mintpy.*, miaplpy.*, minsar.*, topsStack.*, stripmapStack.*, alos2Stack.* or asf.* option into the template (key names are checked) \n\
    --miaplpy.load.startDate | endDate DATE  YYYYMMDD or auto; sets only the MiaplPy load window; the other load date keeps the template value \n\
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
@@ -392,7 +392,7 @@ do
             [[ "$1" == "--range-window" ]] && cli_template_options+=("miaplpy.inversion.rangeWindow" "$2") || cli_template_options+=("miaplpy.inversion.azimuthWindow" "$2")
             shift 2
             ;;
-        --mintpy.*|--minsar.*|--miaplpy.*|--topsStack.*|--stripmapStack.*|--alos2Stack.*)
+        --mintpy.*|--minsar.*|--miaplpy.*|--topsStack.*|--stripmapStack.*|--alos2Stack.*|--asf.*)
             [[ $# -ge 2 ]] || { echo "Error: $1 requires a value." >&2; exit 1; }
             cli_template_options+=("${1#--}" "$2")
             shift 2
