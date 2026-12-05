@@ -106,7 +106,7 @@ What does predict them is the subset size (`miaplpy burst units` in the logs: su
 
 ## Suggested `c_walltime`, `s_walltime`
 
-Not applied, except the two `looks` rows.
+Applied 2026-12-05 (the `looks` rows on 2026-12-02); the MiaplPy rows not listed stay at 02:00:00.
 
 topsStack, from the tables file (line covering the largest task of all runs x 2). Every job walltime of the survey stays below 66% of these:
 
@@ -163,6 +163,7 @@ Confidence:
 Update log:
 
 - 2026-12-03: first survey; nothing applied.
+- 2026-12-05: topsStack rows and `miaplpy_concatenate_patches`, `miaplpy_generate_ifgram` applied as in the table above.
 
 ## To do
 
