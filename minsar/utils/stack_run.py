@@ -126,13 +126,15 @@ def _alos2_float_property(template, key, low=None, high=None):
 
 
 def _alos2_frames(template):
-    value = _template_value(template, 'alos2Stack.frames')
+    """Return alos2Stack.frames, else asf.frame (the downloaded frames), as 4-digit strings; None for all frames."""
+    key = 'alos2Stack.frames' if _template_value(template, 'alos2Stack.frames') else 'asf.frame'
+    value = _template_value(template, key)
     if value is None:
         return None
     frames = [frame for frame in re.split(r'[,\s]+', value) if frame]
     bad = [frame for frame in frames if not re.fullmatch(r'\d{4}', frame)]
     if bad:
-        raise RuntimeError(f"alos2Stack.frames must be 4-digit frame numbers, got {' '.join(bad)}")
+        raise RuntimeError(f"{key} must be 4-digit frame numbers, got {' '.join(bad)}")
     return frames
 
 

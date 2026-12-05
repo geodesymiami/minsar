@@ -142,8 +142,8 @@ class Template:
             if f'{prefix}.beamSwath' in self.options.keys():
                 beamSwath = self.options[f'{prefix}.beamSwath']
                 ssaraopt += ' --beamSwath={}'.format(beamSwath)
-            if f'{prefix}.frame' in self.options.keys():
-                frame = self.options[f'{prefix}.frame']
+            frame = str(self.options.get(f'{prefix}.frame', 'None')).strip()
+            if frame not in ('', 'None', 'auto'):
                 ssaraopt += ' --frame={}'.format(frame)
             if f'{prefix}.startDate' in self.options:
                 startDate = self.options[f'{prefix}.startDate']

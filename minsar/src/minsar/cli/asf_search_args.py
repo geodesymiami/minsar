@@ -59,7 +59,7 @@ def create_parser(iargs=None, namespace=None):
     parser.add_argument('--flightDirection', choices=['ASC', 'DESC', 'ASCENDING', 'DESCENDING'], default=None, help='Flight direction of the satellite (ASCENDING or DESCENDING)')
     parser.add_argument('--relativeOrbit', dest='relative_orbit', type=int, default=None, metavar='ORBIT', help='Relative Orbit Path')
     parser.add_argument('--burst-id', nargs='*', type=str, metavar='BURST', default=None, help='Burst ID')
-    parser.add_argument('--frame', type=int, metavar='FRAME', help='Frame number (Default: None)')
+    parser.add_argument('--frame', type=_frame_list, metavar='FRAMES', help='frame number or comma list, e.g. 2800 or 2800,2850 (Default: None)')
     parser.add_argument('--fullcover', action='store_true', help='Download only full coverage of the search area (Default: False)')
     parser.add_argument('--first-covering-frame', action='store_true',
                         help='Keep only the lowest-numbered frame whose footprint fully covers the search area\n'
@@ -242,9 +242,17 @@ def _frame_number(product):
         return None
 
 
-def _filter_results_by_frame(products, frame):
-    """Keep products whose frame number equals frame."""
-    return [p for p in products if _frame_number(p) == frame]
+def _frame_list(value):
+    """Parse --frame: one frame number or a comma list (2800 or 2800,2850)."""
+    try:
+        return [int(frame) for frame in value.split(',') if frame.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'frame must be a number or comma list of numbers, got {value!r}')
+
+
+def _filter_results_by_frame(products, frames):
+    """Keep products whose frame number is in frames."""
+    return [p for p in products if _frame_number(p) in frames]
 
 
 def _select_first_covering_frame(products, intersects_with):
@@ -263,7 +271,7 @@ def _select_first_covering_frame(products, intersects_with):
     if not covering:
         return products, None
     chosen = min(covering)
-    return _filter_results_by_frame(products, chosen), chosen
+    return _filter_results_by_frame(products, [chosen]), chosen
 
 def _vertex_url(inps):
     """Return the ASF Vertex URL of the search (Sentinel-1 SLC and bursts, ALOS-2 L1.1), or None."""
@@ -327,7 +335,7 @@ def main(iargs=None, namespace=None):
         print(f"After removing duplicate file ids: {len(result_list)} results (removed {duplicate_count}).")
     if inps.frame is not None:
         result_list = _filter_results_by_frame(result_list, inps.frame)
-        print(f"After --frame={inps.frame}: {len(result_list)} results.")
+        print(f"After --frame={','.join(map(str, inps.frame))}: {len(result_list)} results.")
     if inps.first_covering_frame and inps.intersectsWith:
         frames = sorted({f for f in map(_frame_number, result_list) if f is not None})
         result_list, chosen = _select_first_covering_frame(result_list, inps.intersectsWith)

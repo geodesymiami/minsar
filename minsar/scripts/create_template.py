@@ -501,6 +501,7 @@ def _substitute_template(
     minsar_insarmaps_dataset: str | None = None,
     bounding_box: str | None = None,
     write_mintpy_plot: bool = True,
+    frame: str | None = None,
 ) -> str:
     """Replace orbit/AOI/date options, optionally adding asf.excludeSeason.
 
@@ -513,9 +514,17 @@ def _substitute_template(
     exclude_matched = False
     tropo_matched = False
     insarmaps_matched = False
+    frame_written = False
     for line in lines:
         if re.match(r"^\s*asf\.relativeOrbit\s*=", line):
             line = re.sub(r"=\s*[0-9]+", f"= {relative_orbit}", line)
+            if frame is not None:
+                out.append(line)
+                out.append(f"asf.frame                            = {frame}")
+                frame_written = True
+                continue
+        elif frame is not None and re.match(r"^\s*asf\.frame\s*=", line):
+            continue
         elif re.match(r"^\s*topsStack\.coregistration\s*=", line):
             line = re.sub(
                 r"=\s*[^\s#]+",
@@ -562,6 +571,8 @@ def _substitute_template(
             insarmaps_matched = True
             line = re.sub(r"=\s*[^\s#]+", f"= {minsar_insarmaps_dataset}", line)
         out.append(line)
+    if frame is not None and not frame_written:
+        out.append(f"asf.frame                            = {frame}")
     if exclude_season is not None and not exclude_added and not exclude_matched:
         out.append(f"asf.excludeSeason             = {exclude_season}")
     if mintpy_tropospheric_delay_method is not None and not tropo_matched:
@@ -616,6 +627,14 @@ def _run_create_opposite_orbit(
         print(proc.stdout.rstrip())
 
 
+def _frame_arg(value: str) -> str:
+    """Return --frame as a comma list of 4-digit frame numbers (2800 or 2800,2850)."""
+    frames = [frame for frame in re.split(r"[,\s]+", value) if frame]
+    if not frames or any(not re.fullmatch(r"\d{4}", frame) for frame in frames):
+        raise argparse.ArgumentTypeError(f"frame must be 4-digit frame numbers, e.g. 2800 or 2800,2850; got {value!r}")
+    return ",".join(frames)
+
+
 def create_parser(
     *,
     add_help: bool = True,
@@ -642,6 +661,7 @@ Examples:
   create_template.py 36.331:36.486,25.318:25.492 Santorini --platform S1
   create_template.py 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2
   create_template.py 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170
+  create_template.py 39.123:41.736,-124.514:-120.956 BouldersCreek --platform ALOS2 --flight-dir desc --asf.relativeOrbit 169 --frame 2800
   create_template.py 36.331:36.486,25.318:25.492 Santorini --geometry
   create_template.py 36.331:36.486,25.318:25.492 Santorini --coregistration NESD
   create_template.py 36.331:36.486,25.318:25.492 Santorini --topsstack.coregistration geometry
@@ -670,6 +690,7 @@ Examples:
     )
     parser.add_argument("--flight-dir", dest="flight_dir", default="asc,desc", type=normalize_flight_dir, metavar="DIR", help="asc, desc, asc,desc, desc,asc, both (Default: asc,desc)")
     parser.add_argument("--asf.relativeOrbit", "--relative-orbit", "--path", dest="relative_orbit", type=int, metavar="N", help="use this relative orbit (one template; direction from coverage). S1 with --flight-dir asc or desc: no coverage search")
+    parser.add_argument("--asf.frame", "--frame", dest="frame", type=_frame_arg, metavar="FRAMES", help="ALOS-2 frame(s) to download and process, e.g. 2800 or 2800,2850 (asf.frame); needs --asf.relativeOrbit")
     parser.add_argument("--platform", default="S1", metavar="NAME", help="get_sar_coverage sensor (default S1). S1 or ALOS2 (NISAR is unsupported)")
     parser.add_argument(
         "--coregistration", "--topsstack.coregistration", "--topsStack.coregistration",
@@ -823,6 +844,9 @@ def main(
 
     is_alos2 = platform_for_coverage == "ALOS2"
     sensor_name = "ALOS-2" if is_alos2 else "Sentinel-1"
+    if inps.frame is not None and (not is_alos2 or inps.relative_orbit is None):
+        print("Error: --frame needs --platform ALOS2 and --asf.relativeOrbit", file=sys.stderr)
+        return 1, None, None, ""
 
     if platform_for_coverage == "S1" and inps.relative_orbit is not None and inps.flight_dir in ("asc", "desc"):
         # Orbit and direction are given, so there is nothing to select. No burst count: coregistration stays NESD unless given.
@@ -929,6 +953,7 @@ def main(
         mintpy_tropospheric_delay_method=mintpy_tropospheric_delay_method,
         minsar_insarmaps_dataset=minsar_insarmaps_dataset,
         bounding_box=_subset_lalo_to_bounding_box(subset_lalo) if is_alos2 else None,
+        frame=inps.frame,
     )
     if inps.range_looks is not None or inps.azimuth_looks is not None:
         try:
