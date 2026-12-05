@@ -26,6 +26,7 @@ File-type rules (Bash, Python CLIs and AOI arguments, tests, sweets config) are 
 ## Working rules
 
 - **Implement without asking.** Outside plan mode, do the requested work; do not ask whether to implement or wait for plan approval. In plan mode, present a short plan (summary, files affected, steps, risks) and wait.
+- **"Just answer" means do not modify anything.** When a prompt says "just answer", reply in chat only: no edits to code or other files, no commits.
 - **In plan mode, answer questions in chat.** When the user asks a question (also as a plan rejection reason), answer it in the chat message, not only in the plan file.
 - **`scripts/…` and `utils/…` mean `minsar/scripts/…` and `minsar/utils/…`.** Do not create a top-level `scripts/` or `utils/` unless explicitly asked.
 - **Do not create or update `PLAN.md`** or other git-tracked plan files. They cause merge conflicts across servers. Plan in chat only.
