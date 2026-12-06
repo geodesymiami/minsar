@@ -233,6 +233,23 @@ def _dedupe_products_by_file_id(products):
     return unique, removed
 
 
+def _keep_one_gunw_per_pair(products):
+    """Keep one NISAR GUNW per track, frame and date pair.
+
+    The ASF holds several versions of a pair (beta, provisional, validated, urgent response).
+    Standard production wins over urgent response, then the latest processing date.
+    """
+    best = {}
+    for product in products:
+        props = product.properties
+        key = (props.get('pathNumber'), props.get('frameNumber'), str(props.get('startTime'))[:10], str(props.get('stopTime'))[:10])
+        rank = (props.get('productionConfiguration') != 'UR', str(props.get('processingDate')))
+        if key not in best or rank > best[key][0]:
+            best[key] = (rank, product)
+    kept = {id(product) for _, product in best.values()}
+    return [product for product in products if id(product) in kept]
+
+
 def _frame_number(product):
     """Return the product's frame number as an int, or None."""
     props = getattr(product, "properties", None) or {}
@@ -333,6 +350,9 @@ def main(iargs=None, namespace=None):
     result_list, duplicate_count = _dedupe_products_by_file_id(result_list)
     if duplicate_count:
         print(f"After removing duplicate file ids: {len(result_list)} results (removed {duplicate_count}).")
+    if inps.processing_level == asf.PRODUCT_TYPE.GUNW:
+        result_list = _keep_one_gunw_per_pair(result_list)
+        print(f"After keeping one GUNW version per date pair: {len(result_list)} results.")
     if inps.frame is not None:
         result_list = _filter_results_by_frame(result_list, inps.frame)
         print(f"After --frame={','.join(map(str, inps.frame))}: {len(result_list)} results.")

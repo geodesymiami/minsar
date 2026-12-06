@@ -24,6 +24,7 @@ Examples:
 DESCRIPTION = (
     "Creates makedem_sardem.sh and makedem_isce.sh.\n"
     "For ALOS-2, makedem_sardem.sh also builds an ISCE water mask.\n"
+    "For NISAR, makedem_sardem.sh writes DEM/dem.tif from the NISAR DEM.\n"
     "--finalize-wbd recodes a sardem NASA_WATER mask and writes .xml and .vrt."
 )
 
@@ -226,6 +227,9 @@ def main(iargs=None):
     make_water_mask = putils.is_alos2_template(dataset_template.get_options())
 
     command_sardem = f"sardem --bbox {int(west)} {int(south)} {int(east)}  {int(north)} --data COP --make-isce-xml --output-type int16 --output-format ENVI --output {output_name}"
+    if putils.is_nisar_template(dataset_template.get_options()):
+        # prep_nisar.py warps a GeoTIFF DEM onto the GUNW grid
+        command_sardem = f"sardem --bbox {int(west)} {int(south)} {int(east)} {int(north)} --data-source NISAR --output DEM/dem.tif"
     command_isce = 'dem.py -a stitch --filling --filling_value 0 -b ' + demBbox + ' -c -u https://e4ftl01.cr.usgs.gov/MEASURES/SRTMGL1.003/2000.02.11/'
 
     log_command_sardem = f"echo \"$(date +\"%Y%m%d:%H-%M\") * {command_sardem} | tee -a log\""

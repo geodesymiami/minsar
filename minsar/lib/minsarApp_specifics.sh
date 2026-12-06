@@ -79,6 +79,54 @@ function platform_is_alos2() {
 }
 
 ###########################################
+function platform_is_nisar() {
+    local raw="${1:-}"
+    raw="${raw%%#*}"
+    local token
+    read -r token _ <<< "$raw"
+    token=$(printf '%s' "$token" | tr '[:lower:]' '[:upper:]')
+    [[ "$token" == "NISAR" ]]
+}
+
+###########################################
+# NISAR GUNW: interferograms come from the ASF, so no SLC preprocessing, run files or ISCE steps.
+function set_nisar_gunw_steps() {
+    local level="${template[asf.processingLevel]:-GUNW}"
+    level=$(printf '%s' "$level" | tr '[:lower:]' '[:upper:]')
+    if [[ "$level" != "GUNW" && "$level" != "NONE" && "$level" != "AUTO" ]]; then
+        echo "ERROR: asf.processingLevel = $level is not supported for NISAR (GUNW), Exiting" >&2
+        exit 1
+    fi
+    if [[ $miaplpy_flag == "1" ]]; then
+        echo "ERROR: MiaplPy is not available for NISAR GUNW, Exiting" >&2
+        exit 1
+    fi
+    download_dir="$WORK_DIR/interferograms"
+    download_method="gunw"
+    preprocess_flag=0
+    jobfiles_flag=0
+    ifgram_flag=0
+    chunks_flag=0
+}
+
+###########################################
+# mintpy_gunw, followed by the first and last GUNW date (YYYYMM-YYYYMM) for mintpyDir.addition = date.
+function get_nisar_mintpy_dir_name() {
+    local name="mintpy_gunw" first last
+    local -a dates=()
+    if [[ "${template[minsar.mintpyDir.addition]:-}" == "date" ]]; then
+        mapfile -t dates < <(ls "$WORK_DIR"/interferograms/NISAR*.h5 2>/dev/null | sed -E 's/.*_([0-9]{8})T[0-9]{6}_[0-9]{8}T[0-9]{6}_([0-9]{8})T[0-9]{6}_[0-9]{8}T[0-9]{6}_.*/\1 \2/' | tr ' ' '\n' | sort -u)
+        if [[ ${#dates[@]} -eq 0 ]]; then
+            echo "ERROR: no NISAR*.h5 in $WORK_DIR/interferograms" >&2
+            return 1
+        fi
+        first="${dates[0]}"; last="${dates[${#dates[@]}-1]}"
+        name="${name}_${first:0:6}-${last:0:6}"
+    fi
+    echo "${name}$(get_product_suffix)"
+}
+
+###########################################
 # south,north,west,east for get_alos2_swaths.py.
 # miaplpy.subset.lalo is S:N,W:E. alos2Stack.boundingBox is S N W E.
 function alos2_snwe_from_template() {
@@ -854,6 +902,10 @@ function get_mintpy_dir_name() {
 # save_hdfeos5.py reads the looks for the he5 name from this directory name.
 # Appends _exMMDD-MMDD when excludeSeason is set (template only; not from disk).
 # Appends get_product_suffix (minsar.product.suffix) after that.
+if platform_is_nisar "${template[asf.platform]:-}"; then
+    get_nisar_mintpy_dir_name
+    return
+fi
 date_str=$(get_mintpy_date_str)
 if [ -z ${template[minsar.mintpyDir.addition]} ] || [ ${template[minsar.mintpyDir.addition]} == "auto" ]; then
    mintpy_dir_name=mintpy_$(get_looks_str)

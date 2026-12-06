@@ -761,6 +761,8 @@ if platform_is_alos2 "$platform_str"; then
     elif [[ $download_method != "slc-unpack" ]]; then
         download_method="slc"
     fi
+elif platform_is_nisar "$platform_str"; then
+    set_nisar_gunw_steps
 elif [[ $platform_str =~ COSMO-SKYMED|TERRASAR-X|ENVISAT ]]; then
     download_dir="$WORK_DIR/SLC_ORIG"
     # minsar.remoteDataDir (rsync) takes precedence over ssara
@@ -867,6 +869,8 @@ if [[ $download_flag == "1" ]]; then
         else
             run_command "cmd2jobfile.py ./download_slc_unpack.sh --submit"
         fi
+    elif [[ $download_method == "gunw" ]]; then
+        run_command "./download_gunw.sh 2>out_download_gunw.e 1>out_download_gunw.o"
     elif [[ $download_method == "ssara-python" ]]; then
         cd $download_dir
         cmd=$(cat ../download_ssara_python.cmd)

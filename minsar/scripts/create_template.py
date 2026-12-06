@@ -3,8 +3,8 @@
 Create a MinSAR template file for an AOI and project name.
 
 Runs get_sar_coverage.py --select to determine ascending/descending orbit labels,
-reads minsar/defaults/processing_Sentinel1.template (or processing_Alos2.template for
---platform ALOS2), fills in asf.relativeOrbit, miaplpy.subset.lalo or
+reads minsar/defaults/processing_Sentinel1.template (processing_Alos2.template for
+--platform ALOS2, processing_Nisar.template for --platform NISAR), fills in asf.relativeOrbit, miaplpy.subset.lalo or
 mintpy.subset.lalo plus alos2Stack.boundingBox,
 and date range (optional: --quick-run, --period, --start-date/--end-date, or
 --last-year for the full previous calendar year), writes the template to CWD.
@@ -71,8 +71,8 @@ def _get_minsar_home() -> Path:
 
 
 def _get_dummy_template_path(platform: str = "S1") -> Path:
-    """Return the Sentinel-1 or ALOS-2 processing skeleton."""
-    name = "processing_Alos2.template" if platform == "ALOS2" else "processing_Sentinel1.template"
+    """Return the Sentinel-1, ALOS-2 or NISAR processing skeleton."""
+    name = {"ALOS2": "processing_Alos2.template", "NISAR": "processing_Nisar.template"}.get(platform, "processing_Sentinel1.template")
     return _get_minsar_home() / "minsar" / "defaults" / name
 
 
@@ -662,6 +662,7 @@ Examples:
   create_template.py 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2
   create_template.py 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170
   create_template.py 39.123:41.736,-124.514:-120.956 BouldersCreek --platform ALOS2 --flight-dir desc --asf.relativeOrbit 169 --frame 2800
+  create_template.py 19.3:19.5,-155.4:-155.1 Kilauea --platform NISAR --flight-dir desc
   create_template.py 36.331:36.486,25.318:25.492 Santorini --geometry
   create_template.py 36.331:36.486,25.318:25.492 Santorini --coregistration NESD
   create_template.py 36.331:36.486,25.318:25.492 Santorini --topsstack.coregistration geometry
@@ -690,8 +691,8 @@ Examples:
     )
     parser.add_argument("--flight-dir", dest="flight_dir", default="asc,desc", type=normalize_flight_dir, metavar="DIR", help="asc, desc, asc,desc, desc,asc, both (Default: asc,desc)")
     parser.add_argument("--asf.relativeOrbit", "--relative-orbit", "--path", dest="relative_orbit", type=int, metavar="N", help="use this relative orbit (one template; direction from coverage). S1 with --flight-dir asc or desc: no coverage search")
-    parser.add_argument("--asf.frame", "--frame", dest="frame", type=_frame_arg, metavar="FRAMES", help="ALOS-2 frame(s) to download and process, e.g. 2800 or 2800,2850 (asf.frame); needs --asf.relativeOrbit")
-    parser.add_argument("--platform", default="S1", metavar="NAME", help="get_sar_coverage sensor (default S1). S1 or ALOS2 (NISAR is unsupported)")
+    parser.add_argument("--asf.frame", "--frame", dest="frame", type=_frame_arg, metavar="FRAMES", help="ALOS-2 or NISAR frame(s) to download and process, e.g. 2800 or 2800,2850 (asf.frame); needs --asf.relativeOrbit")
+    parser.add_argument("--platform", default="S1", metavar="NAME", help="get_sar_coverage sensor (default S1). S1, ALOS2 or NISAR (GUNW interferograms)")
     parser.add_argument(
         "--coregistration", "--topsstack.coregistration", "--topsStack.coregistration",
         dest="tops_coregistration", default=None, choices=["geometry", "NESD"], metavar="MODE",
@@ -834,18 +835,11 @@ def main(
         )
         return 1, None, None, ""
 
-    if platform_for_coverage == "NISAR":
-        print(
-            "Error: NISAR (or Nisar) is not yet implemented for create_template.py. "
-            "Use --platform S1 (Sentinel-1) for template generation.",
-            file=sys.stderr,
-        )
-        return 1, None, None, ""
-
     is_alos2 = platform_for_coverage == "ALOS2"
-    sensor_name = "ALOS-2" if is_alos2 else "Sentinel-1"
-    if inps.frame is not None and (not is_alos2 or inps.relative_orbit is None):
-        print("Error: --frame needs --platform ALOS2 and --asf.relativeOrbit", file=sys.stderr)
+    is_s1 = platform_for_coverage == "S1"
+    sensor_name = {"ALOS2": "ALOS-2", "NISAR": "NISAR"}.get(platform_for_coverage, "Sentinel-1")
+    if inps.frame is not None and (is_s1 or inps.relative_orbit is None):
+        print("Error: --frame needs --platform ALOS2 or NISAR and --asf.relativeOrbit", file=sys.stderr)
         return 1, None, None, ""
 
     if platform_for_coverage == "S1" and inps.relative_orbit is not None and inps.flight_dir in ("asc", "desc"):
@@ -902,7 +896,7 @@ def main(
 
     explicit_mode = None
     primary_mode = "NESD"
-    if not is_alos2:
+    if is_s1:
         explicit_mode = tops_co if (inps.geometry_mode or inps.tops_coregistration is not None) else None
         primary_n = _coverage_burst_count(coverage, primary_prefix)
         primary_mode = coregistration_for_burst_count(
@@ -936,8 +930,8 @@ def main(
     write_start = start_date
     write_end = end_date
     if inps.start_date is not None or inps.end_date is not None:
-        # ALOS-2 keeps asf.startDate from processing_Alos2.template (20150208)
-        if write_start is None and not is_alos2:
+        # ALOS-2 and NISAR keep asf.startDate from their processing template
+        if write_start is None and is_s1:
             write_start = "auto"
         if write_end is None:
             write_end = "auto"
@@ -1013,7 +1007,7 @@ def main(
             burst_count=opposite_n,
         )
         opposite_path = (out_path.parent / f"{name}{opposite_label}.template").resolve()
-        if is_alos2:
+        if not is_s1:
             return 0, out_path.resolve(), opposite_path, flight_dir_eff
         if opposite_mode != primary_mode:
             if not opposite_path.is_file():

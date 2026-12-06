@@ -482,7 +482,7 @@ get_base_projectname() {
     local file_path="$1"
     local dir_name
     # Patterns to match (order matters - check longer patterns first)
-    local patterns=("Alos2A" "Alos2D" "SenA" "SenD" "CskA" "CskD" "TsxA" "TsxD" "AlosA" "AlosD")
+    local patterns=("Alos2A" "Alos2D" "NisarA" "NisarD" "SenA" "SenD" "CskA" "CskD" "TsxA" "TsxD" "AlosA" "AlosD")
 
     # Find the path component that contains a sensor pattern (handles absolute paths)
     dir_name=""

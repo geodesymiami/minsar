@@ -1,0 +1,33 @@
+######################################################
+asf.platform                         = NISAR  #[NISAR]
+asf.processingLevel                  = GUNW  #[GUNW], geocoded unwrapped interferograms from the ASF
+asf.relativeOrbit                    = 0  #[int], track, filled from coverage for the AOI
+#asf.frame                            = 79  #[int / comma list], omit for every frame that touches the AOI
+asf.startDate                        = 20251001  # YYYYMMDD
+asf.endDate                          = auto  # YYYYMMDD
+asf.parallel                         = 4  #[int], auto for 6, parallel downloads (about 1.6 GB per GUNW)
+######################################################
+mintpy.load.processor                = nisar
+mintpy.load.unwFile                  = ../interferograms/NISAR*.h5
+mintpy.load.demFile                  = ../DEM/dem.tif
+mintpy.load.frequency                = auto  #[auto / A / B], auto for A
+mintpy.subset.lalo                   = 0:0,0:0    #[S:N,W:E], area loaded from the GUNW frames
+minsar.mintpyDir.addition            = date  #[name / lalo / no] auto for no
+mintpy.compute.cluster               = local #[local / slurm / pbs / lsf / none], auto for none, cluster type
+mintpy.compute.numWorker             = 48 #[int > 1 / all], auto for 4 (local) or 40 (non-local), num of workers
+mintpy.compute.maxMemory             = auto  #[float > 0.0], auto for 4, max memory to allocate in GB
+mintpy.plot.maxMemory                = 0.2  #[float], auto for 4, max memory used by one call of view.py for plotting.
+mintpy.plot                          = no  #[yes / no], auto for yes; create_template may set yes if the download date span <= 365 days
+mintpy.networkInversion.parallel     = yes  #[yes / no], auto for no, parallel processing using dask
+mintpy.save.hdfEos5                  = no    #[yes / update / no], no: save_hdfeos5.py does not read the NISAR metadata and UTM grid yet
+mintpy.save.kmz                      = yes   #[yes / no], auto for yes, save geocoded velocity to Google Earth KMZ file
+mintpy.network.coherenceBased        = no    #[yes / no], auto for no; GUNW pairs form a chain, dropping one splits the network
+mintpy.reference.minCoherence        = 0.7      #[0.0-1.0], auto for 0.85, minimum coherence for auto method
+mintpy.troposphericDelay.method      = auto   # pyaps  #[pyaps / height_correlation / base_trop_cor / no], auto for pyaps
+mintpy.topographicResidual.excludeDate = no   # [20070321 / txtFile / no], auto for exclude_date.txt ## no because of MintPy bug
+mintpy.networkInversion.minTempCoh   = 0.6 #[0.0-1.0], auto for 0.7, min temporal coherence for mask
+mintpy.deramp                        = linear  #[no / linear / quadratic], auto for no - no ramp will be removed
+######################################################
+minsar.insarmaps_flag                = False  # needs the HDF-EOS5 file
+minsar.upload_flag                   = True
+minsar.product.suffix                = auto

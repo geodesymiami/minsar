@@ -92,6 +92,27 @@ def create_parser():
 
 
 ###############################################
+NISAR_DOWNLOAD_DIRS = {'GUNW': 'interferograms'}
+
+
+def write_nisar_download_script(dataset_template, ssaraopt):
+    """Write download_gunw.sh: NISAR products come ready-made from the ASF."""
+    level = str(search_option(dataset_template.options, 'processingLevel', 'GUNW')).strip().upper()
+    if level in ('AUTO', 'NONE', ''):
+        level = 'GUNW'
+    if level not in NISAR_DOWNLOAD_DIRS:
+        raise ValueError(f"asf.processingLevel = {level} is not supported for NISAR ({' / '.join(NISAR_DOWNLOAD_DIRS)})")
+    download_dir = NISAR_DOWNLOAD_DIRS[level]
+    download_line = _join_cmd(['asf_download.sh', f'--processingLevel={level}'] + ssaraopt + [f'--dir={download_dir}', '--download'])
+    script = f'download_{level.lower()}.sh'
+    with open(script, 'w') as f:
+        f.write("#!/usr/bin/env bash\n")
+        f.write("set -e\n")
+        f.write(download_line + '\n')
+    os.chmod(script, 0o755)
+
+
+###############################################
 def generate_download_command(template,inps):
     """ generate ssara download options to use """
 
@@ -123,6 +144,10 @@ def generate_download_command(template,inps):
         if len(s) == 8 and s.isdigit():
             return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
         return s
+
+    if putils.is_nisar_template(dataset_template.get_options()):
+        write_nisar_download_script(dataset_template, ssaraopt)
+        return
 
     is_alos2 = putils.is_alos2_template(dataset_template.get_options())
 

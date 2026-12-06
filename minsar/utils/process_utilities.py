@@ -47,6 +47,11 @@ def is_alos2_template(template):
     return _platform_token(template.get('stripmapStack.sensor', '')) == 'ALOS2'
 
 
+def is_nisar_template(template):
+    """True when the template selects NISAR products."""
+    return _platform_token(template.get('asf.platform', '')) == 'NISAR'
+
+
 def stack_option(template, name, prefix='stripmap'):
     """Return a stack option, using alos2Stack when that value is set."""
     keys = [f'{prefix}Stack.{name}']
@@ -371,7 +376,9 @@ def create_default_template(temp_inps):
         inps.prefix = custom_tempObj.options['acquisition_mode']
 
     # check for required options
-    if is_alos2_template(custom_tempObj.options):
+    if is_nisar_template(custom_tempObj.options):
+        required_template_keys = []
+    elif is_alos2_template(custom_tempObj.options):
         required_template_keys = []
         if 'alos2Stack.boundingBox' not in custom_tempObj.options and 'stripmapStack.boundingBox' not in custom_tempObj.options:
             raise Exception('ERROR: alos2Stack.boundingBox is required')
