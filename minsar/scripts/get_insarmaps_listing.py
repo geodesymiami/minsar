@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """List the datasets ingested into an Insarmaps host, largest first, with their disk use (point table in the
-database plus recolor store), after a summary of the drive, followed by insarmaps2remove.py commands."""
+database plus recolor store), each followed by its insarmaps2remove.py command, after a summary of the drive."""
 import argparse
 import json
 import os
@@ -135,9 +135,7 @@ def print_listing(host, listing, sort_key):
     for i, d in enumerate(datasets, 1):
         print(f"{i:>3} {human(d['total']):>7} {human(d['db_bytes']):>7} {human(d['store_bytes']):>7} {d['points']:>10} "
               f"{d['ndates']:>5}  {(d['first'] or '-'):8} {(d['last'] or '-'):8}  {d['project']:{proj_width}}  {d['name']}")
-    print()
-    for d in datasets:
-        print(f"insarmaps2remove.py --host {host} {d['name']}")
+        print(f"    insarmaps2remove.py --host {host} {d['name']}")
 
     q_datasets = [d for d in datasets if d["project"].startswith("q")]
     print()
