@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """List the datasets ingested into an Insarmaps host, largest first, with their disk use (point table in the
-database plus recolor store) and a command to remove each; or remove datasets (--remove)."""
+database plus recolor store), after a summary of the drive, followed by insarmaps2remove.py commands."""
 import argparse
 import json
 import os
@@ -14,7 +14,6 @@ EPILOG = """Examples:
   get_insarmaps_listing.py
   get_insarmaps_listing.py --host $INSARMAPSHOST
   get_insarmaps_listing.py --sort project
-  get_insarmaps_listing.py --remove S1_IW12_048_0081_0082_20190103_20211229_N25850W080520_S00000W000000
 """
 
 # Runs on the Insarmaps host (python3 -, in its minsar environment): prints one JSON line after the marker.
@@ -49,16 +48,19 @@ for area_id, name, project, first, last, ndates, db_bytes, points in cur.fetchal
     datasets.append({"id": area_id, "name": name, "project": project, "first": first, "last": last,
                      "ndates": ndates or 0, "db_bytes": db_bytes, "points": max(points, 0),
                      "store_bytes": tree_bytes(os.path.join(store_root, str(area_id)))})
-disks = {}
-for label, path in (("recolor store", store_root),):
-    if os.path.isdir(path):
-        disks[label] = dict(zip(("path", "total", "used", "free"), (path,) + tuple(shutil.disk_usage(path))))
+paths = [store_root]
 try:
     cur.execute("SHOW data_directory")
-    pg_dir = cur.fetchone()[0]
-    disks["database"] = dict(zip(("path", "total", "used", "free"), (pg_dir,) + tuple(shutil.disk_usage(pg_dir))))
+    paths.append(cur.fetchone()[0])
 except Exception:
     con.rollback()
+disks = {}
+for path in paths:
+    if os.path.isdir(path):
+        disk = disks.setdefault(os.stat(path).st_dev, {"paths": []})
+        disk["paths"].append(path)
+        disk.update(zip(("total", "used", "free"), shutil.disk_usage(path)))
+disks = list(disks.values())
 cur.execute("SELECT pg_database_size(current_database())")
 db_total = cur.fetchone()[0]
 con.close()
@@ -72,7 +74,6 @@ def create_parser():
     parser = argparse.ArgumentParser(description=__doc__, epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--host", default=os.environ.get("INSARMAPSHOST2"), help="Insarmaps host (default: $INSARMAPSHOST2)")
     parser.add_argument("--sort", choices=["size", "project", "name", "date"], default="size", help="listing order (default: %(default)s)")
-    parser.add_argument("--remove", nargs="+", metavar="DATASET", help="remove these datasets (their unavco_name) from the host")
     return parser
 
 
@@ -120,11 +121,13 @@ def print_listing(host, listing, sort_key):
               "name": lambda d: d["name"], "date": lambda d: (d["last"] or "", d["name"])}
     datasets.sort(key=orders[sort_key])
 
-    print(f"Insarmaps host: {host}   datasets: {len(datasets)}   recolor store: {listing['store_root']}")
-    for label, disk in listing["disks"].items():
+    print(f"Insarmaps host: {host}")
+    for disk in listing["disks"]:
         pct = 100 * disk["used"] / disk["total"] if disk["total"] else 0
-        print(f"  {label:14s} {disk['path']}: used {human(disk['used'])} of {human(disk['total'])} ({pct:.0f}%), free {human(disk['free'])}")
-    print(f"  database size: {human(listing['db_total'])}   datasets total: {human(sum(d['total'] for d in datasets))}")
+        print(f"Drive: {human(disk['total'])}, occupied {human(disk['used'])} ({pct:.0f}%), free {human(disk['free'])}"
+              f"   ({', '.join(disk['paths'])})")
+    print(f"Datasets: {len(datasets)}, {human(sum(d['total'] for d in datasets))} "
+          f"(database {human(listing['db_total'])}, recolor store {listing['store_root']})")
     print()
 
     proj_width = max([len("project")] + [len(d["project"]) for d in datasets])
@@ -133,35 +136,14 @@ def print_listing(host, listing, sort_key):
         print(f"{i:>3} {human(d['total']):>7} {human(d['db_bytes']):>7} {human(d['store_bytes']):>7} {d['points']:>10} "
               f"{d['ndates']:>5}  {(d['first'] or '-'):8} {(d['last'] or '-'):8}  {d['project']:{proj_width}}  {d['name']}")
     print()
-    print("Remove commands:")
     for d in datasets:
-        print(f"get_insarmaps_listing.py --host {host} --remove {d['name']}")
+        print(f"insarmaps2remove.py --host {host} {d['name']}")
 
-
-def web_credentials():
-    """Insarmaps web user and password from $SSARAHOME/password_config.py."""
-    ssara_home = os.environ.get("SSARAHOME", "")
-    sys.path.insert(0, ssara_home)
-    try:
-        import password_config
-        return password_config.docker_insaruser, password_config.docker_insarpass
-    except (ImportError, AttributeError) as exc:
-        raise SystemExit(f"Error: no docker_insaruser/docker_insarpass in $SSARAHOME/password_config.py ({ssara_home}): {exc}")
-
-
-def remove_datasets(host, names):
-    """Remove each dataset (table, rows, recolor store) with json_mbtiles2insarmaps.py --remove on the host."""
-    web_user, web_pass = web_credentials()
-    failed = []
-    for name in names:
-        body = (f"pg_pass=$(sudo -n cat {shlex.quote(INSARMAPS_DB_PASSWORD_FILE)} | tr -d '[:space:]') && "
-                f'json_mbtiles2insarmaps.py --remove {shlex.quote(name)} -u insaradmin -p "$pg_pass" --host 127.0.0.1 '
-                f"-U {shlex.quote(web_user)} -P {shlex.quote(web_pass)}")
-        print(f"Running.... json_mbtiles2insarmaps.py --remove {name} -u insaradmin -p *** --host 127.0.0.1 -U *** -P ***  (on {host})")
-        if remote_minsar_command(host, body).returncode != 0:
-            failed.append(name)
-    if failed:
-        raise SystemExit("Error: removal failed for: " + " ".join(failed))
+    q_datasets = [d for d in datasets if d["project"].startswith("q")]
+    print()
+    print(f"Projects starting with q: {len(q_datasets)} datasets, {human(sum(d['total'] for d in q_datasets))}")
+    if q_datasets:
+        print(f"insarmaps2remove.py --host {host} " + " ".join(d["name"] for d in q_datasets))
 
 
 def main(iargs=None):
@@ -169,9 +151,6 @@ def main(iargs=None):
     args = create_parser().parse_args(iargs)
     if not args.host:
         raise SystemExit("Error: no host: set INSARMAPSHOST2 or use --host")
-    if args.remove:
-        remove_datasets(args.host, args.remove)
-        return
     print_listing(args.host, fetch_listing(args.host), args.sort)
 
 
