@@ -168,6 +168,16 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
+# Flattened SLCs and geometry for MiaplPy, as a job (writes about 1 GB per date for a large subset). $1: swath or "-".
+function run_alos2_miaplpy_prep_job() {
+    local swath_opt=""
+    [[ "$1" != "-" ]] && swath_opt=" --swath $1"
+    printf '#!/usr/bin/env bash\nset -eo pipefail\nprep_alos2_slc_for_miaplpy.py %s%s\n' "$template_file" "$swath_opt" > prep_alos2_slc_for_miaplpy.sh
+    chmod +x prep_alos2_slc_for_miaplpy.sh
+    run_command "cmd2jobfile.py ./prep_alos2_slc_for_miaplpy.sh --submit"
+}
+
+###########################################
 # --mintpy-subset: limit MintPy to the AOI (miaplpy.subset.lalo of the template).
 function set_mintpy_subset_to_aoi() {
     local file="$1"
