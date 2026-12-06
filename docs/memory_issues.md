@@ -102,6 +102,17 @@ Findings:
 - The task exits 0 and SLURM says `COMPLETED`; only `Out of memory` in the task `.o` file shows the failure.
 - whirlwind needs less than 1 GiB per task (GrahamSenD13: 0.07 GiB median, 0.93 max), so memory does not limit tasks per node.
 
+## ALOS-2 MiaplPy preparation (`prep_alos2_slc_for_miaplpy.py`)
+
+Runs in the `minsarApp.bash` process, not as a job.
+
+| Dataset | Area (SLC lines x samples) | Dates | What it held | Result |
+|---|---|---|---|---|
+| AgamSenyarAlos2D37, swath 2 (2026-12-05) | 30226 x 3546 (0.86 GB per SLC) | 129 | the looks 1 geometry maps, the area's geometry arrays, then a map of the whole swath SLC (138417 x 4402, 4.9 GB) | `OSError: [Errno 12] Cannot allocate memory` at the first SLC, after the geometry was written |
+
+- TamboraAlos2D25 (small subset, same 5 GB swath SLCs) passed, so the size of the area decides.
+- Since 2026-12-05 the SLCs are read and flattened in blocks of 100 looks 1 rows (1400 lines); the SLC step needs tens of MB. The geometry (about 0.9 GB per array for this area) is still made in one piece.
+
 ## How memory is set
 
 See `README_memory.md`. In short: `task_memory = c_memory + num_memory_units * s_memory`, with `num_memory_units` the size of the grid the step works on (`memory_units.txt`), and for `launcher_multiTask_multiNode` `LAUNCHER_PPN = min(cores // num_threads, floor(0.9 * MEM_PER_NODE / task_memory))`. Until 2026-12-02 the memory was ignored and only `num_threads` set the tasks per node; the cases above are from that time unless noted.

@@ -29,6 +29,7 @@ from minsar.utils.template_looks import _active_value
 
 MARGIN_ROWS, MARGIN_COLS = 2, 20   # looks 1 pixels around the area
 MINIMUM_SWATH_SHARE = 0.10         # of the subset; swaths below it are not prepared
+BLOCK_ROWS = 100                   # looks 1 rows of SLC lines read at a time
 
 EXAMPLE = """
 Examples:
@@ -153,21 +154,26 @@ def to_slc_lines(looks1_data, row0, row1, azimuth_looks, nearest=False, zero_is_
 
 def write_image(path, data, kind):
     """Write a binary file with ISCE xml and vrt. kind: slc, DOUBLE, FLOAT (2 bands, BIL) or BYTE."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data.tofile(path)
+    write_image_header(path, data.shape[0], data.shape[-1], kind, bands=2 if data.ndim == 3 else 1)
+
+
+def write_image_header(path, length, width, kind, bands=1):
+    """ISCE xml and vrt of a binary file."""
     import isce  # noqa: F401
     import isceobj
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data.tofile(path)
     if kind == "slc":
         image = isceobj.createSlcImage()
     else:
         image = isceobj.createImage()
         image.dataType = kind
-        image.bands = 2 if data.ndim == 3 else 1
-        image.scheme = "BIL" if data.ndim == 3 else "BIP"
+        image.bands = bands
+        image.scheme = "BIL" if bands == 2 else "BIP"
     image.setFilename(str(path))
-    image.setWidth(data.shape[-1])
-    image.setLength(data.shape[0])
+    image.setWidth(width)
+    image.setLength(length)
     image.setAccessMode("READ")
     image.renderHdr()
 
@@ -281,15 +287,24 @@ def main(argv=None):
     water_body = to_slc_lines(looks1_map(geom_dir / f"{ref}_{suffix}.wbd", np.int8)[:, columns], row0, row1, azimuth_looks, nearest=True)
     write_image(out_geom / "waterMask.rdr", (water_body == 0).astype(np.uint8), "BYTE")
 
+    del data, water_body
     for date, slc_file in slc_files.items():
-        slc = np.memmap(slc_file, dtype=np.complex64, mode="r", shape=image_size(slc_file))[swath_lines, swath_columns]
-        if date == ref:
-            flat = np.array(slc)
-        else:
-            offset_file = resampled / date / "insar" / f"{date}_{suffix}_rg_rect.off"
-            offset = to_slc_lines(looks1_map(offset_file, np.float32)[:, columns], row0, row1, azimuth_looks, zero_is_invalid=True)
-            flat = (slc * np.exp(1j * phase_per_pixel * offset) * (offset != 0)).astype(np.complex64)
-        write_image(merged / "SLC" / f"20{date}" / f"20{date}.slc", flat, "slc")
+        offsets = None if date == ref else looks1_map(resampled / date / "insar" / f"{date}_{suffix}_rg_rect.off", np.float32)
+        out_file = merged / "SLC" / f"20{date}" / f"20{date}.slc"
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        slc_width = image_size(slc_file)[1]
+        # in blocks of lines: a whole swath SLC (5 GB) and the area in memory do not fit on a login node
+        with open(slc_file, "rb") as slc_in, open(out_file, "wb") as slc_out:
+            for block_row0 in range(row0, row1, BLOCK_ROWS):
+                block_row1 = min(block_row0 + BLOCK_ROWS, row1)
+                first_line, line_count = block_row0 * azimuth_looks - swath_line, (block_row1 - block_row0) * azimuth_looks
+                slc_in.seek(first_line * slc_width * 8)
+                slc = np.fromfile(slc_in, dtype=np.complex64, count=line_count * slc_width).reshape(line_count, slc_width)[:, swath_columns]
+                if offsets is not None:
+                    offset = to_slc_lines(offsets[:, columns], block_row0, block_row1, azimuth_looks, zero_is_invalid=True)
+                    slc = (slc * np.exp(1j * phase_per_pixel * offset) * (offset != 0)).astype(np.complex64)
+                slc.tofile(slc_out)
+        write_image_header(out_file, line1 - line0, col1 - col0, "slc")
     print(f"wrote {len(slc_files)} SLCs to {merged / 'SLC'}")
     return 0
 
