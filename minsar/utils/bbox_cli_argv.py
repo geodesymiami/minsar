@@ -303,6 +303,7 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--exclude-dates",
         "--miaplpy.load.startDate",
         "--miaplpy.load.endDate",
+        "--stack",
     ),
     "consume_two": (),
     "flags": (

@@ -216,6 +216,22 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
+# --stack PROJECT: link the processed alosStack of PROJECT when its swaths cover miaplpy.subset.lalo.
+function link_alos2_stack() {
+    link_alos2_stack.py "$template_file" "$1"
+}
+
+###########################################
+# Projects made with --stack: the linked stack must still exist (a rerun from MiaplPy step 1 reads it).
+function check_linked_alos2_stack() {
+    if [[ -L dates_resampled && ! -e dates_resampled ]]; then
+        echo "Processed stack not available: $(readlink dates_resampled)"
+        echo "Process this area fully: minsarApp.bash $template_file --clean-start"
+        return 1
+    fi
+}
+
+###########################################
 # Flattened SLCs and geometry for MiaplPy, as a job (writes about 1 GB per date for a large subset). $1: swath or "-".
 function run_alos2_miaplpy_prep_job() {
     local swath_opt=""

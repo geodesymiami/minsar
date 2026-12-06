@@ -52,6 +52,7 @@ helptext="                                                                      
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
    --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
+   --stack PROJECT       ALOS-2: run MiaplPy for the AOI on the processed stack of PROJECT (links SLC, dates_resampled, baseline) \n\
    --mintpy-subset       limit MintPy to the AOI (mintpy.subset.lalo = miaplpy.subset.lalo); default: all that ISCE processed \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
@@ -213,6 +214,7 @@ no_mintpy_cli_flag=0
 
 skip_mintpy_flag=0
 skip_miaplpy_flag=0
+stack_project=""
 
 srun_cmd="srun -n1 -N1 -A $JOBSCHEDULER_PROJECTNAME -p $QUEUENAME  -t 00:25:00 "
 ##################################
@@ -343,6 +345,11 @@ do
         --skip-miaplpy)
             skip_miaplpy_flag=1
             shift
+            ;;
+        --stack)
+            [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: --stack requires a project name." >&2; exit 1; }
+            stack_project="$2"
+            shift 2
             ;;
         --download-method)
             download_method=$2
@@ -591,6 +598,8 @@ if [[ "$isce_start_cli_flag" == "1" && "$startstep_cli_flag" == "1" && ( "$start
     exit 1
 fi
 
+[[ -n "$stack_project" ]] && startstep="miaplpy"
+
 # Normalize start mode from explicit CLI ranges
 if [[ "$miaplpy_start_cli_flag" == "1" && "$startstep_cli_flag" == "0" ]]; then
     startstep="miaplpy"
@@ -787,6 +796,11 @@ else
     esac
 fi
 export MINSAR_DOWNLOAD_DIR="$download_dir"
+
+if [[ -n "$stack_project" ]]; then
+    platform_is_alos2 "$platform_str" || { echo "USER ERROR: --stack is for ALOS-2 only." >&2; exit 1; }
+    link_alos2_stack "$stack_project" || exit 1
+fi
 
 # set preprocess_flag for Sentinel-1
 if [[ $preprocess_flag == "1" && $platform_str == *"SENTINEL-1"*  ]]; then
@@ -1181,6 +1195,7 @@ if [[ $miaplpy_flag == "1" ]]; then
     #   [ -n "$dir" ] && rm -r "$dir"
     #fi
 
+    check_linked_alos2_stack || exit 1
     miaplpy_swaths=$(get_alos2_miaplpy_swaths) || exit 1
     for miaplpy_swath in $miaplpy_swaths; do    # ALOS-2 subset over several swaths: one run per swath; else one pass ("-")
     miaplpy_dir_name=$(get_miaplpy_dir_name)
