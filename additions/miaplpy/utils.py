@@ -1191,8 +1191,12 @@ def read_subset_box(inpsDict):
     # geo_box --> pix_box
     coord = coord_rev(atr, lookup_file=lookupFile)
     if geo_box is not None:
-        pix_box = coord.bbox_geo2radar(geo_box)
-        pix_box = coord.check_box_within_data_coverage(pix_box)
+        if is_alosStack_prepared(lookupFile):
+            # prep_alos2_slc_for_miaplpy.py cut the files to the subset; one swath of several holds only part of the box
+            pix_box = (0, 0, int(atr['WIDTH']), int(atr['LENGTH']))
+        else:
+            pix_box = coord.bbox_geo2radar(geo_box)
+            pix_box = coord.check_box_within_data_coverage(pix_box)
         print('input bounding box of interest in lalo: {}'.format(geo_box))
     print('box to read for datasets in y/x: {}'.format(pix_box))
 
@@ -1269,6 +1273,14 @@ def read_initial_info(work_dir, templateFile):
         date_list = stackObj.get_date_list()
 
     return date_list, num_pixels, metadata
+
+
+def is_alosStack_prepared(lookup_files):
+    """True for lookup files in merged*/geom_reference of an alosStack project (written by prep_alos2_slc_for_miaplpy.py)."""
+    if not lookup_files:
+        return False
+    merged = os.path.dirname(os.path.dirname(os.path.abspath(lookup_files[0])))
+    return os.path.basename(merged).startswith('merged') and os.path.isfile(os.path.join(os.path.dirname(merged), 'alosStack.xml'))
 
 
 def set_alosStack_auto_path(work_dir, template, baseline_dir=None):
