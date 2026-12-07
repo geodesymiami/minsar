@@ -53,8 +53,9 @@ helptext="                                                                      
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
    --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
    --stack PROJECT       ALOS-2: run MiaplPy for the AOI on the processed stack of PROJECT (links SLC, dates_resampled, baseline) \n\
-                         when its swaths cover at least 40% of the AOI \n\
+                         when its swaths cover at least 40% of the AOI; otherwise links only its SLC and processes the swaths of the AOI \n\
    --force               with --stack: use the stack also when its swaths cover less than 40% of the AOI \n\
+   --all-swaths          ALOS-2: process all swaths, not only those of the AOI (alos2Stack.swaths = all), for later --stack projects \n\
    --mintpy-subset       limit MintPy to the AOI (mintpy.subset.lalo = miaplpy.subset.lalo); default: all that ISCE processed \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
@@ -407,6 +408,10 @@ do
             mintpy_subset_flag=1
             shift
             ;;
+        --all-swaths)
+            cli_template_options+=("alos2Stack.swaths" "all")
+            shift
+            ;;
         --range-window|--azimuth-window)
             [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: $1 requires a window size." >&2; exit 1; }
             [[ "$1" == "--range-window" ]] && cli_template_options+=("miaplpy.inversion.rangeWindow" "$2") || cli_template_options+=("miaplpy.inversion.azimuthWindow" "$2")
@@ -605,7 +610,7 @@ if [[ "$isce_start_cli_flag" == "1" && "$startstep_cli_flag" == "1" && ( "$start
     exit 1
 fi
 
-[[ -n "$stack_project" ]] && startstep="miaplpy"
+[[ -n "$stack_project" ]] && { link_alos2_stack "$stack_project" "$stack_force_opt" || exit 1; }
 
 # Normalize start mode from explicit CLI ranges
 if [[ "$miaplpy_start_cli_flag" == "1" && "$startstep_cli_flag" == "0" ]]; then
@@ -804,11 +809,6 @@ else
 fi
 export MINSAR_DOWNLOAD_DIR="$download_dir"
 
-if [[ -n "$stack_project" ]]; then
-    platform_is_alos2 "$platform_str" || { echo "USER ERROR: --stack is for ALOS-2 only." >&2; exit 1; }
-    link_alos2_stack "$stack_project" "$stack_force_opt" || exit 1
-fi
-
 # set preprocess_flag for Sentinel-1
 if [[ $preprocess_flag == "1" && $platform_str == *"SENTINEL-1"*  ]]; then
     preprocess_flag=0
@@ -973,7 +973,8 @@ if [[ $dem_flag == "1" ]]; then
        fi
     else
        # makeDEM
-       run_command "generate_makedem_command.py $template_file 2>out_generate_makedem_command.e 1>out_generate_makedem_command.o"
+       dem_snwe_opt=$(alos2_dem_snwe_opt) || exit 1
+       run_command "generate_makedem_command.py $template_file $dem_snwe_opt 2>out_generate_makedem_command.e 1>out_generate_makedem_command.o"
        run_command "cmd2jobfile.py ./makedem_sardem.sh --submit"
     fi
     if [[ "${template[minsar.zeroElevationDem]}" == "True" ]]; then

@@ -216,19 +216,42 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
-# --stack PROJECT: link the processed alosStack of PROJECT when its swaths cover miaplpy.subset.lalo. $2: --force or empty.
+# --stack PROJECT: link the processed alosStack of PROJECT when its swaths cover miaplpy.subset.lalo, else its SLCs.
+# A linked stack starts at miaplpy; linked SLCs start at dem (no download) and process the swaths of the AOI. $2: --force or empty.
 function link_alos2_stack() {
-    link_alos2_stack.py "$template_file" "$1" $2
+    platform_is_alos2 "${template[${search_prefix}.platform]:-}" || { echo "USER ERROR: --stack is for ALOS-2 only." >&2; return 1; }
+    local status=0
+    link_alos2_stack.py "$template_file" "$1" $2 || status=$?
+    case "$status" in
+        0) startstep="miaplpy" ;;
+        3) startstep="dem"; miaplpy_flag=1 ;;
+        *) return 1 ;;
+    esac
 }
 
 ###########################################
-# Projects made with --stack: the linked stack must still exist (a rerun from MiaplPy step 1 reads it).
+# Projects made with --stack: the linked stack or SLCs must still exist (a rerun reads them).
 function check_linked_alos2_stack() {
-    if [[ -L dates_resampled && ! -e dates_resampled ]]; then
-        echo "Processed stack not available: $(readlink dates_resampled)"
-        echo "Process this area fully: minsarApp.bash $template_file --clean-start"
-        return 1
-    fi
+    local name
+    for name in dates_resampled SLC; do
+        if [[ -L "$name" && ! -e "$name" ]]; then
+            echo "Processed stack not available: $(readlink "$name")"
+            echo "Process this area fully: minsarApp.bash $template_file --clean-start"
+            return 1
+        fi
+    done
+}
+
+###########################################
+# --all-swaths (alos2Stack.swaths = all): DEM over all swaths, so later --stack projects of other AOIs have heights.
+# Prints --snwe=S,N,W,E for generate_makedem_command.py, or nothing.
+function alos2_dem_snwe_opt() {
+    platform_is_alos2 "$platform_str" || return 0
+    [[ "${template[alos2Stack.swaths]:-auto}" == "all" ]] || return 0
+    local snwe dem_snwe
+    snwe=$(alos2_snwe_from_template) || return 1
+    dem_snwe=$(get_alos2_swaths.py "$snwe" "$WORK_DIR/SLC" "$template_file" --dem-snwe | tail -1) || return 1
+    echo "--snwe=$dem_snwe"
 }
 
 ###########################################

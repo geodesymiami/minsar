@@ -18,6 +18,7 @@ from minsar.utils import process_utilities as putils
 EXAMPLE = """
 Examples:
   generate_makedem_command.py $SAMPLES/GalapagosSenDT128.template
+  generate_makedem_command.py $ATE/TamboraAlos2D25.template --snwe=-12,-7,116,121
   generate_makedem_command.py --finalize-wbd DEM/swbdLat_N03_N05_Lon_E007_E011.wbd
 """
 
@@ -33,6 +34,7 @@ def create_parser():
         description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument('custom_template_file', nargs='?', help='template file with option settings')
+    parser.add_argument('--snwe', metavar='S,N,W,E', help='whole-degree DEM bounds instead of the AOI of the template (ALOS-2 --all-swaths)')
     parser.add_argument('--finalize-wbd', metavar='WBD', help='recode a sardem NASA_WATER mask to ISCE wbd values and write .xml and .vrt')
     return parser.parse_args()
 
@@ -219,7 +221,10 @@ def main(iargs=None):
     dataset_template = Template(inps.custom_template_file)
 
     # south, north, west, east = get_SouthNorthWestEast_from_ssara_kml()
-    south, north, west, east = get_SouthNorthWestEast_from_template(dataset_template)
+    if inps.snwe:
+        south, north, west, east = (int(value) for value in inps.snwe.split(','))
+    else:
+        south, north, west, east = get_SouthNorthWestEast_from_template(dataset_template)
 
     demBbox = str(int(south)) + ' ' + str(int(north)) + ' ' + str(int(west)) + ' ' + str(int(east))
     bbox_LeftBottomRightTop = [int(west), int(south), int(east), int(north)]

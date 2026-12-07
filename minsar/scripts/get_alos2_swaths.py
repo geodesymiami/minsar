@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import math
 import os
 import re
 import sys
@@ -17,16 +18,19 @@ EPILOG = """
 Examples:
   get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/
   get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/ $TE/CameroonAlos2D89.template
+  get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/ $TE/CameroonAlos2D89.template --dem-snwe
 """
 
 _SNWE_TOKEN = re.compile(r"^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$")
 _FRAME_FILE = re.compile(r"-F(\d+)$")
+DEM_MARGIN = 0.1                   # degrees around the swath footprints
 
 
 def fix_argv(argv: list[str]) -> list[str]:
-    """Keep a leading-minus SNWE token from being parsed as an option."""
-    fixed = []
-    for token in argv:
+    """Keep a leading-minus SNWE token from being parsed as an option. Flags go first: everything after -- is positional."""
+    flags = [token for token in argv if token.startswith("-") and not _SNWE_TOKEN.match(token) and token != "--"]
+    fixed = flags
+    for token in (token for token in argv if token not in flags):
         if _SNWE_TOKEN.match(token) and token.startswith("-") and (not fixed or fixed[-1] != "--"):
             fixed.append("--")
         fixed.append(token)
@@ -274,48 +278,75 @@ def write_template(template: Path, starting: int, ending: int) -> None:
         template.write_text("".join(updated))
 
 
+def all_swaths(options: dict[str, str]) -> bool:
+    """alos2Stack.swaths: all for every swath of the scene, auto (default) for the swaths that cover the AOI."""
+    value = options.get("alos2Stack.swaths", "auto").strip().lower()
+    if value in ("", "auto", "none"):
+        return False
+    if value == "all":
+        return True
+    raise SystemExit(f"alos2Stack.swaths must be auto or all, got {value!r}")
+
+
+def swath_rows(snwe: tuple[float, float, float, float], slc_dir: Path, options: dict[str, str]) -> tuple[str, str, list[dict]]:
+    """Reference date, polarization and one row per swath (footprint bounds, AOI coverage)."""
+    if not slc_dir.is_dir():
+        raise SystemExit(f"SLC directory not found: {slc_dir}")
+    date_dirs = sorted(path.name for path in slc_dir.iterdir() if path.is_dir() and re.fullmatch(r"\d{6}", path.name))
+    if not date_dirs:
+        raise SystemExit(f"no YYMMDD acquisition directories in {slc_dir}")
+    date = reference_date(options, date_dirs)
+    pol = polarization(options)
+    rows = []
+    for scene in collect_scenes(slc_dir / date, pol):
+        outline = beam_outline(scene)
+        rows.append({**scene, "bounds": footprint_bounds(outline), "covers": covers_aoi(outline, *snwe)})
+    return date, pol, rows
+
+
+def selected_swaths(rows: list[dict], options: dict[str, str]) -> tuple[int, int]:
+    """First and last swath to process."""
+    swaths = [row["swath"] for row in rows if row["covers"]]
+    if not swaths:
+        raise SystemExit("no swath covers the AOI")
+    if all_swaths(options):
+        swaths = [row["swath"] for row in rows]
+    return min(swaths), max(swaths)
+
+
+def dem_snwe(rows: list[dict], starting: int, ending: int) -> str:
+    """Whole-degree S,N,W,E around the footprints of the selected swaths."""
+    bounds = [row["bounds"] for row in rows if starting <= row["swath"] <= ending]
+    south = math.floor(min(b[0] for b in bounds) - DEM_MARGIN)
+    north = math.ceil(max(b[1] for b in bounds) + DEM_MARGIN)
+    west = math.floor(min(b[2] for b in bounds) - DEM_MARGIN)
+    east = math.ceil(max(b[3] for b in bounds) + DEM_MARGIN)
+    return f"{south},{north},{west},{east}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Find ALOS-2 swaths that cover an AOI. With TEMPLATE, write the swath range when it differs.",
+        description="Find ALOS-2 swaths that cover an AOI (alos2Stack.swaths = all: every swath). With TEMPLATE, write the swath range when it differs.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
     parser.add_argument("snwe", metavar="SNWE", help="south,north,west,east")
     parser.add_argument("slc_dir", metavar="SLC_DIR", help="project SLC directory")
     parser.add_argument("template", nargs="?", metavar="TEMPLATE", help="template to update when the swath range differs")
+    parser.add_argument("--dem-snwe", action="store_true", help="print only the whole-degree S,N,W,E around the selected swaths, write nothing")
     args = parser.parse_args(fix_argv(sys.argv[1:] if argv is None else list(argv)))
-
-    south, north, west, east = parse_snwe(args.snwe)
-    slc_dir = Path(args.slc_dir)
-    if not slc_dir.is_dir():
-        raise SystemExit(f"SLC directory not found: {slc_dir}")
-    date_dirs = sorted(path.name for path in slc_dir.iterdir() if path.is_dir() and re.fullmatch(r"\d{6}", path.name))
-    if not date_dirs:
-        raise SystemExit(f"no YYMMDD acquisition directories in {slc_dir}")
 
     template = Path(args.template) if args.template else None
     if template is not None and not template.is_file():
         raise SystemExit(f"template not found: {template}")
     options = template_options(template) if template is not None else {}
-    date = reference_date(options, date_dirs)
-    pol = polarization(options)
-    scenes = collect_scenes(slc_dir / date, pol)
-
-    rows = []
-    for scene in scenes:
-        outline = beam_outline(scene)
-        rows.append({
-            **scene,
-            "bounds": footprint_bounds(outline),
-            "covers": covers_aoi(outline, south, north, west, east),
-        })
+    date, pol, rows = swath_rows(parse_snwe(args.snwe), Path(args.slc_dir), options)
+    if args.dem_snwe:
+        print(dem_snwe(rows, *selected_swaths(rows, options)))
+        return 0
     print(f"date {date}  polarization {pol}")
     print_table(rows)
-
-    covering = [row["swath"] for row in rows if row["covers"]]
-    if not covering:
-        raise SystemExit("no swath covers the AOI")
-    starting, ending = min(covering), max(covering)
+    starting, ending = selected_swaths(rows, options)
     print(f"alos2Stack.startingSwath = {starting}")
     print(f"alos2Stack.endingSwath = {ending}")
     if template is None:

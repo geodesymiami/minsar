@@ -326,6 +326,7 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--skip-mintpy",
         "--skip-miaplpy",
         "--force",
+        "--all-swaths",
     ),
     "optional_unless_dash": ("--suffix",),
     "optional_numeric": ("--delta-lat",),
