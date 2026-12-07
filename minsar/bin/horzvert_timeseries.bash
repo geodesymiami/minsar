@@ -202,7 +202,7 @@ if [[ "$1" == "--help" || "$1" == "-h" ]]; then
 Usage: $SCRIPT_NAME <project_dir_or_file1> <project_dir_or_file2> --ref-lalo LAT LON [options]
 
 Write run_horzvert2timeseries, commands.bash (and on SLURM login, horzvert_timeseries.job). With --submit, run or submit.
-Products go to <site>/<period> or <site>/<period>_<token> (DS, filtDS, PS).
+Products go to <site>/<period> for DS, <site>/<period>_<token> for filtDS and PS.
 
 A miaplpy directory that does not already end in network_* uses the youngest
 network_* subdirectory (newest modification time). A path that already ends
@@ -212,7 +212,7 @@ the miaplpy*/network_* (or mintpy*) directory with the youngest *.he5.
 Options:
       --miaplpy                       For project arguments, search miaplpy*/network_* (default)
       --mintpy                        For project arguments, search mintpy*
-      --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo. Comma-separated runs each type.
+      --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo (default for miaplpy dirs: DS). Comma-separated runs each type.
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
       --ref-lalo LAT LON              Reference point (required); also LAT,LON or --ref-lalo=LAT,LON
@@ -634,6 +634,10 @@ _hv_resolve_input_dir "$DIR_OR_FILE2"
 DIR_OR_FILE2="$REPLY"
 unset -f _hv_resolve_input_dir
 
+if [[ -z "$dataset" ]] && [[ "$(basename "$DIR_OR_FILE1")" == network_* || "$(basename "$DIR_OR_FILE2")" == network_* ]]; then
+    dataset="DS"
+fi
+
 ORIGINAL_DIR="$PWD"
 PROJECT_DIR=$(get_base_projectname "$DIR_OR_FILE1")
 HV_PROJECT_ABS="$ORIGINAL_DIR/$PROJECT_DIR"
@@ -709,14 +713,14 @@ fi
 
 # Output directory (used for --clean, cache check, and finish).
 # Longer mintpy/miaplpy period among the two inputs (must match horzvert_timeseries.py).
-# A dataset token is appended so DS and filtDS do not share this directory.
+# A filtDS or PS token is appended so it does not share the DS directory.
 #   EtnaSenA44/.../miaplpy_Big1_201504_202608 + EtnaSenD124/.../miaplpy_Big1_201504_202607
 #   → Etna/miaplpy_Big1_201504_202608
 #   qqCerroAzulSenA106/.../miaplpy_202501_202610 + token DS
-#   → qqCerroAzul/miaplpy_202501_202610_DS
+#   → qqCerroAzul/miaplpy_202501_202610 (filtDS → miaplpy_202501_202610_filtDS)
 processing_method_dir=$(hv_longest_processing_method_dir "$DIR_OR_FILE1" "$DIR_OR_FILE2")
 [[ -z "$processing_method_dir" ]] && processing_method_dir="mintpy"
-if [[ -n "$HV_DATASET_TOKEN" ]]; then
+if [[ -n "$HV_DATASET_TOKEN" && "$HV_DATASET_TOKEN" != "DS" ]]; then
     processing_method_dir="${processing_method_dir}_${HV_DATASET_TOKEN}"
 fi
 HORZVERT_DIR="${PROJECT_DIR}/${processing_method_dir}"
