@@ -576,7 +576,7 @@ fi
 [[ ${#cli_looks_args[@]} -gt 0 ]] && run_command "set_template_looks.py \"${template_file}\" ${cli_looks_args[*]}"
 # Explicit --<family>.key value options are written last, so they win over the custom options file and the shortcuts.
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
-    run_command "set_template_options.py $(printf '%q ' "$template_file" "${cli_template_options[@]}")"
+    run_command "set_template_options.py -- $(printf '%q ' "$template_file" "${cli_template_options[@]}")"
 fi
 keep_template_date_if_unchanged "$template_file"
 create_template_array "$template_file"
