@@ -207,11 +207,13 @@ Products go to <site>/<period> for DS, <site>/<period>_<token> for filtDS and PS
 A miaplpy directory that does not already end in network_* uses the youngest
 network_* subdirectory (newest modification time). A path that already ends
 in network_* is used as given. A project directory (e.g. AlcedoSenA106) uses
-the miaplpy*/network_* (or mintpy*) directory with the youngest *.he5.
+the miaplpy*/network_* directory with the youngest *.he5, or the mintpy*
+directory if it has no miaplpy results.
 
 Options:
-      --miaplpy                       For project arguments, search miaplpy*/network_* (default)
-      --mintpy                        For project arguments, search mintpy*
+      --miaplpy                       For project arguments, search only miaplpy*/network_*
+      --mintpy                        For project arguments, search only mintpy*
+                                      (default: miaplpy*/network_*, mintpy* if a project has no miaplpy .he5)
       --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo (default for miaplpy dirs: DS). Comma-separated runs each type.
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
@@ -614,7 +616,7 @@ _hv_resolve_input_dir() {
     local stripped
     local product_dir
     stripped=$(hv_strip_trailing_slashes "$original")
-    if ! product_dir=$(hv_youngest_product_dir "$original" "${product_type:-miaplpy}"); then
+    if ! product_dir=$(hv_youngest_product_dir "$original" "${product_type:-auto}"); then
         exit 1
     fi
     if [[ "$product_dir" != "$stripped" ]]; then

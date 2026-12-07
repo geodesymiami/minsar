@@ -46,10 +46,11 @@ hv_append_youngest_network_dir() {
 
 # A project dir (basename not mintpy*, miaplpy* or network_*) becomes the dir
 # holding its youngest .he5: miaplpy*/network_*/ or mintpy*/ per TYPE.
+# TYPE auto: miaplpy, or mintpy when the project has no miaplpy .he5.
 # Other paths are returned unchanged.
 hv_youngest_product_dir() {
     local path type base pattern youngest nd_saved
-    local -a he5_files=()
+    local -a he5_files=() patterns=()
     path=$(hv_strip_trailing_slashes "$1")
     type="$2"
     if [[ -z "$path" || -f "$path" || ! -d "$path" ]]; then
@@ -62,16 +63,20 @@ hv_youngest_product_dir() {
         return 0
     fi
     case "$type" in
-        miaplpy) pattern="miaplpy*/network_*/*.he5" ;;
-        mintpy)  pattern="mintpy*/*.he5" ;;
+        miaplpy) patterns=("miaplpy*/network_*/*.he5") ;;
+        mintpy)  patterns=("mintpy*/*.he5") ;;
+        auto)    patterns=("miaplpy*/network_*/*.he5" "mintpy*/*.he5") ;;
         *) echo "Error: unknown product type: $type" >&2; return 1 ;;
     esac
     nd_saved=$(shopt -p nullglob || true)
     shopt -s nullglob
-    he5_files=("$path"/$pattern)
+    for pattern in "${patterns[@]}"; do
+        he5_files=("$path"/$pattern)
+        [[ ${#he5_files[@]} -gt 0 ]] && break
+    done
     eval "$nd_saved"
     if [[ ${#he5_files[@]} -eq 0 ]]; then
-        echo "Error: no $pattern under $path" >&2
+        echo "Error: no ${patterns[*]} under $path" >&2
         return 1
     fi
     youngest=$(ls -t "${he5_files[@]}" | head -1)
