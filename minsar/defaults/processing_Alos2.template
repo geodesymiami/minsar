@@ -23,8 +23,8 @@ alos2Stack.ionExcludePairs           = auto  #[YYMMDD-YYMMDD,...], auto for none
 alos2Stack.swaths                    = auto  #[auto / all], auto for the swaths that cover the AOI, all for every swath (--all-swaths)
 alos2Stack.startingSwath             = auto  # auto for the swaths that cover the AOI
 alos2Stack.endingSwath               = auto  # auto for the swaths that cover the AOI; set both or neither
-alos2Stack.rangeLooks                = 5  #[int], final range looks, ~60-90 m ground range (far-near swath). ISCE ScanSAR default (auto): 5 = 1 x 5
-alos2Stack.azimuthLooks              = 28  #[multiple of 14], final azimuth looks, ~73 m; pixel ~60-90 by 73 m. ISCE ScanSAR default (auto): 28 = 14 x 2
+alos2Stack.rangeLooks                = 20  #[int], final range looks, ~240-360 m ground range (far-near swath). ISCE ScanSAR default (auto): 5 = 1 x 5
+alos2Stack.azimuthLooks              = 112  #[multiple of 14], final azimuth looks, ~290 m; pixel ~240-360 by 290 m. ISCE ScanSAR default (auto): 28 = 14 x 2
 alos2Stack.unwMethod                 = auto  #[snaphu / whirlwind], auto for whirlwind, unwrapper of the unwrap run file
 alos2Stack.whirlwind.connCompMinCoherence = auto  #[0-1], auto for none; pixels below it get conncomp label 0 and are masked in the unwrapped file
 ######################################################
@@ -52,8 +52,8 @@ mintpy.deramp                        = linear  #[no / linear / quadratic], auto 
 miaplpy.load.autoPath                 = yes   # [yes / no], auto for no, use pre-defined auto path
 miaplpy.load.processor               = isce
 miaplpy.multiprocessing.numProcessor = 40
-miaplpy.inversion.rangeWindow        = 7   # range window size for searching SHPs, auto for 15
-miaplpy.inversion.azimuthWindow      = 25    # azimuth window size for searching SHPs, auto for 15
+miaplpy.inversion.rangeWindow        = 11   # range window size for searching SHPs, auto for 15
+miaplpy.inversion.azimuthWindow      = 77    # azimuth window size for searching SHPs, auto for 15
 miaplpy.inversion.patchSize          = 150  # patch size (n*n) to divide the image for parallel processing, auto for 200
 miaplpy.timeseries.tempCohType       = full     # [full, average], auto for full.
 miaplpy.interferograms.networkType   = delaunay # network
