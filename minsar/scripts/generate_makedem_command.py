@@ -34,7 +34,7 @@ def create_parser():
         description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument('custom_template_file', nargs='?', help='template file with option settings')
-    parser.add_argument('--snwe', metavar='S,N,W,E', help='whole-degree DEM bounds instead of the AOI of the template (ALOS-2 --all-swaths)')
+    parser.add_argument('--snwe', metavar='S,N,W,E', help='whole-degree DEM bounds instead of the AOI of the template (ALOS-2: the processed swaths)')
     parser.add_argument('--finalize-wbd', metavar='WBD', help='recode a sardem NASA_WATER mask to ISCE wbd values and write .xml and .vrt')
     return parser.parse_args()
 

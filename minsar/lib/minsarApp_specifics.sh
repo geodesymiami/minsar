@@ -243,11 +243,10 @@ function check_linked_alos2_stack() {
 }
 
 ###########################################
-# --all-swaths (alos2Stack.swaths = all): DEM over all swaths, so later --stack projects of other AOIs have heights.
-# Prints --snwe=S,N,W,E for generate_makedem_command.py, or nothing.
+# ALOS-2: DEM over the swaths to process (whole frame length), not only the AOI, so every processed pixel has a height.
+# Prints --snwe=S,N,W,E for generate_makedem_command.py, or nothing for other platforms.
 function alos2_dem_snwe_opt() {
     platform_is_alos2 "$platform_str" || return 0
-    [[ "${template[alos2Stack.swaths]:-auto}" == "all" ]] || return 0
     local snwe dem_snwe
     snwe=$(alos2_snwe_from_template) || return 1
     dem_snwe=$(get_alos2_swaths.py "$snwe" "$WORK_DIR/SLC" "$template_file" --dem-snwe | tail -1) || return 1
