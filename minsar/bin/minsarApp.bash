@@ -56,6 +56,7 @@ helptext="                                                                      
                          when its swaths cover at least 40% of the AOI; otherwise links only its SLC and processes the swaths of the AOI \n\
    --force               with --stack: use the stack also when its swaths cover less than 40% of the AOI \n\
    --all-swaths          ALOS-2: process all swaths, not only those of the AOI (alos2Stack.swaths = all), for later --stack projects \n\
+   --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes) \n\
    --mintpy-subset       limit MintPy to the AOI (mintpy.subset.lalo = miaplpy.subset.lalo); default: all that ISCE processed \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
@@ -410,6 +411,10 @@ do
             ;;
         --all-swaths)
             cli_template_options+=("alos2Stack.swaths" "all")
+            shift
+            ;;
+        --crop-azimuth)
+            cli_template_options+=("alos2Stack.cropAzimuth" "yes")
             shift
             ;;
         --range-window|--azimuth-window)

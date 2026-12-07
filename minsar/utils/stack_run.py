@@ -4,6 +4,7 @@
 # based on stackSentinel.py
 #####################################
 import os
+import shlex
 import sys
 import subprocess
 from argparse import Namespace
@@ -62,6 +63,16 @@ def _alos2_swath_property(template, key):
         return str(int(value))
     except ValueError as exc:
         raise RuntimeError(f'{key} must be an integer, got {value!r}') from exc
+
+
+def _alos2_crop_command(template, template_file, work_dir):
+    """crop_alos2_dates.py for alos2Stack.cropAzimuth = yes (--crop-azimuth), else None."""
+    value = str(template.get('alos2Stack.cropAzimuth', 'auto')).strip().lower()
+    if value in ('', 'auto', 'none', 'no', 'false'):
+        return None
+    if value not in ('yes', 'true'):
+        raise RuntimeError(f'alos2Stack.cropAzimuth must be yes or no, got {value!r}')
+    return f'crop_alos2_dates.py {shlex.quote(os.path.abspath(template_file))} --work-dir {shlex.quote(os.path.abspath(work_dir))}'
 
 
 def _alos2_excluded_dates(template):
@@ -338,5 +349,6 @@ class CreateRun:
         write_alos2_run_files(command_dir, run_dir, self.work_dir,
                               unwrap_method=self.inps.template.get('alos2Stack.unwMethod', 'auto'),
                               ion_exclude_pairs=self.inps.template.get('alos2Stack.ionExcludePairs', 'auto'),
-                              whirlwind_conncomp_min_coherence=self.inps.template.get('alos2Stack.whirlwind.connCompMinCoherence', 'auto'))
+                              whirlwind_conncomp_min_coherence=self.inps.template.get('alos2Stack.whirlwind.connCompMinCoherence', 'auto'),
+                              after_read_command=_alos2_crop_command(self.inps.template, self.inps.custom_template_file, self.work_dir))
 

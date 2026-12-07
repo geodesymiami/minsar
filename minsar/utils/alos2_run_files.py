@@ -61,9 +61,9 @@ class Step:
 
 
 def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto", ion_exclude_pairs=None,
-                          whirlwind_conncomp_min_coherence=None):
+                          whirlwind_conncomp_min_coherence=None, after_read_command=None):
     """Write the run files and, where a task cds more than once, a bash file per task."""
-    planned = plan_alos2_run_files(alos2_cmds, unwrap_method, ion_exclude_pairs, whirlwind_conncomp_min_coherence)
+    planned = plan_alos2_run_files(alos2_cmds, unwrap_method, ion_exclude_pairs, whirlwind_conncomp_min_coherence, after_read_command)
     run_dir = Path(run_dir)
     work_dir = Path(work_dir)
     tasks_dir = run_dir / "tasks"
@@ -90,9 +90,11 @@ def write_alos2_run_files(alos2_cmds, run_dir, work_dir, unwrap_method="auto", i
     return written
 
 
-def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=None, whirlwind_conncomp_min_coherence=None):
+def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=None, whirlwind_conncomp_min_coherence=None,
+                         after_read_command=None):
     """Return (run-file stem, [(key or None, shell lines), ...]) in plan order.
 
+    after_read_command (e.g. crop_alos2_dates.py for --crop-azimuth) ends the run_01 task, after compute_burst_sync.py.
     unwrap_method whirlwind (also auto) calls unwrap_whirlwind.py (MinSAR addition) in place of unwrap_snaphu.py;
     whirlwind_conncomp_min_coherence goes to its -conncomp_min_coherence.
     A cmd_3.sh with ionosphere commands selects the ionosphere layout; ion_exclude_pairs go to ion_ls.py -exc_pair.
@@ -122,6 +124,8 @@ def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=Non
             tasks = [(key, [line.replace("unwrap_snaphu.py", whirlwind_command) for line in body]) for key, body in tasks]
         if exclude_pairs and "ion_ls.py" in programs:
             tasks = [(key, [_add_exclude_pairs(line, exclude_pairs) for line in body]) for key, body in tasks]
+        if after_read_command and "read_data.py" in programs:
+            tasks = [(key, body + [after_read_command]) for key, body in tasks]
         planned.append((name, tasks))
     unused = [step.program for step in steps if not step.used]
     if unused:
