@@ -1050,7 +1050,7 @@ if [[ $jobfiles_flag == "1" ]]; then
             exit 0
         elif [[ $stack_status != "0" ]]; then
             [[ $stack_status == "1" ]] && echo "Existing stack is incomplete, creating new stack: $WORK_DIR/missing_stack_files.txt" | tee -a log
-            run_command "run_clean_dir.bash $PWD --runfiles --ifgram --mintpy --miaplpy"
+            run_command "run_clean_dir.bash $PWD --runfiles --ifgram"
         else
             stack_update_flag=1
             stack_reference_date=$(get_reference_date)
@@ -1069,7 +1069,7 @@ if [[ $jobfiles_flag == "1" ]]; then
             reference_date_opt="--reference-date $stack_reference_date"
         fi
     else
-        run_command "run_clean_dir.bash $PWD --runfiles --ifgram --mintpy --miaplpy"
+        run_command "run_clean_dir.bash $PWD --runfiles --ifgram"
     fi
 
     if [[ $template_file =~ (Tsx|Csk|Env) ]]; then
