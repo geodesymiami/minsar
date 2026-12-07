@@ -3,7 +3,8 @@
 # Resolves paths, writes script-style run_horzvert2timeseries, optionally executes it.
 #
 # Flow:
-#   Step 0: Parse options and resolve file paths (files as-is; a miaplpy dir
+#   Step 0: Parse options and resolve file paths (files as-is; a project dir
+#           gets its miaplpy/mintpy dir with the youngest *.he5; a miaplpy dir
 #           that does not end in network_* gets the youngest network_* dir;
 #           dirs -> radar S1*.he5)
 #   Step 0b: Cache check (skip compute steps in run file when fresh)
@@ -198,16 +199,19 @@ horzvert_timeseries_main() {
 local -a hv_cmdline=("$@")
 if [[ "$1" == "--help" || "$1" == "-h" ]]; then
     helptext="
-Usage: $SCRIPT_NAME <file_or_dir1> <file_or_dir2> --ref-lalo LAT LON [options]
+Usage: $SCRIPT_NAME <project_dir_or_file1> <project_dir_or_file2> --ref-lalo LAT LON [options]
 
 Write run_horzvert2timeseries, commands.bash (and on SLURM login, horzvert_timeseries.job). With --submit, run or submit.
 Products go to <site>/<period> or <site>/<period>_<token> (DS, filtDS, PS).
 
 A miaplpy directory that does not already end in network_* uses the youngest
 network_* subdirectory (newest modification time). A path that already ends
-in network_* is used as given.
+in network_* is used as given. A project directory (e.g. AlcedoSenA106) uses
+the miaplpy*/network_* (or mintpy*) directory with the youngest *.he5.
 
 Options:
+      --miaplpy                       For project arguments, search miaplpy*/network_* (default)
+      --mintpy                        For project arguments, search mintpy*
       --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo. Comma-separated runs each type.
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
@@ -240,6 +244,7 @@ Options:
       --debug                         set -x
 
 Examples:
+$SCRIPT_NAME AlcedoSenA106 AlcedoSenD128 --miaplpy --lat-step 0.0002 --ref-lalo -0.39912 -91.13622 --save-qgis --submit
 $SCRIPT_NAME ChilesSenD142/mintpy ChilesSenA120/mintpy --ref-lalo 0.649 -77.878
 $SCRIPT_NAME hvGalapagosSenD128/mintpy hvGalapagosSenA106/mintpy --ref-lalo -0.81 -91.190 --no-insarmaps
 $SCRIPT_NAME hvGalapagosSenD128/miaplpy/network_single_reference hvGalapagosSenA106/miaplpy/network_single_reference --ref-lalo -0.81 -91.190 --no-ingest-los
@@ -276,6 +281,7 @@ ingest_insarmaps_flag=1
 compute_parallel_flag=1
 ingest_parallel_flag=0
 save_qgis_mode=""
+product_type=""
 submit_flag=0
 upload_flag=1
 upload_explicit=0
@@ -404,6 +410,14 @@ do
                 exit 1
             }
             save_qgis_mode="geo"
+            shift
+            ;;
+        --miaplpy|--mintpy)
+            [[ -n "$product_type" ]] && {
+                echo "Error: use only one of --miaplpy or --mintpy" >&2
+                exit 1
+            }
+            product_type="${key#--}"
             shift
             ;;
         --submit|-s)
@@ -598,8 +612,16 @@ DIR_OR_FILE2="${positional[1]}"
 _hv_resolve_input_dir() {
     local original="$1"
     local stripped
+    local product_dir
     stripped=$(hv_strip_trailing_slashes "$original")
-    if ! REPLY=$(hv_append_youngest_network_dir "$original"); then
+    if ! product_dir=$(hv_youngest_product_dir "$original" "${product_type:-miaplpy}"); then
+        exit 1
+    fi
+    if [[ "$product_dir" != "$stripped" ]]; then
+        echo "Using dir: $product_dir"
+        stripped="$product_dir"
+    fi
+    if ! REPLY=$(hv_append_youngest_network_dir "$product_dir"); then
         exit 1
     fi
     if [[ "$REPLY" != "$stripped" ]]; then

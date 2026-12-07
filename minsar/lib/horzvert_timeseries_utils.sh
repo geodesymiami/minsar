@@ -44,6 +44,40 @@ hv_append_youngest_network_dir() {
     printf '%s' "$path"
 }
 
+# A project dir (basename not mintpy*, miaplpy* or network_*) becomes the dir
+# holding its youngest .he5: miaplpy*/network_*/ or mintpy*/ per TYPE.
+# Other paths are returned unchanged.
+hv_youngest_product_dir() {
+    local path type base pattern youngest nd_saved
+    local -a he5_files=()
+    path=$(hv_strip_trailing_slashes "$1")
+    type="$2"
+    if [[ -z "$path" || -f "$path" || ! -d "$path" ]]; then
+        printf '%s' "$path"
+        return 0
+    fi
+    base=$(basename "$path")
+    if [[ "$base" == mintpy* || "$base" == miaplpy* || "$base" == network_* ]]; then
+        printf '%s' "$path"
+        return 0
+    fi
+    case "$type" in
+        miaplpy) pattern="miaplpy*/network_*/*.he5" ;;
+        mintpy)  pattern="mintpy*/*.he5" ;;
+        *) echo "Error: unknown product type: $type" >&2; return 1 ;;
+    esac
+    nd_saved=$(shopt -p nullglob || true)
+    shopt -s nullglob
+    he5_files=("$path"/$pattern)
+    eval "$nd_saved"
+    if [[ ${#he5_files[@]} -eq 0 ]]; then
+        echo "Error: no $pattern under $path" >&2
+        return 1
+    fi
+    youngest=$(ls -t "${he5_files[@]}" | head -1)
+    dirname "$youngest" | tr -d '\n'
+}
+
 # Strip trailing slashes so a file path like foo.he5/ is treated as a file.
 # Bash [[ -f foo.he5/ ]] is false even when foo.he5 exists, which would send
 # the path into directory HE5 selection and fail.
