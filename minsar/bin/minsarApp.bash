@@ -53,6 +53,8 @@ helptext="                                                                      
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
    --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
    --stack PROJECT       ALOS-2: run MiaplPy for the AOI on the processed stack of PROJECT (links SLC, dates_resampled, baseline) \n\
+                         when its swaths cover at least 40% of the AOI \n\
+   --force               with --stack: use the stack also when its swaths cover less than 40% of the AOI \n\
    --mintpy-subset       limit MintPy to the AOI (mintpy.subset.lalo = miaplpy.subset.lalo); default: all that ISCE processed \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
@@ -157,7 +159,7 @@ else
     template_print_name="$template_file"
 fi
 echo "#############################################################################################" | tee -a "${WORK_DIR}"/log
-echo "# $("${MINSAR_HOME}/minsar/scripts/minsar_version.bash" --one-line 2>/dev/null || echo "minsar unknown")" | tee -a "${WORK_DIR}"/log
+echo "# $("${MINSAR_HOME}/minsar/scripts/minsar_version.bash" --one-line 2>/dev/null || echo "minsar unknown")" >> "${WORK_DIR}"/log
 # AOI runs re-exec with the template path. Log the command the user typed.
 if [[ -n "${cli_command_aoi:-}" ]]; then
     log_invocation="$cli_command_aoi"
@@ -215,6 +217,7 @@ no_mintpy_cli_flag=0
 skip_mintpy_flag=0
 skip_miaplpy_flag=0
 stack_project=""
+stack_force_opt=""
 
 srun_cmd="srun -n1 -N1 -A $JOBSCHEDULER_PROJECTNAME -p $QUEUENAME  -t 00:25:00 "
 ##################################
@@ -350,6 +353,10 @@ do
             [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: --stack requires a project name." >&2; exit 1; }
             stack_project="$2"
             shift 2
+            ;;
+        --force)
+            stack_force_opt="--force"
+            shift
             ;;
         --download-method)
             download_method=$2
@@ -799,7 +806,7 @@ export MINSAR_DOWNLOAD_DIR="$download_dir"
 
 if [[ -n "$stack_project" ]]; then
     platform_is_alos2 "$platform_str" || { echo "USER ERROR: --stack is for ALOS-2 only." >&2; exit 1; }
-    link_alos2_stack "$stack_project" || exit 1
+    link_alos2_stack "$stack_project" "$stack_force_opt" || exit 1
 fi
 
 # set preprocess_flag for Sentinel-1

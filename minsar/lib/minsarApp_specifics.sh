@@ -216,9 +216,9 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
-# --stack PROJECT: link the processed alosStack of PROJECT when its swaths cover miaplpy.subset.lalo.
+# --stack PROJECT: link the processed alosStack of PROJECT when its swaths cover miaplpy.subset.lalo. $2: --force or empty.
 function link_alos2_stack() {
-    link_alos2_stack.py "$template_file" "$1"
+    link_alos2_stack.py "$template_file" "$1" $2
 }
 
 ###########################################

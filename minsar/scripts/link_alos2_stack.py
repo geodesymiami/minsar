@@ -19,13 +19,14 @@ from minsar.scripts.check_alos2_swath_aoi import rough_percent
 from minsar.scripts.prep_alos2_slc_for_miaplpy import image_size, subset_snwe, xml_value
 
 LINKED_NAMES = ("SLC", "dates_resampled", "baseline", "alosStack.xml")
-MINIMUM_COVER = 0.8                # of the AOI inside the processed swaths
+MINIMUM_COVER = 0.4                # of the AOI inside the processed swaths (--force: any part)
 OUTLINE_ROWS = 200                 # rows sampled for the footprint outline
 
 EPILOG = """
 Examples:
   link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template GrahamAlos2D169
   link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template GrahamAlos2D169 --check-only
+  link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template GrahamAlos2D169 --force
   link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template $SCRATCHDIR/GrahamAlos2D169 --work-dir $SCRATCHDIR/BoulderCreek2Alos2D169
 """
 
@@ -38,6 +39,7 @@ def create_parser():
     parser.add_argument("project", metavar="PROJECT", help="processed project: name in $SCRATCHDIR or directory")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd(), help="project directory to link into (default: current directory)")
     parser.add_argument("--check-only", action="store_true", help="print the coverage, link nothing")
+    parser.add_argument("--force", action="store_true", help=f"link also when the swaths cover less than {MINIMUM_COVER * 100:.0f}%% of the AOI")
     return parser
 
 
@@ -114,7 +116,7 @@ def main(argv=None):
         share = footprint(lat_file, lat_file.with_suffix(".lon")).intersection(aoi).area / aoi.area
         print(f"AOI {south:g}:{north:g},{west:g}:{east:g}: about {rough_percent(share)}% inside the processed swaths of {stack.name} "
               f"(swath {', '.join(swaths)})")
-        if share < MINIMUM_COVER:
+        if share == 0 or (share < MINIMUM_COVER and not args.force):
             print(f"Process this area fully: minsarApp.bash {args.template}")
             return 1
         if args.check_only:
