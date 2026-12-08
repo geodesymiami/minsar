@@ -40,9 +40,8 @@ helptext="                                                                      
    --start STEP          start processing at the named step [default: download]. \n\
    --end STEP, --stop STEP                                                       \n\
    --dostep STEP         run processing at the named step only                   \n\
-   --download-method {slc | SLC, slc-unpack, slc-unpack-login, burst | BURST, burst2safe, burst2stack, ssara-slc, ssara-bash, ssara-python} (default: burst2stack, for ALOS-2 slc-unpack-login; burst downloads into BURST, full SLCs into SLC) \n\
-                                 slc-unpack-login (ALOS-2 default): unpacks each granule as soon as it is downloaded, on the login node (about 3x faster than a job, no queue wait, no walltime); restartable, timing in SLC_ORIG/download_timing.txt \n\
-                                 slc-unpack (ALOS-2): same, but run as a job (compute nodes download at about 110 MiB/s in total; see docs/download_alos2.md) \n\
+   --download-method {slc, burst, burst2safe, ssara-bash, ssara-python}  full SLCs into SLC (ALOS-2: SLC_ORIG, each granule unpacked after its download), bursts into BURST (default: burst, for ALOS-2 slc) \n\
+   --download-node {login, job}  login: download in this shell, job: download as a job (default: login for slc, job for burst); timing in <download dir>/download_timing.txt \n\
    --delta-lat [DEG]     download larger error (default 0; bare --delta-lat: 0.2) \n\
    --minsar.excludeDates | --exclude-dates DATES  exclude YYYYMMDD scenes (comma-separated; merges with template) \n\
    --start-date DATE | --end-date DATE   YYYYMMDD, YYYY-MM-DD or auto. Dates of the stage where processing starts; the omitted side keeps the template value \n\
@@ -201,7 +200,7 @@ miaplpy_flag=0
 
 download_method="burst2stack"
 download_method_cli_flag=0
-slc_unpack_login_flag=0
+download_node=""
 delta_lat=0
 ingest_suffix_tag=""
 ingest_suffix_opt=""
@@ -365,6 +364,10 @@ do
             download_method_cli_flag=1
             shift 2
             ;;
+        --download-node)
+            download_node=$2
+            shift 2
+            ;;
         --delta-lat)
             # Consume numeric next arg if present; without arg (only --delta-lat) uses 0.2.
             if [[ $# -ge 2 ]] && [[ "$2" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
@@ -465,22 +468,7 @@ esac
 done
 set -- "${POSITIONAL[@]}" # restore positional parameters
 
-# slc/SLC: full SLC products in SLC/. burst/BURST: burst2stack products in BURST/.
-case "$(printf '%s' "$download_method" | tr '[:upper:]' '[:lower:]')" in
-    slc)
-        download_method="slc"
-        ;;
-    slc-unpack|slc_unpack)
-        download_method="slc-unpack"
-        ;;
-    slc-unpack-login|slc_unpack_login)
-        download_method="slc-unpack"
-        slc_unpack_login_flag=1
-        ;;
-    burst)
-        download_method="burst2stack"
-        ;;
-esac
+check_download_method_and_node
 
 # AOI runs write the template under AUTO_TEMPLATES. A hand-maintained $TE template is left as written.
 if [[ "$template_file" == *AUTO_TEMPLATE* ]]; then
@@ -780,13 +768,8 @@ fi
 
 if platform_is_alos2 "$platform_str"; then
     download_dir="$WORK_DIR/SLC_ORIG"
-    if [[ $download_method_cli_flag == "0" && $download_method == "burst2stack" ]]; then
-        # default for ALOS-2: download and unpack on the login node (docs/download_alos2.md)
-        download_method="slc-unpack"
-        slc_unpack_login_flag=1
-    elif [[ $download_method != "slc-unpack" ]]; then
-        download_method="slc"
-    fi
+    # every granule is unpacked into SLC/YYMMDD as soon as it is downloaded (docs/download_alos2.md)
+    [[ $download_method != "remote_data_dir" ]] && download_method="slc-unpack"
 elif platform_is_nisar "$platform_str"; then
     set_nisar_gunw_steps
 elif [[ $platform_str =~ COSMO-SKYMED|TERRASAR-X|ENVISAT ]]; then
@@ -813,6 +796,7 @@ else
     esac
 fi
 export MINSAR_DOWNLOAD_DIR="$download_dir"
+set_default_download_node
 
 # set preprocess_flag for Sentinel-1
 if [[ $preprocess_flag == "1" && $platform_str == *"SENTINEL-1"*  ]]; then
@@ -855,7 +839,7 @@ if [[ -v template[${search_prefix}.endDate] && "${template[${search_prefix}.endD
     orbit_download_flag=0
 fi
 
-echo "Switches: platform: <$platform_str> download_method: <$download_method> download_dir: <$download_dir> burst_download: <$burst_download_flag>  chunks: <$chunks_flag>"
+echo "Switches: platform: <$platform_str> download_method: <$download_method> download_node: <$download_node> download_dir: <$download_dir>  chunks: <$chunks_flag>"
 echo "Flags for processing steps:"
 echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps"
 echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag"
@@ -873,28 +857,18 @@ sleep 5
 if [[ $download_flag == "1" ]]; then
 
     echo "Running.... generate_download_command.py $template_file --delta-lat $delta_lat --delta-lon 0.0"
-    run_command "generate_download_command.py $template_file --delta-lat $delta_lat --delta-lon 0.0"
+    run_command "generate_download_command.py $template_file --delta-lat $delta_lat --delta-lon 0.0 --download-node $download_node"
 
     mkdir -p $download_dir
 
     if [[ $download_method == "burst2safe" ]]; then
         run_command "./download_burst2safe.sh  2>out_download_burst2safe.e 1>out_download_burst2safe.o"
     elif [[ "$download_method" == "burst2stack" ]]; then
-        run_command "cmd2jobfile.py ./download_burst2stack.sh --submit"
+        run_download_script download_burst2stack.sh
     elif [[ "$download_method" == "slc" ]]; then
-        run_command "./download_slc.sh 2>out_download_slc.e 1>out_download_slc.o"
+        run_download_script download_slc.sh
     elif [[ "$download_method" == "slc-unpack" ]]; then
-        if ! platform_is_alos2 "$platform_str"; then
-            echo "ERROR: --download-method slc-unpack is only available for ALOS-2, Exiting"
-            exit 1
-        fi
-        # one job: every granule is unpacked into SLC/YYMMDD as soon as it is downloaded.
-        # Restartable: a rerun skips finished granules and resumes interrupted downloads.
-        if [[ $slc_unpack_login_flag == "1" ]]; then
-            run_command "./download_slc_unpack.sh 2>out_download_slc_unpack.e 1>out_download_slc_unpack.o"
-        else
-            run_command "cmd2jobfile.py ./download_slc_unpack.sh --submit"
-        fi
+        run_download_script download_slc_unpack.sh
     elif [[ $download_method == "gunw" ]]; then
         run_command "./download_gunw.sh 2>out_download_gunw.e 1>out_download_gunw.o"
     elif [[ $download_method == "ssara-python" ]]; then
@@ -902,7 +876,7 @@ if [[ $download_flag == "1" ]]; then
         cmd=$(cat ../download_ssara_python.cmd)
         run_command "$cmd"
         cd ..
-    elif [[ $download_method == "ssara-bash" || $download_method == "ssara" ]]; then
+    elif [[ $download_method == "ssara-bash" ]]; then
         cd $download_dir
         cmd=$(cat ../download_ssara_bash.cmd)
         run_command "$cmd"

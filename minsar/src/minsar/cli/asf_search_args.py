@@ -65,7 +65,7 @@ def create_parser(iargs=None, namespace=None):
                         help='Keep only the lowest-numbered frame whose footprint fully covers the search area\n'
                              '(ALOS-2: one frame per date instead of every frame that touches the AOI)')
     parser.add_argument('--platform', nargs='?', default='S1', metavar='SENTINEL1, ALOS2, NISAR', help='Platform to search')
-    parser.add_argument('--parallel', type=int, default=6, help='Number of parallel downloads (Default: 1)')
+    parser.add_argument('--parallel', type=int, default=6, help='Number of parallel downloads (Default: 6)')
     parser.add_argument('--print', dest='print', action='store_true', help='Print the whole search results')
     parser.add_argument('--download', action='store_true', help='Download the data')
     parser.add_argument('--dir', metavar='FOLDER', help='Specify path to download the data, if not specified, the data will be downloaded in SCRATCHDIR directory')
@@ -73,6 +73,7 @@ def create_parser(iargs=None, namespace=None):
                         help='Command run on each file as soon as its download is complete ({} = file path).\n'
                              'Restartable: finished files are skipped, interrupted downloads are resumed;\n'
                              'timing goes to <dir>/download_timing.txt')
+    parser.add_argument('--timing', action='store_true', help='Restartable download with timing in <dir>/download_timing.txt (as --post-download-cmd, no command)')
     parser.add_argument('--exclude-season', metavar='MMDD-MMDD', default=None, help='Exclude scenes in a recurring inclusive seasonal window (supports year wrap), e.g. 1005-0320')
 
     if isinstance(iargs, argparse.Namespace):
@@ -391,7 +392,7 @@ def main(iargs=None, namespace=None):
         if not result_list:
             print("Done")
             return result_list
-        if inps.post_download_cmd:
+        if inps.post_download_cmd or inps.timing:
             from minsar.utils.granule_pipeline import run_pipeline
             unfinished = run_pipeline(result_list, inps.dir, inps.post_download_cmd, inps.parallel, asf.ASFSession)
             if unfinished:

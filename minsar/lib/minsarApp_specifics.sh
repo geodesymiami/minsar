@@ -702,6 +702,47 @@ function print_summary() {
 }
 
 ###########################################
+# --download-method and --download-node as given on the command line; burst is burst2stack internally.
+function check_download_method_and_node() {
+    if [[ $download_method_cli_flag == "1" ]]; then
+        case "$download_method" in
+            slc|burst2safe|ssara-bash|ssara-python) ;;
+            burst) download_method="burst2stack" ;;
+            *)
+                echo "ERROR: Unknown download method <$download_method> (slc, burst, burst2safe, ssara-bash, ssara-python), Exiting"
+                exit 1
+                ;;
+        esac
+    fi
+    if [[ -n $download_node && $download_node != "login" && $download_node != "job" ]]; then
+        echo "ERROR: Unknown download node <$download_node> (login, job), Exiting"
+        exit 1
+    fi
+}
+
+###########################################
+# Full SLCs download on the login node, bursts in a job. burst2safe: where the bursts are packed.
+function set_default_download_node() {
+    [[ -n $download_node ]] && return 0
+    case "$download_method" in
+        slc|slc-unpack) download_node="login" ;;
+        *) download_node="job" ;;
+    esac
+}
+
+###########################################
+# login: run the download script in this shell; job: submit it and wait.
+function run_download_script() {
+    local script="$1"
+    local name="${script%.sh}"
+    if [[ $download_node == "login" ]]; then
+        run_command "./$script 2>out_$name.e 1>out_$name.o"
+    else
+        run_command "cmd2jobfile.py ./$script --submit"
+    fi
+}
+
+###########################################
 function run_command() {
     local cmd="$*"
 

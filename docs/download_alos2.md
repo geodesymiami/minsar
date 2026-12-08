@@ -1,6 +1,6 @@
 # Downloading ALOS-2 ScanSAR data: login node or SLURM job?
 
-**Recommendation: download on the login node** (`--download-method slc-unpack-login`,
+**Recommendation: download on the login node** (`--download-node login`,
 the default for ALOS-2 in `minsarApp.bash`).
 On Stampede3 a login node downloads about three times faster than a compute node,
 and there is no queue wait and no walltime limit.
@@ -58,7 +58,7 @@ total rate and elapsed time cannot be derived for them.
 ## How to download
 
 - Use `minsarApp.bash <template>`; for ALOS-2 it downloads on the login node by default
-  (same as `--download-method slc-unpack-login`). Keep `--parallel=6`.
+  (same as `--download-node login`). Keep `--parallel=6`.
 - Run it inside `screen` or `tmux` (or with `nohup`) so that a dropped connection does
   not stop it. If it is interrupted, rerun the same command: finished granules are
   skipped and partial ones are resumed.
@@ -70,7 +70,19 @@ total rate and elapsed time cannot be derived for them.
 
 ## If it has to run as a job
 
-- Use `--download-method slc-unpack`, but not in `skx-dev` for more than about
+- Use `--download-node job`, but not in `skx-dev` for more than about
   10 granules. Use a queue with a longer walltime, or split the date range.
 - Plan for 110 MiB/s in total: about 9 minutes per granule, 2.5–3 hours for 18 granules.
 - A failed or timed-out job can simply be resubmitted; it resumes where it stopped.
+
+## Sentinel-1
+
+`--download-node {login,job}` also applies to Sentinel-1 (`--download-method slc` or `burst`).
+Defaults: `slc` on the login node, `burst` as a job. Both write `download_timing.txt` in the
+download directory, in the layout used for ALOS-2:
+
+- `SLC/download_timing.txt`: one line per SLC zip; no unpack, so `unpack_s` is `-`.
+- `BURST/download_timing.txt`: one line per date, read from `burst2stack_YYYYMMDD.e`.
+  `download_s` is the burst download, `unpack_s` the SAFE creation, `GB` the size of the
+  burst GeoTIFFs. `burst_download.bash` runs `30 / bursts-per-date` dates at once
+  (17 bursts per date: one date at a time).

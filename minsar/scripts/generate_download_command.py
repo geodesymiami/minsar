@@ -82,6 +82,7 @@ def create_parser():
     parser.add_argument('--triplets', dest='triplets_flag', action='store_true', default=True, help='uploads numTriNonzeroIntAmbiguity.h5')
     parser.add_argument('--delta-lat', dest='delta_lat', default=0.1, type=float, help='delta to add to latitude from boundingBox field, default is 0.1')
     parser.add_argument('--delta-lon', dest='delta_lon', default=0.1, type=float, help='delta to add to longitude from boundingBox field, default is 0.1')
+    parser.add_argument('--download-node', dest='download_node', choices=['login', 'job'], default='job', help='login: pack_bursts.sh packs on this node; job: as jobs (default)')
     parser.add_argument('--exclude-season', dest='exclude_season', type=str,
                              help='exclude recurring MMDD-MMDD window from ASF results, e.g. 1005-0320')
 
@@ -214,13 +215,14 @@ def generate_download_command(template,inps):
         if is_alos2:
             download_line = _join_cmd(download_args)
         else:
-            download_line = _join_cmd(['asf_download.sh'] + download_args[1:])
+            # --timing: restartable download, speed per file in SLC/download_timing.txt
+            download_line = _join_cmd(['asf_download.sh'] + download_args[1:] + ['--timing'])
         f.write("#!/usr/bin/env bash\n")
         f.write(download_line + '\n')
         f.write(f"check_download.py $PWD/{asf_download_dir} --delete\n")
         f.write(download_line + '\n')
 
-    # create download_slc_unpack.sh (slc-unpack method, ALOS-2: each granule is unpacked as soon as it is
+    # create download_slc_unpack.sh (slc method of ALOS-2: each granule is unpacked as soon as it is
     # downloaded; restartable, see minsar/utils/granule_pipeline.py)
     if is_alos2:
         unpack_cmd = f'uncompress_and_rename_data.py {{}} --output-dir {slc_dir} --alos-stack'
@@ -253,7 +255,8 @@ def generate_download_command(template,inps):
         f.write("#!/usr/bin/env bash\n")
         f.write("set -e\n")
         f.write(' '.join(['bursts_to_burst2safe_jobfile.py', burst_dir]) + '\n')
-        f.write(' '.join(['run_workflow.bash', '--jobfile', f'{inps.work_dir}/{burst_dir}/run_01_burst2safe', '--no-check-job-outputs']) + '\n')
+        backend_opt = ['--backend', 'local'] if inps.download_node == 'login' else []
+        f.write(' '.join(['run_workflow.bash', '--jobfile', f'{inps.work_dir}/{burst_dir}/run_01_burst2safe', '--no-check-job-outputs'] + backend_opt) + '\n')
         f.write(' '.join(['check_burst2safe_job_outputs.py', burst_dir]) + '\n')
         f.write(f"if [[ -s {burst_dir}/run_01_burst2safe_timeout_0 ]]; then\n")
         f.write(f"    rerun_burst2safe.sh {burst_dir}/run_01_burst2safe_timeout_0.job\n")

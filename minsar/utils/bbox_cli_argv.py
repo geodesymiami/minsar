@@ -299,6 +299,7 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--miaplpy-step",
         "--sleep",
         "--download-method",
+        "--download-node",
         "--minsar.excludeDates",
         "--exclude-dates",
         "--miaplpy.load.startDate",

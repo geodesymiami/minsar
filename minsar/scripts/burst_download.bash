@@ -30,7 +30,7 @@ usage() {
     echo "  --work-dir DIR        Work directory (default: .)"
     echo "  --slc-dir DIR         SLC directory (default: SLC)"
     echo "  --dir DIR             Same as --slc-dir"
-    echo "  --parallel N          Max parallel burst2stack jobs (default: 20)"
+    echo "  --parallel N          Bursts in download at once: N / bursts-per-date burst2stack runs (default: 30)"
     echo "  --skip-listing        Skip asf_download --print; use existing asf_burst_listing.txt"
     echo "  --no-check-bursts-includeAOI  Skip check_if_bursts_includeAOI.py and AOI pruning"
     echo "  --no-check-subswath-coverage  Skip subswath/burst-count repair after burst2stack"
@@ -181,6 +181,16 @@ if [[ $standalone_mode -eq 0 ]]; then
 fi
 
 mkdir -p "$slc_dir"
+
+# download_timing.txt: one block per run, also when the run ends early
+timing_since=$(date +%s)
+timing_written=0
+write_download_timing() {
+    [[ $timing_written -eq 1 ]] && return 0
+    timing_written=1
+    write_burst_download_timing.py "$slc_dir" --since "$timing_since" || true
+}
+trap write_download_timing EXIT
 
 # 1. Run ASF listing (unless --skip-listing)
 if [[ $skip_listing -eq 0 ]]; then
@@ -840,6 +850,9 @@ if [[ -s "$failures_file" ]]; then
 else
     echo "Done."
 fi
+
+# before the pruning removes burst GeoTIFFs (their size is the GB column)
+write_download_timing
 
 # 12. AOI coverage pruning: after all burst2stack runs completed, drop dates whose
 # burst GeoTIFF footprints do not fully cover the AOI bbox.
