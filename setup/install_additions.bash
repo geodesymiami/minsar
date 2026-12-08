@@ -107,6 +107,8 @@ ln -sf $MINSAR_HOME/additions/isce2/contrib/stack/stripmapStack/unpackFrame_ENV_
 ln -sf $MINSAR_HOME/additions/isce2/contrib/stack/stripmapStack/unpackFrame_ENV.py $MINSAR_HOME/tools/miniforge3/envs/minsar/share/isce2/stripmapStack
 ln -sf $MINSAR_HOME/additions/isce2/contrib/stack/stripmapStack/referenceStackCopy.py $MINSAR_HOME/tools/miniforge3/envs/minsar/share/isce2/stripmapStack
 ln -sf $MINSAR_HOME/additions/isce2/contrib/stack/alosStack/create_cmds.py $MINSAR_HOME/tools/miniforge3/envs/minsar/share/isce2/alosStack/create_cmds.py
+# cullOffsets: fall back to unculled offsets instead of raising when too few offsets are left
+ln -sf $MINSAR_HOME/additions/isce2/components/isceobj/Alos2Proc/Alos2ProcPublic.py "$ISCE_HOME/components/isceobj/Alos2Proc/Alos2ProcPublic.py"
 ln -sf $MINSAR_HOME/additions/isce2/contrib/stack/alosStack/compute_baseline.py $MINSAR_HOME/tools/miniforge3/envs/minsar/share/isce2/alosStack/compute_baseline.py
 # multi-frame stacks: isce2>=2.6.4 frameOffset() needs the frame sensing start
 ln -sf $MINSAR_HOME/additions/isce2/contrib/stack/alosStack/estimate_frame_offset.py $MINSAR_HOME/tools/miniforge3/envs/minsar/share/isce2/alosStack/estimate_frame_offset.py
