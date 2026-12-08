@@ -479,6 +479,36 @@ def _replace_assignment_value(line: str, value: str) -> str:
     return f"{match.group(1)} {value}{comment}"
 
 
+ASSIGNMENT = re.compile(r"^\s*([A-Za-z][\w.]*)\s*=\s*([^#]*?)\s*(?:#.*)?$")
+
+
+def _keep_values_set_after_creation(content: str, existing: str) -> str:
+    """Return content with the values that later steps wrote into the existing template.
+
+    minsarApp writes template options (set_template_options.py) and the ALOS-2 swaths
+    (get_alos2_swaths.py) after create_template. A key that content sets to auto keeps the
+    existing value; a key that content lacks is appended. Values content sets explicitly win.
+    """
+    existing_values = {}
+    for line in existing.splitlines():
+        match = ASSIGNMENT.match(line)
+        if match:
+            existing_values[match.group(1)] = match.group(2)
+    lines = content.splitlines()
+    seen = set()
+    for i, line in enumerate(lines):
+        match = ASSIGNMENT.match(line)
+        if not match:
+            continue
+        key, value = match.group(1), match.group(2)
+        seen.add(key)
+        old = existing_values.get(key)
+        if value == "auto" and old not in (None, "", "auto"):
+            lines[i] = _replace_assignment_value(line, old)
+    lines += [f"{key} = {value}" for key, value in existing_values.items() if key not in seen]
+    return "\n".join(lines) + "\n"
+
+
 def _subset_lalo_to_bounding_box(subset_lalo: str) -> str:
     """Convert S:N,W:E to the S N W E form used by alos2Stack.boundingBox."""
     lat, lon = subset_lalo.split(",", 1)
@@ -975,6 +1005,8 @@ def main(
         out_dir = Path.cwd()
 
     out_path = out_dir / f"{out_base}.template"
+    if out_path.is_file():
+        content = _keep_values_set_after_creation(content, out_path.read_text())
     if out_path.is_file() and out_path.read_text() == content:
         print(f"Unchanged {out_path}", flush=True)
     else:
