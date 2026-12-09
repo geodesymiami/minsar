@@ -314,8 +314,13 @@ def main(iargs=None):
            job_name, error_files, matched_error_strings, esd_diagnosed_e_files
        )
 
+       job_error_strings = list(error_strings)
+       if 'unpack_topo_reference' in job_name or 'unpack_secondary_slc' in job_name:
+           # ISCE skips the swath and continues
+           job_error_strings.append('Input/output error')
+
        for file in error_files + out_files:
-           for error_string in error_strings:
+           for error_string in job_error_strings:
                if (
                    error_string == "Traceback"
                    and job_output_canonical_path(file) in esd_diagnosed_e_files

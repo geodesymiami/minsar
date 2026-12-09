@@ -1386,6 +1386,9 @@ class JOB_SUBMIT:
                 prepend_str=''
                 if os.getenv('PROFILE_FLAG', '0') in ['1', 'True']:
                     prepend_str = f"/usr/bin/time -v -o {os.path.abspath(batch_file)}_{date_string}_$LAUNCHER_JID.time_log "
+                # a read failure on the zip makes ISCE skip the swath silently
+                if 'unpack_topo_reference' in job_file_name or 'unpack_secondary_slc' in job_file_name:
+                    prepend_str += 'retry_on_output_string.bash "Input/output error" 3 '
                 tasks_with_output.append("{}{} > {} 2>{}\n".format(prepend_str, line.split('\n')[0],
                                                                  os.path.abspath(batch_file) + '_' + date_string + '_$LAUNCHER_JID.o',
                                                                  os.path.abspath(batch_file) + '_' + date_string + '_$LAUNCHER_JID.e'))
