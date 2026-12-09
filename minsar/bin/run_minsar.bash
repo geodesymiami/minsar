@@ -8,11 +8,11 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     helptext="
 usage: run_minsar.bash STEM[.template] [flags] [STEM[.template] [flags] ...] [-- flags]
 
-Run one or more datasets from the custom options file. Templates are written only under \$ATE (AUTO_TEMPLATES). \$TE is not read or written.
+Run one or more datasets from the custom options file. Templates are written under \$TE.
 
 Each argument is a dataset name such as GalapagosSenA106 or TamboraSenD134, or a path to that name. A trailing .template is optional on every one. SenA and SenAT are ascending. SenD and SenDT are descending. The text before that label is the project name. Flags after a name apply only to that dataset. Flags after -- apply to every dataset.
 
-A log line for this command and for each minsarApp.bash command is appended to \$ATE/log.
+A log line for this command and for each minsarApp.bash command is appended to \$TE/log.
 
 options:
   -h, --help       show this help
@@ -34,29 +34,10 @@ if [[ $# -lt 1 ]]; then
     exit 1
 fi
 
-if [[ -z "${ATE:-}" ]]; then
-    if [[ -n "${AUTO_TEMPLATES:-}" ]]; then
-        ATE="$AUTO_TEMPLATES"
-    elif [[ -n "${TEMPLATES:-}" ]]; then
-        ATE="$(cd "$(dirname "$TEMPLATES")" && pwd)/AUTO_TEMPLATES"
-    else
-        echo "Error: set ATE, or TEMPLATES so AUTO_TEMPLATES can be placed next to it." >&2
-        exit 1
-    fi
-fi
-mkdir -p "$ATE"
-ATE="$(cd "$ATE" && pwd)"
-export ATE
-export AUTO_TEMPLATES="$ATE"
-if [[ -n "${TE:-}" ]]; then
-    te_real="$(cd "$TE" && pwd)"
-    if [[ "$ATE" == "$te_real" ]]; then
-        echo "Error: ATE and TE are the same directory ($ATE)." >&2
-        exit 1
-    fi
-fi
+: "${TE:?ERROR: TE is not set}"
+mkdir -p "$TE"
 
-LOG="$ATE/log"
+LOG="$TE/log"
 timestamp="$(date +"%Y%m%d:%H-%M")"
 {
     echo "#############################################################################################"

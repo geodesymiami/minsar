@@ -20,8 +20,7 @@ Four directories matter from the start:
 |---|---|
 | `$SCRATCHDIR` | Where processing happens. Each dataset gets its own directory, for example `$SCRATCHDIR/GalapagosSenD128`. |
 | `$SAMPLESDIR` | Example templates that come with the code (`$MINSAR_HOME/samples`). |
-| `$TE` | Your own template files, written and maintained by hand. |
-| `$ATE` | Template files that MinSAR writes for you when you give it an AOI. Do not edit these. |
+| `$TE` | Template files: your own, and the ones MinSAR writes when you give it an AOI. |
 
 ## 2. First run
 
@@ -68,19 +67,19 @@ You write this file, usually by copying one from `$SAMPLESDIR`. MinSAR reads exa
 
 ### An AOI and a name
 
-Give the area as `south:north,west:east` and a project name. MinSAR finds the tracks that cover it, writes the template into `$ATE`, and runs it:
+Give the area as `south:north,west:east` and a project name. MinSAR finds the tracks that cover it, writes the template into `$TE`, and runs it:
 
 ```bash
 minsarApp.bash -0.86:-0.81,-91.19:-91.13 Galapagos --flight-dir desc
 ```
 
-This writes `$ATE/GalapagosSenD128.template` from the default template `$MINSAR_HOME/minsar/defaults/processing_Sentinel1.template` (`processing_Alos2.template` with `--platform ALOS2`), adds your custom options (section 5), and starts processing in `$SCRATCHDIR/GalapagosSenD128`.
+This writes `$TE/GalapagosSenD128.template` from the default template `$MINSAR_HOME/minsar/defaults/processing_Sentinel1.template` (`processing_Alos2.template` with `--platform ALOS2`), adds your custom options (section 5), and starts processing in `$SCRATCHDIR/GalapagosSenD128`.
 
-The file in `$ATE` is rewritten on every AOI run. Changes you make to it by hand are lost.
+The file is rewritten on every AOI run, replacing a template of the same name in `$TE`. Changes you make to it by hand are lost.
 
 ### Which one to use
 
-| | Template in `$TE` | AOI, template in `$ATE` |
+| | Template file | AOI |
 |---|---|---|
 | Who writes the template | you | MinSAR |
 | Rewritten on each run | no | yes, on each AOI run |
@@ -91,12 +90,12 @@ The file in `$ATE` is rewritten on every AOI run. Changes you make to it by hand
 
 Options are template keys of six families: `mintpy.*`, `miaplpy.*`, `minsar.*`, `topsStack.*`, `stripmapStack.*`, `alos2Stack.*`. The data search has its own keys: `asf.*` for Sentinel-1, ALOS-2 and NISAR, and `ssaraopt.*` for TerraSAR-X and COSMO-SkyMed.
 
-You do not need to copy a template from `$ATE` to `$TE` to change an option. There are two ways that keep the AOI workflow:
+You do not need to edit the template to change an option. There are two ways that keep the AOI workflow:
 
 - **On the command line**, to try a value.
 - **In the custom options file**, to keep it (section 5).
 
-Copy a template to `$TE` only if you want to freeze it and maintain it by hand from then on. A template in `$TE` never receives options from the custom options file.
+Edit a template by hand only if you want to freeze it and run it as a file from then on; another AOI run of the same name overwrites it. Running a template file never applies the custom options file.
 
 ### Options on the command line
 
@@ -157,7 +156,7 @@ minsar.insarmaps_dataset = DS
 ```
 
 - The section name is matched against the template name. `[GalapagosSenD128]` applies to that track only. `[Galapagos]` applies to every Galapagos track. If several sections match, the longest name wins.
-- Template keys are written into the `$ATE` template each time it is created, replacing the defaults.
+- Template keys are written into the template each time it is created, replacing the defaults.
 - `mintpy.subset.lalo` is the area (`S:N,W:E`) and is required. `run_minsar.bash` passes it to `minsarApp.bash` as the AOI, so the dataset can be rerun by name alone, with `minsarApp.bash` flags added on the command line when needed: `run_minsar.bash GalapagosSenD128`
 - `run_minsar.bash` takes track and flight direction from the dataset name, so no coverage search is run. A single-burst dataset needs `topsStack.coregistration = geometry` in its section; `save_custom_options.py` writes that line for you.
 - Each key takes a single value without spaces. Key names are checked.
@@ -167,8 +166,8 @@ minsar.insarmaps_dataset = DS
 A typical sequence for a new area:
 
 1. Run the AOI with the defaults: `minsarApp.bash -0.86:-0.81,-91.19:-91.13 Galapagos --flight-dir desc`
-2. Look at the result and try other values on the command line, restarting from the step they affect: `minsarApp.bash $ATE/GalapagosSenD128.template --start mintpy --mintpy.reference.lalo -0.7,-90.95`
-3. When the options are right, save them: `save_custom_options.py $ATE/GalapagosSenD128.template`
+2. Look at the result and try other values on the command line, restarting from the step they affect: `minsarApp.bash $TE/GalapagosSenD128.template --start mintpy --mintpy.reference.lalo -0.7,-90.95`
+3. When the options are right, save them: `save_custom_options.py $TE/GalapagosSenD128.template`
 
 `save_custom_options.py` compares the template to the default template and writes every key that differs into the `[GalapagosSenD128]` section of your custom options file, always with `mintpy.subset.lalo` and with `miaplpy.subset.lalo` when it differs. A section of that name that is already there is replaced. Track number and dates are not saved, because they are set anew on each AOI run.
 

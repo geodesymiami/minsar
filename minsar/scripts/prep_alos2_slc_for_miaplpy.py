@@ -35,8 +35,8 @@ EXAMPLE = """
 Examples:
     prep_alos2_slc_for_miaplpy.py $TE/TamboraAlos2D25.template
     prep_alos2_slc_for_miaplpy.py $TE/TamboraAlos2D25.template --work-dir $SCRATCHDIR/TamboraAlos2D25
-    prep_alos2_slc_for_miaplpy.py $ATE/AgamSenyarAlos2D37.template --list-swaths
-    prep_alos2_slc_for_miaplpy.py $ATE/AgamSenyarAlos2D37.template --swath 2
+    prep_alos2_slc_for_miaplpy.py $TE/AgamSenyarAlos2D37.template --list-swaths
+    prep_alos2_slc_for_miaplpy.py $TE/AgamSenyarAlos2D37.template --swath 2
 """
 
 

@@ -20,7 +20,7 @@ sent to the command that accepts it. ``--exclude-dates`` and ``--minsar.excludeD
 copied to both. ``create_template.py --help`` lists the template options.
 
 ``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` (set by the shell before
-``exec``). AOI runs write the template under ``AUTO_TEMPLATES`` (or ``ATE``).
+``exec``). AOI runs write the template under ``TE`` (or ``TEMPLATES``).
 A ``*.template`` argument is not handled here; ``minsarApp.bash`` uses that file in place.
 ``--template-dir DIR`` writes the template and the AOI log in DIR instead, and is removed
 before ``create_template`` and the minsarApp re-exec.
@@ -95,10 +95,10 @@ def _templates_state(tdir: Path) -> dict[str, tuple[int, str]]:
 
 def _templates_dir() -> Path:
     """Directory for templates created from an AOI and a project name."""
-    t = os.environ.get("AUTO_TEMPLATES") or os.environ.get("ATE")
+    t = os.environ.get("TE") or os.environ.get("TEMPLATES")
     if not t:
         print(
-            "minsarapp_aoi_entry: AUTO_TEMPLATES or ATE must be set in the environment.",
+            "minsarapp_aoi_entry: TE or TEMPLATES must be set in the environment.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -363,7 +363,7 @@ def run() -> None:
         )
         sys.exit(1)
 
-    # Log the original AOI invocation. Default dir is $ATE; --template-dir overrides it.
+    # Log the original AOI invocation. Default dir is $TE; --template-dir overrides it.
     if template_dir is not None:
         tdir = template_dir
     else:

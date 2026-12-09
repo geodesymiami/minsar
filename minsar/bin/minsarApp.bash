@@ -85,8 +85,8 @@ Debug options:                                                                  
                                                                                  \n\
 Using AOI and name as the first two arguments. create_template and minsarApp options may follow in any order.\n\
 create_template.py --help lists the template options.\n\
---template-dir DIR    AOI mode: write the template in DIR instead of \$ATE.\n\
-Per-dataset keys from MINSAR_CUSTOM_OPTIONS are applied only when AUTO_TEMPLATE is in the template path.\n\
+--template-dir DIR    AOI mode: write the template in DIR instead of \$TE.\n\
+Per-dataset keys from MINSAR_CUSTOM_OPTIONS are applied only to templates written by an AOI run.\n\
       minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --platform S1 --flight-dir asc --quick-run 2026 --no-mintpy --miaplpy  \n\
       minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2  \n\
       minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy-subset  \n\
@@ -97,7 +97,7 @@ Per-dataset keys from MINSAR_CUSTOM_OPTIONS are applied only when AUTO_TEMPLATE 
       minsarApp.bash \$TE/TamboraSenD134.template --start-date 20240101 --start miaplpy  \n\
       minsarApp.bash \$TE/TamboraSenD134.template --mintpy.troposphericDelay.method no --topsStack.coregistration geometry  \n\
       minsarApp.bash -0.86:-0.81,-91.19:-91.13 qtestGalapagos --flight-dir asc,desc --start-date 20181001 --end-date 20181231 --no-mintpy --miaplpy  \n\
-      minsarApp.bash -8.326:-8.194,117.942:118.069 Tambora --flight-dir desc --template-dir \$ATE  \n
+      minsarApp.bash -8.326:-8.194,117.942:118.069 Tambora --flight-dir desc --template-dir \$SCRATCHDIR/templates  \n
      "
     printf "$helptext"
     exit 0
@@ -107,7 +107,7 @@ if [[ "$1" == "--version" ]]; then
     exec "${MINSAR_HOME}/minsar/scripts/minsar_version.bash"
 fi
 
-# AOI + project name: first create templates under AUTO_TEMPLATES, then continue as template mode.
+# AOI + project name: first create templates under $TE, then continue as template mode.
 # Mixed create_template and minsarApp flags are split in minsarapp_aoi_entry.py.
 # Accept AOI as first positional even when it starts with '-' (negative latitude).
 # Exclude long-option invocations and template-file mode.
@@ -154,8 +154,6 @@ if   [[ $template_file_dir == $TEMPLATES ]]; then
     template_print_name="\$TE/$(basename $template_file)"
 elif [[ $template_file_dir == $SAMPLESDIR ]]; then
     template_print_name="\$SAMPLESDIR/$(basename $template_file)"
-elif [[ -n "${ATE:-}" && $template_file_dir == $ATE ]]; then
-    template_print_name="\$ATE/$(basename $template_file)"
 else
     template_print_name="$template_file"
 fi
@@ -470,8 +468,8 @@ set -- "${POSITIONAL[@]}" # restore positional parameters
 
 check_download_method_and_node
 
-# AOI runs write the template under AUTO_TEMPLATES. A hand-maintained $TE template is left as written.
-if [[ "$template_file" == *AUTO_TEMPLATE* ]]; then
+# Custom options go only onto templates an AOI run just wrote, not onto a template given by the user.
+if [[ -n "$cli_command_aoi" ]]; then
     custom_py="${SCRIPT_DIR}/../utils/custom_template_options.py"
     custom_out="$(python3 "$custom_py" apply "$template_file")" || exit 1
     if [[ -n "$custom_out" ]]; then

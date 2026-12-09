@@ -24,7 +24,7 @@ from minsar.utils.custom_template_options import (
 )
 
 _EXAMPLES = """Examples:
-  save_custom_options.py $ATE/TamboraSenD134.template
+  save_custom_options.py $TE/TamboraSenD134.template
   save_custom_options.py $TE/CerroAzulSenA106.template
 """
 
@@ -184,7 +184,7 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,
     )
-    parser.add_argument("template", type=Path, help="finished template, under $ATE or $TE")
+    parser.add_argument("template", type=Path, help="finished template, under $TE")
     return parser
 
 

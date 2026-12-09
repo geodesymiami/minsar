@@ -23,9 +23,9 @@ MARGIN_CYCLES = 3                  # burst cycles (~5 km each) added before and 
 
 EPILOG = """
 Examples:
-  crop_alos2_dates.py $ATE/TamboraAlos2D25.template
-  crop_alos2_dates.py $ATE/TamboraAlos2D25.template --work-dir $SCRATCHDIR/TamboraAlos2D25 --dry-run
-  crop_alos2_dates.py $ATE/TamboraAlos2D25.template --margin-cycles 5
+  crop_alos2_dates.py $TE/TamboraAlos2D25.template
+  crop_alos2_dates.py $TE/TamboraAlos2D25.template --work-dir $SCRATCHDIR/TamboraAlos2D25 --dry-run
+  crop_alos2_dates.py $TE/TamboraAlos2D25.template --margin-cycles 5
 """
 
 

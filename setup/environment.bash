@@ -28,7 +28,7 @@ export INSARMAPSHOST_RECENTDATA="${INSARMAPSHOST_RECENTDATA:-insarmaps.miami.edu
 export INSARMAPSHOST_OLDDATA="${INSARMAPSHOST_OLDDATA:-insarmaps.miami.edu}"
 export MINSAR_CUSTOM_OPTIONS="${MINSAR_CUSTOM_OPTIONS:-${MINSAR_HOME}/minsar/defaults/sample_custom_template_options.txt}"
 
-# Personal overrides. Sourced before TE/ATE so USER_PREFERRED is the value those paths use.
+# Personal overrides. Sourced before TE so USER_PREFERRED is the value those paths use.
 if [[ -f "${HOME}/.minsar/user_env.bash" ]]; then
     source "${HOME}/.minsar/user_env.bash"
 fi
@@ -73,9 +73,6 @@ export SAMPLESDIR=${MINSAR_HOME}/samples
 export DEMDIR=${WORKDIR}/DEMDIR
 export TEMPLATES=${WORKDIR}/infiles/${USER_PREFERRED}/TEMPLATES
 export TE=${TEMPLATES}
-export AUTO_TEMPLATES=${WORKDIR}/infiles/${USER_PREFERRED}/AUTO_TEMPLATES
-export AUTO_TEMPLATES=${SCRATCHDIR}/AUTO_TEMPLATES
-export ATE=${AUTO_TEMPLATES}
 
 ############## DASK ##############
 export DASK_CONFIG=${MINTPY_HOME}/src/mintpy/defaults/

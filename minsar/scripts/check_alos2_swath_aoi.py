@@ -23,7 +23,7 @@ EPILOG = """
 Examples:
   check_alos2_swath_aoi.py -0.60:0.00,100.00:100.60 $SCRATCHDIR/AgamSenyarAlos2D37/SLC
   check_alos2_swath_aoi.py -0.6,0.0,100.0,100.6 $SCRATCHDIR/AgamSenyarAlos2D37/SLC
-  check_alos2_swath_aoi.py -0.60:0.00,100.00:100.60 $SCRATCHDIR/AgamSenyarAlos2D37/SLC --template $ATE/AgamSenyarAlos2D37.template
+  check_alos2_swath_aoi.py -0.60:0.00,100.00:100.60 $SCRATCHDIR/AgamSenyarAlos2D37/SLC --template $TE/AgamSenyarAlos2D37.template
 """
 
 ARGV_KW = {"consume_one": ("--template",), "consume_two": (), "flags": ()}

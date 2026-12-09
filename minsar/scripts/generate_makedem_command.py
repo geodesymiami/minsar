@@ -18,7 +18,7 @@ from minsar.utils import process_utilities as putils
 EXAMPLE = """
 Examples:
   generate_makedem_command.py $SAMPLES/GalapagosSenDT128.template
-  generate_makedem_command.py $ATE/TamboraAlos2D25.template --snwe=-12,-7,116,121
+  generate_makedem_command.py $TE/TamboraAlos2D25.template --snwe=-12,-7,116,121
   generate_makedem_command.py --finalize-wbd DEM/swbdLat_N03_N05_Lon_E007_E011.wbd
 """
 

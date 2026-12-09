@@ -27,10 +27,10 @@ OUTLINE_ROWS = 200                 # rows sampled for the footprint outline
 
 EPILOG = """
 Examples:
-  link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template GrahamAlos2D169
-  link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template GrahamAlos2D169 --check-only
-  link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template GrahamAlos2D169 --force
-  link_alos2_stack.py $ATE/BoulderCreek2Alos2D169.template $SCRATCHDIR/GrahamAlos2D169 --work-dir $SCRATCHDIR/BoulderCreek2Alos2D169
+  link_alos2_stack.py $TE/BoulderCreek2Alos2D169.template GrahamAlos2D169
+  link_alos2_stack.py $TE/BoulderCreek2Alos2D169.template GrahamAlos2D169 --check-only
+  link_alos2_stack.py $TE/BoulderCreek2Alos2D169.template GrahamAlos2D169 --force
+  link_alos2_stack.py $TE/BoulderCreek2Alos2D169.template $SCRATCHDIR/GrahamAlos2D169 --work-dir $SCRATCHDIR/BoulderCreek2Alos2D169
 """
 
 

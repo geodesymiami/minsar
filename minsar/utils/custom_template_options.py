@@ -242,7 +242,7 @@ def _split_run_args(argv: list[str]) -> tuple[list[tuple[str, list[str]]], list[
 
 
 def plan_commands(argv: list[str]) -> list[str]:
-    """Shell-quoted minsarApp commands. Does not read or write $TE."""
+    """Shell-quoted minsarApp commands."""
     custom = resolve_custom_path()
     if custom is None:
         raise FileNotFoundError(

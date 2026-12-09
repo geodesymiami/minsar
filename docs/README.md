@@ -9,7 +9,7 @@ The main Developers are Sara Mirzaee and Falk Amelung with contributions of many
 
 ## 1. [Installation](./installation.md) ###
 
-New to MinSAR? Read [Getting started](./getting_started.md): first run, templates in `$TE` versus AOI runs in `$ATE`, and how to set and keep processing options.
+New to MinSAR? Read [Getting started](./getting_started.md): first run, template files versus AOI runs, and how to set and keep processing options.
 
 ## 2. Running MinSAR ###
 
