@@ -27,6 +27,7 @@ clone_repo git@github.com:scottstanie/sardem tools/sardem
 clone_repo git@github.com:luhipi/sarvey tools/sarvey
 clone_repo git@github.com:falkamelung/sarplotter-main.git tools/sarplotter-main
 clone_repo git@github.com:geodesymiami/notebooks tools/notebooks
+clone_repo git@github.com:geodesymiami/processing_reports tools/processing_reports
 #clone_repo https://github.com/JavieraAlvarez/etna-slider tools/etna-slider
 #clone_repo git@github.com:geodesymiami/SourceInversion.git tools/SourceInversion
 
