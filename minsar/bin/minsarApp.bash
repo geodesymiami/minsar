@@ -850,6 +850,8 @@ echo ""
 
 sleep 5
 
+sync_aux_data_for_run restore
+
 ####################################
 ###       Processing Steps       ###
 ####################################
@@ -1274,8 +1276,10 @@ if [[ $miaplpy_flag == "1" ]]; then
 
 fi
 
+sync_aux_data_for_run archive
+
 ########################
-#   Summarize results 
+#   Summarize results
 ########################
 
 echo "Yup! That's all from minsarApp.bash."

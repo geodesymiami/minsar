@@ -1429,3 +1429,33 @@ function remove_unfixable_partial_swath_dates() {
         done < "$unfixable_file"
     done
 }
+
+###########################################
+# Aux data dirs a run reads: orbits for Sentinel-1, ERA5 unless tropospheric correction is off.
+function aux_data_dirs_for_run() {
+    local dirs=()
+    if [[ "$platform_str" == *"SENTINEL-1"* ]]; then
+        dirs+=(S1orbits S1aux)
+    fi
+    if [[ "${template[mintpy.troposphericDelay.method]:-auto}" != "no" ]]; then
+        dirs+=(WEATHER)
+    fi
+    echo "${dirs[*]}"
+}
+
+###########################################
+# restore: $WORKDIR -> $SCRATCHDIR in the background. archive: $SCRATCHDIR -> $WORKDIR, blocking inside
+# a SLURM job (background processes are killed at job end). Each dir syncs at most every 7 days.
+function sync_aux_data_for_run() {
+    local mode="$1" dirs opts=(--max-age 7)
+    local log="$WORK_DIR/out_sync_aux_data_${mode}.log"
+    dirs=$(aux_data_dirs_for_run)
+    [[ -z "$dirs" ]] && return 0
+    [[ "$mode" == "restore" ]] && opts+=(--restore)
+    if [[ "$mode" == "archive" && -n "${SLURM_JOB_ID:-}" ]]; then
+        sync_aux_data.bash "${opts[@]}" $dirs > "$log" 2>&1 || echo "sync_aux_data.bash failed: $log"
+    else
+        nohup sync_aux_data.bash "${opts[@]}" $dirs > "$log" 2>&1 &
+    fi
+    return 0
+}
