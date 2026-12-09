@@ -19,5 +19,14 @@ mintpy.unwrapError.method = bridging+phase_closure
 mintpy.subset.lalo = -1.03:0.15,-91.65:-90.9
 topsStack.azimuthLooks = 5
 topsStack.rangeLooks = 20
-mintpy.geocode.laloStep = 0.0010,0.0010
+mintpy.networkInversion.minTempCoh = 0.55
+mintpy.geocode.laloStep = 0.001,0.001
 mintpy.unwrapError.method = bridging+phase_closure
+
+[AlcedoSenA106]
+miaplpy.subset.lalo = -0.464:-0.381,-91.165:-91.081
+mintpy.networkInversion.minTempCoh = 0.80
+
+[AlcedoSenD128]
+miaplpy.subset.lalo = -0.464:-0.381,-91.165:-91.081
+mintpy.networkInversion.minTempCoh = 0.80
