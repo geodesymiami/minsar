@@ -1148,6 +1148,7 @@ if [[ $mintpy_flag == "1" ]]; then
         fi
         # regenerate jobfile with dated mintpy dir name, then run MintPy
         run_command "create_mintpy_jobfile.py $template_file $mintpy_dir_name"
+        rm -f smallbaseline_wrapper*.{e,o}    # stale logs fail check_job_outputs.py
         run_command "run_workflow.bash --dostep mintpy"
     fi
 
@@ -1207,6 +1208,7 @@ if [[ $miaplpy_flag == "1" ]]; then
            run_alos2_miaplpy_prep_job "$miaplpy_swath"
        fi
        run_command "clean_miaplpy_from_step.bash ${network_dir} --step ${miaplpy_startstep}"
+       rm -f create_miaplpy_jobfiles*.{e,o}    # stale logs fail check_job_outputs.py
        run_command "create_jobfile_to_generate_miaplpy_jobfiles.py $template_file $miaplpy_dir_name"
        run_command "run_workflow.bash $template_file --jobfile $PWD/create_miaplpy_jobfiles.job"
 
