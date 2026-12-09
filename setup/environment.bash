@@ -73,6 +73,8 @@ export SAMPLESDIR=${MINSAR_HOME}/samples
 export DEMDIR=${WORKDIR}/DEMDIR
 export TEMPLATES=${WORKDIR}/infiles/${USER_PREFERRED}/TEMPLATES
 export TE=${TEMPLATES}
+export OLD_TEMPLATES=${WORKDIR}/infiles/${USER_PREFERRED}/OLD_TEMPLATES
+export OTE=${OLD_TEMPLATES}
 
 ############## DASK ##############
 export DASK_CONFIG=${MINTPY_HOME}/src/mintpy/defaults/
