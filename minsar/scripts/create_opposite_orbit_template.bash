@@ -14,7 +14,7 @@ Usage: create_opposite_orbit_template.bash [options] TEMPLATE_PATH
 
 Copy TEMPLATE_PATH into the output directory and rename the basename so the orbit label
 matches the complementary pass (asc vs desc) for the same AOI. Updates asf.relativeOrbit
-to the opposite pass relative orbit number.
+to the opposite pass relative orbit number, and asf.frame for ALOS-2.
 
 Options:
   --outdir DIR       Output directory (default: $TEMPLATES, or $TE if TEMPLATES is unset)
@@ -153,6 +153,8 @@ sar_args=("$subset" --platform "$platform" --flight-dir both --select)
 [[ -n "$start_date" ]] && sar_args+=(--start-date "$start_date")
 [[ -n "$end_date" ]] && sar_args+=(--end-date "$end_date")
 echo "Running get_sar_coverage.py ${sar_args[*]} ..."
+asc_frame=""
+desc_frame=""
 # shellcheck disable=SC1090
 eval "$(python3 "$GET_SAR_COVERAGE" "${sar_args[@]}")"
 
@@ -162,14 +164,17 @@ eval "$(python3 "$GET_SAR_COVERAGE" "${sar_args[@]}")"
 base="$(basename "$template_path" .template)"
 opposite_label=""
 opposite_relorbit=""
+opposite_frame=""
 if [[ "$base" == *"$asc_label"* ]]; then
     out_base="${base//${asc_label}/${desc_label}}"
     opposite_label="$desc_label"
     opposite_relorbit="$desc_relorbit"
+    opposite_frame="$desc_frame"
 elif [[ "$base" == *"$desc_label"* ]]; then
     out_base="${base//${desc_label}/${asc_label}}"
     opposite_label="$asc_label"
     opposite_relorbit="$asc_relorbit"
+    opposite_frame="$asc_frame"
 else
     die "basename $base.template does not contain asc_label=$asc_label or desc_label=$desc_label"
 fi
@@ -180,12 +185,16 @@ mkdir -p "$outdir"
 out_file="${outdir}/${out_base}.template"
 cp -f "$template_path" "$out_file"
 
-# Update relativeOrbit on non-comment lines (first number after =).
+# Update relativeOrbit on non-comment lines (first number after =); asf.frame follows the orbit (ALOS-2).
 tmp="${out_file}.$$"
-awk -v rorb="$opposite_relorbit" '
+awk -v rorb="$opposite_relorbit" -v frame="$opposite_frame" '
     /^[[:space:]]*#/ { print; next }
+    frame != "" && /^[[:space:]]*asf\.frame[[:space:]]*=/ { next }
     /^[[:space:]]*(asf|ssaraopt)\.relativeOrbit[[:space:]]*=/ {
         sub(/=[[:space:]]*[0-9]+/, "= " rorb)
+        print
+        if (frame != "") print "asf.frame                            = " frame
+        next
     }
     { print }
 ' "$out_file" >"$tmp"

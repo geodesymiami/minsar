@@ -255,8 +255,8 @@ def _run_get_sar_coverage(
             result["desc_relorbit"] = int(val)
         elif key == "desc_label":
             result["desc_label"] = val
-        elif key == "processing_subset":
-            result["processing_subset"] = val
+        elif key in ("processing_subset", "asc_frame", "desc_frame"):
+            result[key] = val
         elif key in ("asc_nimages", "desc_nimages", "asc_nbursts", "desc_nbursts"):
             try:
                 result[key] = int(val)
@@ -977,7 +977,7 @@ def main(
         mintpy_tropospheric_delay_method=mintpy_tropospheric_delay_method,
         minsar_insarmaps_dataset=minsar_insarmaps_dataset,
         bounding_box=_subset_lalo_to_bounding_box(subset_lalo) if is_alos2 else None,
-        frame=inps.frame,
+        frame=inps.frame or coverage.get(f"{primary_prefix}_frame"),
     )
     if inps.range_looks is not None or inps.azimuth_looks is not None:
         try:

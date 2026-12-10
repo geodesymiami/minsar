@@ -51,6 +51,7 @@ from shapely.geometry import shape as _shapely_shape
 from asf_search.constants import INTERNAL
 from minsar.utils.convert_bbox import _asf_vertex_url, _input_to_bounds
 from minsar.utils.sar_platform import normalize_sar_platform_token
+from minsar.src.minsar.cli.asf_search_args import _frame_number, _select_first_covering_frame
 
 INTERNAL.CMR_TIMEOUT = 90
 
@@ -68,7 +69,7 @@ Examples:
   get_sar_coverage.py -23.393:-23.097,-68.356:-68.175 --platform S1   # negative lat (or use -- before AOI)
   get_sar_coverage.py 36.322:36.502,25.306:25.502 --platform S1 --flight-dir asc --start-date 20230101 --end-date 20241231
 
-Select (--select): requires --flight-dir and exactly one platform (--platform S1 or NISAR or ALOS2). Without --flight-dir it exits with a user error and prints no selection. asc or desc prints that pass; both, asc,desc, or desc,asc prints one orbit per pass. Prints asc_relorbit, asc_label, asc_nimages, desc_relorbit, desc_label, desc_nimages to stdout (progress to stderr). asc_nimages and desc_nimages are the table count: acquisition dates whose footprint fully covers the AOI. Sentinel-1 also prints asc_nbursts and desc_nbursts (distinct bursts on that orbit that cover the AOI). In bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_label, $asc_nimages, $asc_nbursts. For Sentinel-1, the requested pass picks the orbit with the most dates whose footprint fully covers the AOI (then edge margin, then incidence); NISAR/ALOS-2 still use max incidence.
+Select (--select): requires --flight-dir and exactly one platform (--platform S1 or NISAR or ALOS2). Without --flight-dir it exits with a user error and prints no selection. asc or desc prints that pass; both, asc,desc, or desc,asc prints one orbit per pass. Prints asc_relorbit, asc_label, asc_nimages, desc_relorbit, desc_label, desc_nimages to stdout (progress to stderr). asc_nimages and desc_nimages are the table count: acquisition dates whose footprint fully covers the AOI. Sentinel-1 also prints asc_nbursts and desc_nbursts (distinct bursts on that orbit that cover the AOI). ALOS-2 also prints asc_frame and desc_frame (the first frame that covers the AOI, or a comma list of all frames that touch it when none does). In bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_label, $asc_nimages, $asc_nbursts. For Sentinel-1, the requested pass picks the orbit with the most dates whose footprint fully covers the AOI (then edge margin, then incidence); NISAR/ALOS-2 still use max incidence.
 
 Notes:
   NISAR RSLC data availability depends on mission phase.
@@ -1277,6 +1278,24 @@ def _s1_select_burst_counts(
     return counts
 
 
+def _alos2_select_frames(products: List, wkt: str, best_by_dir: Dict[str, Dict]) -> Dict[str, str]:
+    """ALOS-2 frames of the chosen Asc/Desc orbits, as the download picks them without asf.frame.
+
+    The first frame that covers the AOI, or every frame that touches it when none does (comma list).
+    """
+    frames: Dict[str, str] = {}
+    for direction, prefix in (('Ascending', 'asc'), ('Descending', 'desc')):
+        if direction not in best_by_dir:
+            continue
+        orbit = int(best_by_dir[direction]['orbit'])
+        on_orbit = [p for p in products if _get_orbit(p) == orbit and _get_direction(p) == direction]
+        kept, _chosen = _select_first_covering_frame(on_orbit, wkt)
+        numbers = sorted({f for f in map(_frame_number, kept) if f is not None})
+        if numbers:
+            frames[prefix] = ','.join(f"{f:04d}" for f in numbers)
+    return frames
+
+
 def print_best_only(
     all_rows: List[Tuple[str, List[Dict]]],
     stream,
@@ -1572,7 +1591,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument('--select', action='store_true', default=False,
                         help='Print parseable key=value lines for the best orbit. Requires --flight-dir and exactly one --platform (e.g. S1). '
                              'Sentinel-1: most full-AOI dates, then edge margin, then incidence. '
-                             'Prints asc_nimages and desc_nimages. Sentinel-1 also prints asc_nbursts and desc_nbursts. '
+                             'Prints asc_nimages and desc_nimages. Sentinel-1 also prints asc_nbursts and desc_nbursts, ALOS-2 asc_frame and desc_frame. '
                              'NISAR/ALOS-2: max incidence. '
                              'Bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_nimages, $asc_nbursts.')
     return parser
@@ -1805,6 +1824,7 @@ def main(iargs=None):
         rows = _aggregate(nisar_sample, None, counts, verbose=inps.verbose, directions=display_dirs)
         all_rows.append(('NISAR', rows))
 
+    alos2_products: List = []
     if 'ALOS2' in platforms:
         for pol_label, polarization in [('ALOS-2 HH', 'HH')]:  # ('ALOS-2 HH+HV', 'HH+HV') commented out
             print(f"\nQuerying {pol_label}...")
@@ -1844,11 +1864,13 @@ def main(iargs=None):
                     if inps.select:
                         print()
 
+            alos2_products.extend(alos_sample)
             rows = _aggregate(alos_sample, None, counts, verbose=inps.verbose, directions=display_dirs)
             all_rows.append((pol_label, rows))
 
     select_nbursts: Dict[str, int] = {}
     select_nimages: Dict[str, int] = {}
+    select_frames: Dict[str, str] = {}
     select_best_by_dir: Dict[str, Dict] = {}
     if inps.select and all_rows:
         platform_name, select_best_by_dir = _best_orbits_by_direction(
@@ -1861,6 +1883,8 @@ def main(iargs=None):
             count = select_best_by_dir.get(direction, {}).get('count')
             if isinstance(count, int) and count >= 0:
                 select_nimages[prefix] = count
+        if alos2_products:
+            select_frames = _alos2_select_frames(alos2_products, wkt, select_best_by_dir)
         if platform_name == 'Sentinel-1' and select_best_by_dir and 'S1' in platforms:
             try:
                 select_nbursts = _s1_select_burst_counts(
@@ -1880,6 +1904,8 @@ def main(iargs=None):
                 print(f"{prefix}_nimages={select_nimages[prefix]}", file=sys.stdout)
             if prefix in select_nbursts:
                 print(f"{prefix}_nbursts={select_nbursts[prefix]}", file=sys.stdout)
+            if prefix in select_frames:
+                print(f"{prefix}_frame={select_frames[prefix]}", file=sys.stdout)
         for direction, prefix in (('Ascending', 'asc'), ('Descending', 'desc')):
             chosen = select_best_by_dir.get(direction)
             nimages = select_nimages.get(prefix)
@@ -1891,6 +1917,8 @@ def main(iargs=None):
                     f"    {chosen['label']}: {nimages} image(s), {nbursts} burst(s) cover the AOI",
                     file=sys.stderr,
                 )
+            elif prefix in select_frames:
+                print(f"    {chosen['label']}: {nimages} image(s), frame {select_frames[prefix]}", file=sys.stderr)
             else:
                 print(f"    {chosen['label']}: {nimages} image(s)", file=sys.stderr)
     else:
