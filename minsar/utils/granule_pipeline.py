@@ -14,7 +14,7 @@ catalog and the zip opens, so a file named X.zip is always complete.
 
 Timing is written to <dir>/download_timing.txt (one line per granule: download and unpack
 seconds; a block per run) and, while a download runs, to <dir>/X.download.log (one line per
-PROGRESS_INTERVAL seconds).
+PROGRESS_INTERVAL seconds; removed once the download is complete, kept if it failed).
 """
 
 import datetime
@@ -273,6 +273,9 @@ def download_once(session, url, directory, name, expected_bytes, stop_event, tim
             finish('failed', f'bad file ({size} bytes, expected {expected_bytes}), removed')
             return False
         os.replace(part, final)
+        # download_timing.txt has the summary; the progress log only matters while running or after a failure
+        if os.path.isfile(progress_log):
+            os.remove(progress_log)
         finish('ok', row['message'])
         return True
     except Interrupted:
