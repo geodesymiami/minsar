@@ -326,7 +326,7 @@ def main(iargs=None):
                    and job_output_canonical_path(file) in esd_diagnosed_e_files
                ):
                    continue
-               if check_words_in_file(file, error_string):
+               if error_string_in_task_output(file, error_string):
                    if skip_error(file, error_string):
                        break
                    matched_error_strings.append('Error: \"' + error_string + '\" found in ' + file + '\n')
@@ -400,6 +400,12 @@ def skip_error(file, error_string):
             skip = True
 
     return skip
+
+###########################################################################################
+def error_string_in_task_output(file, error_string):
+    """True if error_string is in file, ignoring the launcher's echo of retry_on_output_string.bash commands that contain it."""
+    with open(file, errors='replace') as f:
+        return any(error_string in line and 'retry_on_output_string.bash' not in line for line in f)
 
 ###########################################################################################
 def error_match_is_http_error_warning(errfile):
