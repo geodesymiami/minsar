@@ -74,6 +74,7 @@ ln -sf $MINSAR_HOME/additions/mintpy/view.py $MINSAR_HOME/tools/MintPy/src/mintp
 ln -sf $MINSAR_HOME/additions/mintpy/cli/view.py $MINSAR_HOME/tools/MintPy/src/mintpy/cli/view.py
 ln -sf $MINSAR_HOME/additions/mintpy/utils/web_basemap.py $MINSAR_HOME/tools/MintPy/src/mintpy/utils/web_basemap.py
 ln -sf $MINSAR_HOME/additions/mintpy/utils/isce_utils.py $MINSAR_HOME/tools/MintPy/src/mintpy/utils/isce_utils.py
+ln -sf $MINSAR_HOME/additions/mintpy/utils/plot.py $MINSAR_HOME/tools/MintPy/src/mintpy/utils/plot.py
 
 ### Adding not-committed MiaplPy fixes
 ln -sf $MINSAR_HOME/additions/miaplpy/prep_slc_isce.py $MINSAR_HOME/tools/MiaplPy/src/miaplpy/prep_slc_isce.py
