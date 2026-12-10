@@ -163,7 +163,7 @@ def main(iargs=None):
     # set inps.template['topsStack.boundingBox'] as needed (FA 1/2026: I don't understand what this does)
     if 'topsStack.boundingBox' in inps.template:
         if inps.template['topsStack.boundingBox'] == 'None':
-            inps.template['topsStack.boundingBox'] = get_bbox_from_template(inps, delta_lat=0.0, delta_lon=3)
+            inps.template['topsStack.boundingBox'] = get_bbox_from_template(inps, delta_lat=0.0, delta_lon=0.0)
             print('New topsStack.boundingBox using delta_lat=0.0: ',inps.template['topsStack.boundingBox'])
 
     if inps.reference_date and inps.prefix == 'tops':
