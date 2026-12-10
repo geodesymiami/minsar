@@ -12,6 +12,7 @@ from pathlib import Path
 
 STACK_OPTIONS_FILE = 'stackSentinel_options.txt'
 MISSING_FILES_FILE = 'missing_stack_files.txt'
+REMOVED_DATES_FILE = 'removed_dates.txt'
 ISCE_PRODUCT_DIRS = ['reference', 'coreg_secondarys', 'merged']
 GEOMETRY_NAMES = ['hgt', 'lat', 'lon', 'los', 'shadowMask']
 IFGRAM_FILES = ['filt_fine.unw', 'filt_fine.cor', 'filt_fine.unw.conncomp']
@@ -125,9 +126,18 @@ def reference_date(work_dir):
     return None
 
 
+def removed_dates(work_dir):
+    """Return the dates check_job_outputs.py removed from the stack."""
+    removed_file = work_dir / 'run_files' / REMOVED_DATES_FILE
+    if not removed_file.is_file():
+        return set()
+    return set(re.findall(r'removing (\d{8})\b', removed_file.read_text(errors='replace')))
+
+
 def coregistered_dates(work_dir):
-    """Return the sorted dates in coreg_secondarys."""
-    return sorted(d.name for d in (work_dir / 'coreg_secondarys').glob('[0-9]*') if d.is_dir() and re.fullmatch(r'\d{8}', d.name))
+    """Return the sorted dates in coreg_secondarys that were not removed from the stack."""
+    removed = removed_dates(work_dir)
+    return sorted(d.name for d in (work_dir / 'coreg_secondarys').glob('[0-9]*') if d.is_dir() and re.fullmatch(r'\d{8}', d.name) and d.name not in removed)
 
 
 def reference_swaths(work_dir):

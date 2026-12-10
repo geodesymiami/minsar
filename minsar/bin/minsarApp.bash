@@ -1289,6 +1289,8 @@ echo "### Files produced: ###"
 
 print_summary --filesize "$template_file"
 
+print_removed_dates "$WORK_DIR"
+
 # AOI entry: replay the invocation the user typed. Template-first: the stack command.
 if [[ -n "${cli_command_aoi:-}" ]]; then
     echo

@@ -518,6 +518,19 @@ function _minsar_print_summary_log_if_updated() {
 }
 
 ###########################################
+# Dates check_job_outputs.py dropped from the stack, e.g. "3 dates removed: 20260508, 20260520, 20260601".
+function print_removed_dates() {
+    local removed_file="$1/run_files/removed_dates.txt"
+    local dates
+    [[ -f "$removed_file" ]] || return 0
+    mapfile -t dates < <(grep -oE 'removing [0-9]{8}\b' "$removed_file" | awk '{print $2}' | sort -u)
+    [[ ${#dates[@]} -gt 0 ]] || return 0
+    local list
+    list=$(printf '%s, ' "${dates[@]}")
+    echo "${#dates[@]} dates removed: ${list%, }"
+}
+
+###########################################
 # Resolve PROJECT WORK_DIR from print_summary argv: directory path, or *.template → $SCRATCHDIR/<basename-project>.
 function _print_summary_work_dir_from_arg() {
     local arg="$1"
