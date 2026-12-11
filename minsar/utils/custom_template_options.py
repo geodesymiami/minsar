@@ -19,6 +19,7 @@ def _ensure_repo_on_path() -> None:
 
 _ensure_repo_on_path()
 
+from minsar.utils.process_utilities import parse_subset_lalo
 from minsar.utils.set_template_options import FAMILIES, check_keys, family_of
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 
@@ -47,6 +48,7 @@ _EXAMPLES = """Examples:
   custom_template_options.py plan GalapagosSenA106.template --start-date 20260101
   custom_template_options.py plan $TE/GalapagosSenA106 --start-date 20260101
   custom_template_options.py plan GalapagosSenA106.template --start-date 20260101 CerroAzulSenA106 -- --queue pvc
+  custom_template_options.py plan GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 -- --end-date 20261120
 """
 
 
@@ -241,8 +243,23 @@ def _split_run_args(argv: list[str]) -> tuple[list[tuple[str, list[str]]], list[
     return groups, global_flags
 
 
+def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
+    """Project of the first earlier dataset of the same orbit whose AOI contains *snwe*."""
+    south, north, west, east = snwe
+    for project, stack_flight, stack_orbit, (s_south, s_north, s_west, s_east) in stacks:
+        if (stack_flight, stack_orbit) != (flight, orbit):
+            continue
+        if south >= s_south and north <= s_north and west >= s_west and east <= s_east:
+            return project
+    return None
+
+
 def plan_commands(argv: list[str]) -> list[str]:
-    """Shell-quoted minsarApp commands."""
+    """Shell-quoted minsarApp commands.
+
+    A dataset whose AOI lies inside the AOI of an earlier dataset of the same orbit gets --stack
+    for that dataset (MiaplPy on its stack, no own download or ISCE run), unless its flags give --stack.
+    """
     custom = resolve_custom_path()
     if custom is None:
         raise FileNotFoundError(
@@ -251,6 +268,7 @@ def plan_commands(argv: list[str]) -> list[str]:
     sections = parse_sections(custom.read_text(encoding="utf-8"))
     groups, global_flags = _split_run_args(argv)
     commands: list[str] = []
+    stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
     for stem, flags in groups:
         project, flight, orbit = parse_dataset_name(stem)
         name = select_section(sections, stem)
@@ -269,6 +287,14 @@ def plan_commands(argv: list[str]) -> list[str]:
             "--asf.relativeOrbit",
             orbit,
         ]
+        if "--stack" not in flags:
+            snwe = parse_subset_lalo(aoi, f"[{name}] {AOI_KEY}")
+            stack = _covering_stack(stacks, flight, orbit, snwe)
+            if stack is None:
+                letter = "A" if flight == "asc" else "D"
+                stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
+            else:
+                cmd.extend(["--stack", stack])
         cmd.extend(flags)
         cmd.extend(global_flags)
         commands.append(shlex.join(cmd))

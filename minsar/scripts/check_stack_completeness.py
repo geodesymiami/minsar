@@ -89,6 +89,11 @@ class Report:
         return [item for _, missing in self.groups.values() for item in missing]
 
 
+def stack_dir(work_dir):
+    """Return the project that owns the ISCE products: work_dir, or the project its merged/ links to (minsarApp.bash --stack)."""
+    return (work_dir / 'merged').resolve().parent
+
+
 def stack_options(work_dir):
     """Return the stackSentinel.py options of the stack as a dict, from the options file or the last log entry."""
     text = ''
@@ -283,26 +288,27 @@ def main(iargs=None):
         print('check_stack_completeness.py: no ISCE products')
         return EXIT_NO_PRODUCTS
 
-    options = stack_options(work_dir)
+    stack = stack_dir(work_dir)
+    options = stack_options(stack)
     download_dir = inps.download_dir
     if 'slc_directory' in options:
         download_dir = Path(os.path.expandvars(options['slc_directory']))
     if download_dir is not None and not download_dir.is_absolute():
-        download_dir = work_dir / download_dir
+        download_dir = stack / download_dir
 
-    swaths = reference_swaths(work_dir)
-    dates = coregistered_dates(work_dir)
-    ref_date = reference_date(work_dir)
+    swaths = reference_swaths(stack)
+    dates = coregistered_dates(stack)
+    ref_date = reference_date(stack)
 
     report = Report(work_dir)
     if not dates:
         report.add_missing('coreg_secondarys', 'coreg_secondarys/<date>')
     if inps.update:
-        check_update(report, work_dir, download_dir, swaths, dates, ref_date, options)
+        check_update(report, stack, download_dir, swaths, dates, ref_date, options)
     if inps.mintpy:
-        check_mintpy(report, work_dir, swaths, dates, ref_date)
+        check_mintpy(report, stack, swaths, dates, ref_date)
     if inps.miaplpy:
-        check_miaplpy(report, work_dir, download_dir, swaths, dates, ref_date)
+        check_miaplpy(report, stack, download_dir, swaths, dates, ref_date)
 
     missing_file = work_dir / MISSING_FILES_FILE
     if report.missing_count() == 0:

@@ -4,9 +4,6 @@
 # [TamboraSenD134]
 # minsar.aoi = -8.326:-8.194,117.942:118.069
 
-# [CerroAzulSenA106]
-# minsar.aoi = S:N,W:E
-
 [GalapagosSenA106]
 minsar.aoi = -1.03:0.15,-91.65:-90.9
 topsStack.azimuthLooks = 5
@@ -30,3 +27,9 @@ mintpy.networkInversion.minTempCoh = 0.80
 [AlcedoSenD128]
 minsar.aoi = -0.464:-0.381,-91.165:-91.081
 mintpy.networkInversion.minTempCoh = 0.80
+
+[CerroAzulSenA106]
+minsar.aoi = -0.953:-0.9,-91.42:-91.386
+
+[CerroAzulSenD128]
+minsar.aoi = -0.953:-0.9,-91.42:-91.386

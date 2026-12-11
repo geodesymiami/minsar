@@ -209,24 +209,41 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
-# --stack PROJECT: link the processed alosStack of PROJECT when its swaths cover miaplpy.subset.lalo, else its SLCs.
-# A linked stack starts at miaplpy; linked SLCs start at dem (no download) and process the swaths of the AOI. $2: --force or empty.
-function link_alos2_stack() {
-    platform_is_alos2 "${template[${search_prefix}.platform]:-}" || { echo "USER ERROR: --stack is for ALOS-2 only." >&2; return 1; }
-    local status=0
-    link_alos2_stack.py "$template_file" "$1" $2 || status=$?
-    case "$status" in
-        0) startstep="miaplpy" ;;
-        3) startstep="dem"; miaplpy_flag=1 ;;
-        *) return 1 ;;
-    esac
+# --stack PROJECT: MiaplPy for the AOI on the processed stack of PROJECT. $2: --force or empty.
+# ALOS-2: links the alosStack when its swaths cover miaplpy.subset.lalo (start at miaplpy), else its SLCs
+# (start at dem, no download; the swaths of the AOI are processed).
+# Sentinel-1: links reference, coreg_secondarys, merged and baselines of the topsStack (start at miaplpy).
+function link_stack() {
+    local status=0 platform="${template[${search_prefix}.platform]:-}"
+    if [[ -z "$1" ]]; then
+        # without --stack the ISCE steps would write into the linked project
+        if [[ -L merged ]]; then
+            echo "USER ERROR: $(basename "$PWD") uses the stack of $(basename "$(dirname "$(readlink merged)")"): give --stack." >&2
+            return 1
+        fi
+        return 0
+    fi
+    if platform_is_alos2 "$platform"; then
+        link_alos2_stack.py "$template_file" "$1" $2 || status=$?
+        case "$status" in
+            0) startstep="miaplpy" ;;
+            3) startstep="dem"; miaplpy_flag=1 ;;
+            *) return 1 ;;
+        esac
+    elif [[ "${platform^^}" == *SENTINEL-1* ]]; then
+        link_sentinel1_stack.py "$template_file" "$1" $2 || return 1
+        startstep="miaplpy"
+    else
+        echo "USER ERROR: --stack is for ALOS-2 and Sentinel-1 only." >&2
+        return 1
+    fi
 }
 
 ###########################################
 # Projects made with --stack: the linked stack or SLCs must still exist (a rerun reads them).
-function check_linked_alos2_stack() {
+function check_linked_stack() {
     local name
-    for name in dates_resampled SLC; do
+    for name in dates_resampled SLC merged; do
         if [[ -L "$name" && ! -e "$name" ]]; then
             echo "Processed stack not available: $(readlink "$name")"
             echo "Process this area fully: minsarApp.bash $template_file --clean-start"

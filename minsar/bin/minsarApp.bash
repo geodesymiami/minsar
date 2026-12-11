@@ -51,9 +51,11 @@ helptext="                                                                      
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
    --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
-   --stack PROJECT       ALOS-2: run MiaplPy for the AOI on the processed stack of PROJECT (links SLC, dates_resampled, baseline) \n\
-                         when its swaths cover at least 40% of the AOI; otherwise links only its SLC and processes the swaths of the AOI \n\
-   --force               with --stack: use the stack also when its swaths cover less than 40% of the AOI \n\
+   --stack PROJECT       run MiaplPy for the AOI on the processed stack of PROJECT, without an own download or ISCE run \n\
+                         Sentinel-1: links reference, coreg_secondarys, merged, baselines when the stack bounding box contains the AOI \n\
+                         ALOS-2: links SLC, dates_resampled, baseline when its swaths cover at least 40% of the AOI; \n\
+                         otherwise links only its SLC and processes the swaths of the AOI \n\
+   --force               with --stack: use the stack also when it covers only part of the AOI (ALOS-2: less than 40%) \n\
    --all-swaths          ALOS-2: process all swaths, not only those of the AOI (alos2Stack.swaths = all), for later --stack projects \n\
    --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes) \n\
    --mintpy.subset.lalo S:N,W:E   limit MintPy to this area; default: all that ISCE processed \n\
@@ -597,7 +599,7 @@ if [[ "$isce_start_cli_flag" == "1" && "$startstep_cli_flag" == "1" && ( "$start
     exit 1
 fi
 
-[[ -n "$stack_project" ]] && { link_alos2_stack "$stack_project" "$stack_force_opt" || exit 1; }
+link_stack "$stack_project" "$stack_force_opt" || exit 1
 
 # Normalize start mode from explicit CLI ranges
 if [[ "$miaplpy_start_cli_flag" == "1" && "$startstep_cli_flag" == "0" ]]; then
@@ -1179,7 +1181,7 @@ if [[ $miaplpy_flag == "1" ]]; then
     #   [ -n "$dir" ] && rm -r "$dir"
     #fi
 
-    check_linked_alos2_stack || exit 1
+    check_linked_stack || exit 1
     miaplpy_swaths=$(get_alos2_miaplpy_swaths) || exit 1
     for miaplpy_swath in $miaplpy_swaths; do    # ALOS-2 subset over several swaths: one run per swath; else one pass ("-")
     miaplpy_dir_name=$(get_miaplpy_dir_name)
