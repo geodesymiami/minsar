@@ -13,8 +13,6 @@ minsar.insarmaps_dataset        = DS       # [PS,DS,PSDS,geo,all], miaplpy datas
 
 ######################################################
 
-topsStack.boundingBox           = -1 -0.6 -91.9 -90.7      # -1 0.15 -91.9 -90.6
-topsStack.boundingBox           = -0.81 -0.80 -90.9 -90.86    # -1 0.15 -91.9 -90.6
 topsStack.subswath              = 1    # '1 2'
 topsStack.numConnections        = 3    # comment
 topsStack.azimuthLooks          = 5    # comment

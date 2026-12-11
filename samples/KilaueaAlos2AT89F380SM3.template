@@ -12,7 +12,7 @@ asf.endDate             = 20150401
 ####### ISCE OPTIONS ##############################
 #DEM                = ~/development/rsmas_insar/data/testdata/roi_pac/KilaueaSM3T89F380Alos2A/DEMDIR/koae.dem
 topsStack.subswath       = 2
-topsStack.boundingBox    = 19.1 19.9 -155.8 -154.5                           # '-1 0.15 -91.6 -90.9'                           
+minsar.aoi                           = 19.1:19.9,-155.8:-154.5    #[S:N,W:E], area downloaded and processed
 
 flattening         = orbit
 OrbitType          = HDR

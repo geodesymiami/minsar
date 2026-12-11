@@ -59,7 +59,7 @@ EXAMPLE = """example:
     generate_download_command.py $TE/GalapagosSenDT128.template
 
        --delta-lat DELTA_LAT
-                        delta to add to latitude from boundingBox field, default is 0.1
+                        delta to add to the latitude of minsar.aoi, default is 0.1
        --exclude-season EXCLUDESEASON
                         recurring excluded window for ASF downloads, format MMDD-MMDD, e.g. 1005-0320
        --parallel PARALLEL   determines whether a parallel download is required with a yes/no
@@ -69,10 +69,7 @@ EXAMPLE = """example:
 
 DESCRIPTION = ("""
      Creates download command download_ssara.cmd containing intersectsWith='Polygon((...))'.
-     If the string is not given in *template file, it will be created based on (in that order):
-         miaplpy.subset.lalo
-         mintpy.subset.lalo
-         topsStack.boundingBox
+     If the string is not given in *template file, it is created from minsar.aoi.
 """)
 
 def create_parser():
@@ -80,8 +77,8 @@ def create_parser():
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument('custom_template_file', help='custom template with option settings.\n')
     parser.add_argument('--triplets', dest='triplets_flag', action='store_true', default=True, help='uploads numTriNonzeroIntAmbiguity.h5')
-    parser.add_argument('--delta-lat', dest='delta_lat', default=0.1, type=float, help='delta to add to latitude from boundingBox field, default is 0.1')
-    parser.add_argument('--delta-lon', dest='delta_lon', default=0.1, type=float, help='delta to add to longitude from boundingBox field, default is 0.1')
+    parser.add_argument('--delta-lat', dest='delta_lat', default=0.1, type=float, help='delta to add to the latitude of minsar.aoi, default is 0.1')
+    parser.add_argument('--delta-lon', dest='delta_lon', default=0.1, type=float, help='delta to add to the longitude of minsar.aoi, default is 0.1')
     parser.add_argument('--download-node', dest='download_node', choices=['login', 'job'], default='job', help='login: pack_bursts.sh packs on this node; job: as jobs (default)')
     parser.add_argument('--exclude-season', dest='exclude_season', type=str,
                              help='exclude recurring MMDD-MMDD window from ASF results, e.g. 1005-0320')

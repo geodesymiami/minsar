@@ -9,7 +9,7 @@ insarmaps_flag                      = no
 image_products_flag                 = True 
 #####################
 # topsStack.slcDir                    = /famelung/saram/PichinchaSenAT18/SLC_all 
-topsStack.boundingBox               = -0.4 -0 -78.8 -78.4                               # '-1 0.15 -91.6 -90.9'                           
+minsar.aoi                           = -0.4:-0,-78.8:-78.4    #[S:N,W:E], area downloaded and processed
 topsStack.subswath                  = 3                                                 # '1 2'                                           
 topsStack.numConnections            = 4                                                 # comment                                         
 topsStack.azimuthLooks              = 5                                                 # comment                                         

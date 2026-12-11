@@ -35,7 +35,6 @@ EXAMPLE = """examples:
   convert_bbox.py   "POLYGON((-86.581 12.3995,-86.4958 12.3995,-86.4958 12.454,-86.581 12.454,-86.581 12.3995))"
   convert_bbox.py   12.3995:12.454,-86.581:-86.4958
   convert_bbox.py   -8.394 -8.082 117.859 118.176
-  convert_bbox.py   "alos2Stack.boundingBox = -8.394 -8.082 117.859 118.176"
   convert_bbox.py   "48.1153435942954,32.48224314182711,0 48.1460783620229,32.49847964019297,0 48.1153435942954,32.48224314182711,0"
   convert_bbox.py   12.399:12.454,-86.581:-86.496 --asf
   convert_bbox.py   -23.393:-23.097,-68.356:-68.175   # negative lat (see -- below if needed)
@@ -239,7 +238,7 @@ def _input_to_bounds(input_str):
     if bbox is not None:
         return _normalize_bounds(*bbox)
 
-    # 3) S N W E (alos2Stack.boundingBox / topsStack.boundingBox)
+    # 3) S N W E
     snwe = _parse_snwe_numbers(s)
     if snwe is not None:
         return _normalize_bounds(*snwe)
@@ -321,8 +320,8 @@ def run_convert_bbox(input_str, lat_delta, lon_delta, asf_only=False, asf_start=
     print(wkt)
     print("")
     print(f"--sub-lat {min_lat} {max_lat} --sub-lon {min_lon} {max_lon}")
-    print(f"alos2Stack.boundingBox               = {min_lat} {max_lat} {min_lon} {max_lon}")
     print("")
+    print("minsar.aoi                           = " + subset_str + "    #[S:N,W:E], area downloaded and processed")
     print("mintpy.subset.lalo                   = " + subset_str + "    #[S:N,W:E / no], auto for no")
     print("miaplpy.subset.lalo                  = " + subset_str + "    #[S:N,W:E / no], auto for no")
     print("")

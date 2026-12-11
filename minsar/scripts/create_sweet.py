@@ -40,7 +40,7 @@ options = dataset_template.get_options()
 bbox = (
     options.get('miaplpy.subset.lalo')
     or options.get('mintpy.subset.lalo')
-    or options.get('topsStack.boundingBox')
+    or options.get('minsar.aoi')
 )
 
 track = options.get('asf.relativeOrbit')

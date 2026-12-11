@@ -2,13 +2,13 @@
 # Override that path in ~/.minsar/user_env.bash.
 
 # [TamboraSenD134]
-# mintpy.subset.lalo = -8.326:-8.194,117.942:118.069
+# minsar.aoi = -8.326:-8.194,117.942:118.069
 
 # [CerroAzulSenA106]
-# mintpy.subset.lalo = S:N,W:E
+# minsar.aoi = S:N,W:E
 
 [GalapagosSenA106]
-mintpy.subset.lalo = -1.03:0.15,-91.65:-90.9
+minsar.aoi = -1.03:0.15,-91.65:-90.9
 topsStack.azimuthLooks = 5
 topsStack.rangeLooks = 15
 mintpy.networkInversion.minTempCoh = 0.55
@@ -16,7 +16,7 @@ mintpy.geocode.laloStep = 0.001,0.001
 mintpy.unwrapError.method = bridging+phase_closure
 
 [GalapagosSenD128]
-mintpy.subset.lalo = -1.03:0.15,-91.65:-90.9
+minsar.aoi = -1.03:0.15,-91.65:-90.9
 topsStack.azimuthLooks = 5
 topsStack.rangeLooks = 20
 mintpy.networkInversion.minTempCoh = 0.55
@@ -24,9 +24,9 @@ mintpy.geocode.laloStep = 0.001,0.001
 mintpy.unwrapError.method = bridging+phase_closure
 
 [AlcedoSenA106]
-miaplpy.subset.lalo = -0.464:-0.381,-91.165:-91.081
+minsar.aoi = -0.464:-0.381,-91.165:-91.081
 mintpy.networkInversion.minTempCoh = 0.80
 
 [AlcedoSenD128]
-miaplpy.subset.lalo = -0.464:-0.381,-91.165:-91.081
+minsar.aoi = -0.464:-0.381,-91.165:-91.081
 mintpy.networkInversion.minTempCoh = 0.80

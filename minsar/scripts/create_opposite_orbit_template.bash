@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Create a MinSAR template for the opposite Sentinel pass (orbit label) from an existing template.
-# Uses miaplpy.subset.lalo when set (last non-commented), else mintpy.subset.lalo, then
+# Uses minsar.aoi (last non-commented), else mintpy.subset.lalo, else miaplpy.subset.lalo, then
 # get_sar_coverage.py --select to find asc/desc labels and relative orbits.
 
 set -euo pipefail
@@ -143,11 +143,12 @@ if [[ -z "$outdir" ]]; then
 fi
 
 subset=""
-subset="$(last_active_key_value "$template_path" "miaplpy.subset.lalo")"
-if [[ -z "$subset" ]]; then
-    subset="$(last_active_key_value "$template_path" "mintpy.subset.lalo")"
-fi
-[[ -n "$subset" ]] || die "no active miaplpy.subset.lalo or mintpy.subset.lalo in $template_path"
+for area_key in minsar.aoi mintpy.subset.lalo miaplpy.subset.lalo; do
+    subset="$(last_active_key_value "$template_path" "$area_key")"
+    [[ -n "$subset" && "$subset" != "auto" && "$subset" != "no" ]] && break
+    subset=""
+done
+[[ -n "$subset" ]] || die "no minsar.aoi in $template_path"
 
 sar_args=("$subset" --platform "$platform" --flight-dir both --select)
 [[ -n "$start_date" ]] && sar_args+=(--start-date "$start_date")

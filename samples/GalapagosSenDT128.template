@@ -9,7 +9,7 @@ hazard_products_flag              = True
 insarmaps_flag                     = False
 
 ######################################################
-topsStack.boundingBox             = -1 -0.6 -91.4 -90.86    # -1 0.15 -91.6 -90.9
+minsar.aoi                           = -1:-0.6,-91.4:-90.86    #[S:N,W:E], area downloaded and processed
 topsStack.subswath                = 1 2    # '1 2'
 topsStack.numConnections          = 10   # comment
 topsStack.azimuthLooks            = 5    # comment

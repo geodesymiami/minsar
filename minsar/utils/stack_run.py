@@ -13,7 +13,7 @@ import glob
 import math
 import re
 from minsar.utils.alos2_run_files import parse_alos2_pairs, write_alos2_run_files
-from minsar.utils.process_utilities import is_alos2_template, make_run_list, stack_option
+from minsar.utils.process_utilities import get_minsar_aoi, is_alos2_template, make_run_list, stack_option
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 from minsar.objects.auto_defaults import PathFind
 import contextlib
@@ -242,11 +242,15 @@ class CreateRun:
             if not dem_matches:
                 raise RuntimeError(f'No DEM file found in {dem_file}')
             dem_file = dem_matches[0]
+        # geocode all that is processed: the selected swaths, not only minsar.aoi
+        aoi = ','.join(str(number) for number in get_minsar_aoi(self.inps.template))
+        swaths_command = ['get_alos2_swaths.py', aoi, slc_dir, self.inps.custom_template_file, '--footprint']
+        geocode_box = subprocess.run(swaths_command, check=True, capture_output=True, text=True).stdout.strip().splitlines()[-1]
         water_body = self.inps.template.get('alos2Stack.waterBody', 'auto')
         if water_body in (None, 'None', 'auto'):
             matches = sorted(glob.glob(os.path.join(os.path.dirname(dem_file), '*.wbd')))
             if not matches:
-                south, north, west, east = map(float, stack_option(self.inps.template, 'boundingBox').split())
+                south, north, west, east = map(float, geocode_box.split())
                 command = [
                     'wbd.py',
                     str(math.floor(south)),
@@ -299,7 +303,7 @@ class CreateRun:
             'reference date of the stack': reference_date,
             'polarization': self.inps.template.get('alos2Stack.polarization', 'HH'),
             'number of subsequent dates': self.inps.template.get('alos2Stack.numberOfSubsequentDates', '4'),
-            'geocode bounding box': f"[{stack_option(self.inps.template, 'boundingBox').replace(' ', ', ')}]",
+            'geocode bounding box': f"[{geocode_box.replace(' ', ', ')}]",
             'do ionospheric phase estimation': do_ionosphere,
             'apply ionospheric phase correction': apply_ionosphere,
             # dates_resampled and pairs exist after earlier steps, including a failed step 5.

@@ -1,4 +1,5 @@
 ######################################################
+minsar.aoi                           = 0:0,0:0  #[S:N,W:E], area downloaded and processed, filled from the AOI
 asf.platform                         = ALOS2  #[ALOS2 / ALOS-2], download and stack sensor
 asf.relativeOrbit                    = 0  #[int], filled from coverage for the AOI
 asf.startDate                        = 20150208  #[YYYYMMDD], auto for no start limit; earlier ScanSAR has no burst overlap with later dates
@@ -11,7 +12,6 @@ acquisition_mode                     = stripmap  #[stripmap], ALOS-2 stack prefi
 ######################################################
 alos2Stack.slcDir                    = auto  #[path], auto for SLC/
 alos2Stack.demDir                    = auto  #[path], auto for DEM/ from minsarApp
-alos2Stack.boundingBox               = 0 0 0 0  #[S N W E], filled from the AOI
 alos2Stack.referenceDate             = auto  #[YYYYMMDD / YYMMDD], auto for the first SLC date
 alos2Stack.workflow                  = auto  #[auto / slc], auto for the full stack; slc stops before MintPy
 alos2Stack.waterBody                 = auto  #[path / auto], auto for the *.wbd file next to the DEM
@@ -64,7 +64,7 @@ miaplpy.unwrap.snaphu.tileNumPixels  = 10000000000     # number of pixels in a t
 ######################################################
 minsar.mintpyDir.addition            = date  #[name / lalo / no] auto for no (miaply_$name_startDate_endDate))
 minsar.miaplpyDir.addition           = date  #[name / lalo / no] auto for no (miaply_$name_startDate_endDate))
-miaplpy.subset.lalo                  = 0:0,0:0    #[S:N,W:E / no], auto for no
+miaplpy.subset.lalo                  = auto    #[S:N,W:E], auto for mintpy.subset.lalo, else minsar.aoi
 miaplpy.load.startDate               = auto  # 20200101
 miaplpy.load.endDate                 = auto
 #mintpy.geocode.laloStep              = 0.0008,0.0008

@@ -14,102 +14,12 @@ from minsar.objects.auto_defaults import PathFind
 from minsar.utils.stack_run import CreateRun, stack_options_signature
 import minsar.utils.process_utilities as putils
 from minsar.utils import memory_units
-from minsar.utils.sar_platform import search_key
 from minsar.job_submission import JOB_SUBMIT
 from minsar.objects.unpack_sensors import Sensors
 
 pathObj = PathFind()
 
 STACK_OPTIONS_FILE = 'stackSentinel_options.txt'
-
-###############################################
-def convert_subset_lalo_to_boundingBox_string(subset_lalo, delta_lat, delta_lon):
-    """ Converts a subset.lalo string in SNEW format (e.g. "2.7:2.8,125.3:125.4") to a boundingBox string."""
-
-    lat_string = subset_lalo.split(',')[0]
-    lon_string = subset_lalo.split(',')[1]
-
-    min_lat = float(lat_string.split(':')[0]) - delta_lat
-    max_lat = float(lat_string.split(':')[1]) + delta_lat
-    min_lon = float(lon_string.split(':')[0]) - delta_lon
-    max_lon = float(lon_string.split(':')[1]) + delta_lon
-
-    boundingBox_string = '{:.2f} {:.2f} {:.2f} {:.2f}'.format(min_lat, max_lat, min_lon, max_lon)
-
-    return boundingBox_string
-
-###############################################
-def convert_intersectsWith_string_to_boundingBox_string(intersectsWith_str, delta_lat, delta_lon):
-    """ converts polygon string of the form:
-        POLYGON((-86.581 12.3995,-86.4958 12.3995,-86.4958 12.454,-86.581 12.454,-86.581 12.3995))
-        48.1153435942954,32.48224314182711,0 48.1460783620229,32.49847964019297,0 48.1153435942954,32.48224314182711,0
-           same functions convert_bbox.py, should move into utilities
-    """
-    longs = []
-    lats = []
-
-    if "POLYGON" in intersectsWith_str:
-        modified_str = intersectsWith_str.removeprefix('POLYGON((')
-        modified_str = modified_str.removesuffix('))')
-
-        points = modified_str.split(',')
-
-        # Split each coordinate point to get longitude and latitude
-        for point in points:
-            long, lat = point.split()
-            longs.append(float(long))
-            lats.append(float(lat))
-    else:
-        points = intersectsWith_str.split(' ')
-        for point in points:
-            long, lat, z = point.split(',')
-            longs.append(float(long))
-            lats.append(float(lat))
-
-    min_lat = min(lats)
-    max_lat = max(lats)
-    min_lon = min(longs)
-    max_lon = max(longs)
-
-    min_lat = round(min_lat,3)
-    max_lat = round(max_lat,3)
-    min_lon = round(min_lon,3)
-    max_lon = round(max_lon,3)
-
-    min_lat_bbox = round(min_lat - delta_lat,1)
-    max_lat_bbox = round(max_lat + delta_lat,1)
-    min_lon_bbox = round(min_lon - delta_lon,1)
-    max_lon_bbox = round(max_lon + delta_lon,1)
-
-    bbox_str = str(min_lat_bbox) + ' ' + str(max_lat_bbox) + ' ' + str(min_lon_bbox) + ' ' + str(max_lon_bbox)
-    subset_str = str(min_lat) + ':' + str(max_lat) + ',' + str(min_lon) + ':' + str(max_lon)
-
-    tops_stack_bbox_str = 'topsStack.boundingBox                = ' + bbox_str
-
-    mintpy_subset_str  = 'mintpy.subset.lalo                   = ' + subset_str + '    #[S:N,W:E / no], auto for no'
-    miaplpy_subset_str = 'miaplpy.subset.lalo                  = ' + subset_str + '    #[S:N,W:E / no], auto for no'
-
-    #print("Desired strings: ")
-    #print(tops_stack_bbox_str)
-    #print(mintpy_subset_str)
-    #print(miaplpy_subset_str)
-    return bbox_str
-###########################################################################################
-def get_bbox_from_template(inps, delta_lat, delta_lon):
-    """generates boundingBox string from mintpy.subset.lalo, miaplpy.subset.lalo or intersectsWith POLYGON string"""
-
-    if 'mintpy.subset.lalo' in inps.template.keys():
-        print(f"Creating topsStack.boundingBox using mintpy.subset.lalo={inps.template['mintpy.subset.lalo']} (with delta_lat, delta_lon: {delta_lat}, {delta_lon}) ")
-        boundingBox_string = convert_subset_lalo_to_boundingBox_string(inps.template['mintpy.subset.lalo'], delta_lat, delta_lon)
-    elif 'miaplpy.subset.lalo' in inps.template.keys():
-        print(f"Creating topsStack.boundingBox using miaplpy.subset.lalo={inps.template['miaplpy.subset.lalo']} (with delta_lat, delta_lon: {delta_lat}, {delta_lon})")
-        boundingBox_string = convert_subset_lalo_to_boundingBox_string(inps.template['miaplpy.subset.lalo'], delta_lat, delta_lon)
-    else:
-        intersects_key = search_key(inps.template, 'intersectsWith')
-        print(f"Creating topsStack.boundingBox using {intersects_key}={inps.template[intersects_key]} (with delta_lat, delta_lon: {delta_lat}, {delta_lon})")
-        boundingBox_string = convert_intersectsWith_string_to_boundingBox_string(inps.template[intersects_key], delta_lat, delta_lon)
-
-    return boundingBox_string
 
 ###########################################################################################
 def write_memory_units_file(inps, job_obj):
@@ -159,12 +69,6 @@ def main(iargs=None):
              print(f"No DEM file found in {dem_dir}", file=sys.stderr)
              sys.exit(1)
     inps.template[dem_key] = dem_file
-
-    # set inps.template['topsStack.boundingBox'] as needed (FA 1/2026: I don't understand what this does)
-    if 'topsStack.boundingBox' in inps.template:
-        if inps.template['topsStack.boundingBox'] == 'None':
-            inps.template['topsStack.boundingBox'] = get_bbox_from_template(inps, delta_lat=0.0, delta_lon=0.0)
-            print('New topsStack.boundingBox using delta_lat=0.0: ',inps.template['topsStack.boundingBox'])
 
     if inps.reference_date and inps.prefix == 'tops':
         inps.template['topsStack.referenceDate'] = inps.reference_date

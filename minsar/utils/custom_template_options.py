@@ -23,8 +23,8 @@ from minsar.utils.set_template_options import FAMILIES, check_keys, family_of
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 
 ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapStack.", "alos2Stack.", "asf.", "ssaraopt.")
-# run_minsar passes this key to minsarApp as the AOI. apply also writes it: processing_Sentinel1.template has no mintpy.subset.lalo line.
-AOI_KEY = "mintpy.subset.lalo"
+# run_minsar passes this key to minsarApp as the AOI.
+AOI_KEY = "minsar.aoi"
 LAUNCHER_KEYS = frozenset({"defaults"})
 EXCLUDE_KEYS = frozenset({"minsar.excludeDates", "topsStack.excludeDates"})
 # create_template rewrites these on every AOI run.
@@ -33,7 +33,6 @@ SKIP_SAVE_KEYS = frozenset(
         "asf.relativeOrbit",
         "asf.startDate",
         "asf.endDate",
-        "alos2Stack.boundingBox",
         "mintpy.plot",
     }
 )

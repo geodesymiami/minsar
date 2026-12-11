@@ -56,7 +56,7 @@ helptext="                                                                      
    --force               with --stack: use the stack also when its swaths cover less than 40% of the AOI \n\
    --all-swaths          ALOS-2: process all swaths, not only those of the AOI (alos2Stack.swaths = all), for later --stack projects \n\
    --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes) \n\
-   --mintpy-subset       limit MintPy to the AOI (mintpy.subset.lalo = miaplpy.subset.lalo); default: all that ISCE processed \n\
+   --mintpy.subset.lalo S:N,W:E   limit MintPy to this area; default: all that ISCE processed \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
    --suffix [TAG | auto]   pass --suffix to ingest_insarmaps (bare --suffix: auto from minTempCoh) \n\
@@ -89,7 +89,7 @@ create_template.py --help lists the template options.\n\
 Per-dataset keys from MINSAR_CUSTOM_OPTIONS are applied only to templates written by an AOI run.\n\
       minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --platform S1 --flight-dir asc --quick-run 2026 --no-mintpy --miaplpy  \n\
       minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2  \n\
-      minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy-subset  \n\
+      minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy.subset.lalo 4.19:4.25,9.158:9.221  \n\
       minsarApp.bash 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170  \n\
       minsarApp.bash \$TE/par7CameroonAlos2D89.template  \n\
       minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --period 20210101:20221231 --exclude-season 1101-0430 --exclude-dates 20260619 --coregistration geometry --tropo no --insarmaps-dataset DS  \n\
@@ -406,10 +406,6 @@ do
             cli_looks_args+=("$1" "$2")
             shift 2
             ;;
-        --mintpy-subset)
-            mintpy_subset_flag=1
-            shift
-            ;;
         --all-swaths)
             cli_template_options+=("alos2Stack.swaths" "all")
             shift
@@ -558,12 +554,12 @@ if [[ ( -n "$cli_start_date" || -n "$cli_end_date" ) && "$date_stage" != "miaplp
         run_command "set_template_assignment \"${template_file}\" ${date_prefix}.endDate ${cli_end_date}"
     fi
 fi
-[[ -n "${mintpy_subset_flag:-}" ]] && run_command "set_mintpy_subset_to_aoi \"${template_file}\""
 [[ ${#cli_looks_args[@]} -gt 0 ]] && run_command "set_template_looks.py \"${template_file}\" ${cli_looks_args[*]}"
 # Explicit --<family>.key value options are written last, so they win over the custom options file and the shortcuts.
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
     run_command "set_template_options.py -- $(printf '%q ' "$template_file" "${cli_template_options[@]}")"
 fi
+run_command "set_minsar_aoi.py \"${template_file}\""
 keep_template_date_if_unchanged "$template_file"
 create_template_array "$template_file"
 

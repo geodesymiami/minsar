@@ -127,29 +127,22 @@ function get_nisar_mintpy_dir_name() {
 }
 
 ###########################################
-# south,north,west,east for get_alos2_swaths.py.
-# miaplpy.subset.lalo is S:N,W:E. alos2Stack.boundingBox is S N W E.
+# south,north,west,east of the area that selects the data: minsar.aoi, else mintpy.subset.lalo, else miaplpy.subset.lalo.
 function alos2_snwe_from_template() {
-    local raw=""
-    local subset="${template[miaplpy.subset.lalo]:-}"
-    local bbox="${template[alos2Stack.boundingBox]:-}"
-    if [[ -n "$subset" && "$subset" != "auto" && "$subset" != "no" && "$subset" != "None" ]]; then
-        raw="$subset"
-    elif [[ -n "$bbox" && "$bbox" != "auto" && "$bbox" != "None" ]]; then
-        raw="$bbox"
-    else
-        echo "Error: ALOS-2 swath selection needs miaplpy.subset.lalo or alos2Stack.boundingBox" >&2
+    local key raw=""
+    for key in minsar.aoi mintpy.subset.lalo miaplpy.subset.lalo; do
+        raw="${template[$key]:-}"
+        raw="${raw// /}"
+        [[ -n "$raw" && "$raw" != "auto" && "$raw" != "no" && "$raw" != "None" && "$raw" != "0:0,0:0" ]] && break
+        raw=""
+    done
+    if [[ -z "$raw" ]]; then
+        echo "Error: no area: set minsar.aoi" >&2
         return 1
     fi
-    if [[ "$raw" == *:* ]]; then
-        raw="${raw// /}"
-        local lat="${raw%%,*}"
-        local lon="${raw#*,}"
-        printf '%s,%s\n' "${lat//:/,}" "${lon//:/,}"
-    else
-        raw=$(printf '%s' "$raw" | tr -s '[:space:]' ',')
-        printf '%s\n' "$raw"
-    fi
+    local lat="${raw%%,*}"
+    local lon="${raw#*,}"
+    printf '%s,%s\n' "${lat//:/,}" "${lon//:/,}"
 }
 
 ###########################################
@@ -261,19 +254,6 @@ function run_alos2_miaplpy_prep_job() {
     printf '#!/usr/bin/env bash\nset -eo pipefail\nprep_alos2_slc_for_miaplpy.py %s%s\n' "$template_file" "$swath_opt" > prep_alos2_slc_for_miaplpy.sh
     chmod +x prep_alos2_slc_for_miaplpy.sh
     run_command "cmd2jobfile.py ./prep_alos2_slc_for_miaplpy.sh --submit"
-}
-
-###########################################
-# --mintpy-subset: limit MintPy to the AOI (miaplpy.subset.lalo of the template).
-function set_mintpy_subset_to_aoi() {
-    local file="$1"
-    create_template_array "$file"
-    local aoi="${template[miaplpy.subset.lalo]:-}"
-    if [[ -z "$aoi" || "$aoi" == "auto" || "$aoi" == "no" || "$aoi" == "None" ]]; then
-        echo "Error: --mintpy-subset needs miaplpy.subset.lalo in $file" >&2
-        return 1
-    fi
-    set_template_assignment "$file" mintpy.subset.lalo "$aoi"
 }
 
 ###########################################
@@ -1003,8 +983,8 @@ elif [ ${template[minsar.mintpyDir.addition]} == "date" ]; then
 elif [ ${template[minsar.mintpyDir.addition]} == "lalo" ]; then
    if [ ! -z ${template[mintpy.subset.lalo]} ]; then
        subset_lalo="${template[mintpy.subset.lalo]}"
-   elif [ ! -z ${template[miaplpy.subset.lalo]} ]; then
-       subset_lalo="${template[miaplpy.subset.lalo]}"
+   elif [ ! -z ${template[minsar.aoi]} ]; then
+       subset_lalo="${template[minsar.aoi]}"
    else
        echo "ERROR: No subset.lalo given -- Exiting"
    fi

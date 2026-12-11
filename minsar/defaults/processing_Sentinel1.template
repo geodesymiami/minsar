@@ -1,4 +1,5 @@
 ######################################################
+minsar.aoi                           = 0:0,0:0  #[S:N,W:E], area downloaded and processed, filled from the AOI
 asf.platform                         = SENTINEL-1  # [Sentinel-1 / ALOS2 / RADARSAT2 / TerraSAR-X / COSMO-Skymed]
 asf.relativeOrbit                    = 0  #[int], filled from coverage for the AOI
 asf.startDate                        = 20141001  # YYYYMMDD
@@ -42,7 +43,7 @@ miaplpy.unwrap.method                = whirlwind     # [snaphu, whirlwind], auto
 miaplpy.unwrap.snaphu.tileNumPixels  = 10000000000     # number of pixels in a tile, auto for 10000000
 ######################################################
 minsar.miaplpyDir.addition           = date  #[name / lalo / no] auto for no (miaply_$name_startDate_endDate))
-miaplpy.subset.lalo                  = 0:0,0:0    #[S:N,W:E / no], auto for no
+miaplpy.subset.lalo                  = auto    #[S:N,W:E], auto for mintpy.subset.lalo, else minsar.aoi
 miaplpy.load.startDate               = auto  # 20200101
 miaplpy.load.endDate                 = auto
 mintpy.geocode.laloStep              = 0.0008,0.0008

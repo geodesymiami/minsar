@@ -5,8 +5,7 @@ asf.platform                        = SENTINEL-1A,SENTINEL-1B
 asf.relativeOrbit                   = 19                                                                                                 
 asf.endDate                         = 20160831
 ####################
-topsStack.boundingBox               = 30.8 34.2 83.0 101.0      # '-1 0.15 -91.6 -90.9'                           
-topsStack.boundingBox               = 31.8 35.2 84.0 89.0      # '-1 0.15 -91.6 -90.9'                           
+minsar.aoi                           = 31.8:35.2,84:89    #[S:N,W:E], area downloaded and processed
 topsStack.subswath                  = 2                         # '1 2'                                           
 topsStack.subswath                  = 1                           # '1 2'                                           
 topsStack.numConnections            = 3                          # comment                                         

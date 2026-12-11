@@ -149,10 +149,9 @@ def save(template: Path) -> Path:
     template_text = template.read_text(encoding="utf-8")
     defaults = parse_template_assignments(_defaults_path(template_text).read_text(encoding="utf-8"))
     current = parse_template_assignments(template_text)
-    # create_template fills only miaplpy.subset.lalo for Sentinel-1.
-    aoi = current.get(AOI_KEY) or current.get("miaplpy.subset.lalo", "")
+    aoi = current.get(AOI_KEY, "")
     if not aoi:
-        raise ValueError(f"{template} has no {AOI_KEY} or miaplpy.subset.lalo")
+        raise ValueError(f"{template} has no {AOI_KEY}")
     fields: list[tuple[str, str]] = [(AOI_KEY, aoi)]
     for key, val in current.items():
         if key in SKIP_SAVE_KEYS or key == AOI_KEY:
@@ -178,8 +177,8 @@ def _parser() -> argparse.ArgumentParser:
         description=(
             "Replace one dataset section from a finished template. A second run replaces that section. "
             "Keys are compared to processing_Sentinel1.template or processing_Alos2.template. Order, extra spaces, and comments do not matter. "
-            "mintpy.subset.lalo is always saved (it is the AOI for run_minsar.bash), from miaplpy.subset.lalo when the template has none; miaplpy.subset.lalo only when it differs. "
-            "Orbit, dates, alos2Stack.boundingBox, and mintpy.plot stay with create_template."
+            "minsar.aoi is always saved (it is the AOI for run_minsar.bash); miaplpy.subset.lalo only when it differs. "
+            "Orbit, dates, and mintpy.plot stay with create_template."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=_EXAMPLES,

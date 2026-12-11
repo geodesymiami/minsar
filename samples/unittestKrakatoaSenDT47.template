@@ -14,7 +14,7 @@ image_products_flag                 = True
 cleanopt                            = 0
 
 ####################
-topsStack.boundingBox               = -6.4 -6.0 105.1 106.1                            # -1 0.15 -91.6 -90.9
+minsar.aoi                           = -6.4:-6,105.1:106.1    #[S:N,W:E], area downloaded and processed
 topsStack.subswath                  = 3                                                # 1 2
 topsStack.numConnections            = 3                                                # comment
 topsStack.azimuthLooks              = 2                                                # comment

@@ -90,6 +90,7 @@ write_template() {
     local workflow="${3:-interferogram}"
     cat > "$path" << EOF
 asf.platform               = SENTINEL-1A,SENTINEL-1B
+minsar.aoi                 = -0.86:-0.81,-91.19:-91.13
 topsStack.coregistration        = $coreg
 topsStack.workflow              = $workflow
 minsar.upload_flag              = False

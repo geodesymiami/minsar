@@ -64,6 +64,68 @@ def stack_option(template, name, prefix='stripmap'):
     return template.get(keys[-1])
 
 
+AREA_KEYS = ('minsar.aoi', 'mintpy.subset.lalo', 'miaplpy.subset.lalo')
+REMOVED_AREA_KEYS = ('topsStack.boundingBox', 'alos2Stack.boundingBox')
+
+
+def is_area_given(value):
+    """False for a missing value and for the placeholders auto, no, None and all zeros."""
+    text = str(value or '').strip()
+    if text.lower() in ('', 'auto', 'no', 'none'):
+        return False
+    numbers = re.findall(r'-?\d+(?:\.\d+)?', text)
+    return not (numbers and all(float(number) == 0 for number in numbers))
+
+
+def parse_subset_lalo(value, key='area'):
+    """(S, N, W, E) of S:N,W:E."""
+    try:
+        lat, lon = str(value).replace(' ', '').split(',')
+        south, north = (float(number) for number in lat.split(':'))
+        west, east = (float(number) for number in lon.split(':'))
+    except ValueError:
+        raise ValueError(f'{key} must be S:N,W:E, got {value}')
+    if south >= north or west >= east:
+        raise ValueError(f'{key} must be S:N,W:E with S < N and W < E, got {value}')
+    return south, north, west, east
+
+
+def resolve_minsar_aoi(options):
+    """(value, key) of the area that selects the download and ISCE data, (None, None) when no area is given.
+
+    minsar.aoi, else mintpy.subset.lalo, else miaplpy.subset.lalo.
+    """
+    for key in AREA_KEYS:
+        if is_area_given(options.get(key)):
+            return str(options[key]).strip(), key
+    return None, None
+
+
+def get_minsar_aoi(options):
+    """(S, N, W, E) of the area that selects the download and ISCE data."""
+    value, key = resolve_minsar_aoi(options)
+    if value is None:
+        raise ValueError('no area: set minsar.aoi')
+    return parse_subset_lalo(value, key)
+
+
+def check_area_keys(options):
+    """Raise for removed boundingBox keys and for subsets outside minsar.aoi."""
+    for key in REMOVED_AREA_KEYS:
+        if is_area_given(options.get(key)):
+            raise ValueError(f'{key} is no longer a template option: use minsar.aoi = S:N,W:E')
+    aoi_value, aoi_key = resolve_minsar_aoi(options)
+    if aoi_value is None:
+        return
+    south, north, west, east = parse_subset_lalo(aoi_value, aoi_key)
+    for key in ('mintpy.subset.lalo', 'miaplpy.subset.lalo'):
+        if key == aoi_key or not is_area_given(options.get(key)):
+            continue
+        sub_south, sub_north, sub_west, sub_east = parse_subset_lalo(options[key], key)
+        if sub_south < south or sub_north > north or sub_west < west or sub_east > east:
+            raise ValueError(f'{key} is not inside {aoi_key}: {options[key]} versus {aoi_value}')
+
+
 ##########################################################################
 
 
@@ -375,13 +437,13 @@ def create_default_template(temp_inps):
     else:
         inps.prefix = custom_tempObj.options['acquisition_mode']
 
+    check_area_keys(custom_tempObj.options)
+
     # check for required options
     if is_nisar_template(custom_tempObj.options):
         required_template_keys = []
     elif is_alos2_template(custom_tempObj.options):
         required_template_keys = []
-        if 'alos2Stack.boundingBox' not in custom_tempObj.options and 'stripmapStack.boundingBox' not in custom_tempObj.options:
-            raise Exception('ERROR: alos2Stack.boundingBox is required')
     else:
         required_template_keys = pathObj.required_template_options(inps.prefix)
 
@@ -425,6 +487,10 @@ def create_default_template(temp_inps):
     shutil.copyfile(inps.custom_template_file, inps.template_file)
     update_template_file(inps.template_file, custom_tempObj)
 
+
+    if inps.prefix == 'tops' and not is_nisar_template(inps.template):
+        # stackSentinel.py --bbox selects the bursts; nothing is cropped inside them
+        inps.template['topsStack.boundingBox'] = ' '.join(str(number) for number in get_minsar_aoi(inps.template))
 
     inps.cropbox = pathObj.grab_cropbox(inps)
 
@@ -1658,63 +1724,29 @@ def set_permission_dask_files(directory):
 
 ###############################################
 def generate_intersects_string(dataset_template, delta_lat=0.0, delta_lon=0.0):
-    """generates intersectsWith polygon string from miaplpy.subset.lalo, mintpy.subset.lalo or *Stack.boundingBox"""
+    """intersectsWith polygon string of minsar.aoi (stripmap sensors without it: stripmapStack.boundingBox)"""
+    options = dataset_template.get_options()
+    value, key = resolve_minsar_aoi(options)
+    if value is not None:
+        print(f"Creating intersectsWith string using {key}: {value}")
+        return convert_subset_lalo_to_intersects_string(value, delta_lat, delta_lon)
 
-    if not 'acquisition_mode' in dataset_template.get_options():
-        print('WARNING: "acquisition_mode" is not given --> default: tops  (available options: tops, stripmap)')
-        prefix = 'tops'
-    else:
-        prefix = dataset_template.get_options()['acquisition_mode']
-
-
-    # FA 9/25: I think the priority should be intersectsString, mintpy.subset, miaplpy.subset
-    if 'mintpy.subset.lalo' in dataset_template.get_options():
-       print("Creating intersectsWith string using  mintpy.subset.lalo: ", dataset_template.get_options()['mintpy.subset.lalo'])
-       intersects_string = convert_subset_lalo_to_intersects_string(dataset_template.get_options()['mintpy.subset.lalo'], delta_lat, delta_lon)
-    elif 'miaplpy.subset.lalo' in dataset_template.get_options():
-       print("Creating intersectsWith string using miaplpy.subset.lalo: dataset_template.get_options()['miaplpy.subset.lalo']")
-       intersects_string = convert_subset_lalo_to_intersects_string(dataset_template.get_options()['miaplpy.subset.lalo'], delta_lat, delta_lon)
-    else:
-       options = dataset_template.get_options()
-       bbox = stack_option(options, 'boundingBox', prefix=prefix)
-       if is_alos2_template(options):
-           bbox_key = 'alos2Stack.boundingBox'
-       else:
-           bbox_key = prefix + 'Stack.boundingBox'
-       if bbox in (None, 'None', 'auto', ''):
-           raise KeyError(bbox_key)
-       print("Creating intersectsWith string using *Stack.boundingBox: ", bbox)
-       intersects_string = convert_bounding_box_to_intersects_string(bbox, delta_lat, delta_lon)
-
-    return intersects_string
+    bbox = options.get('stripmapStack.boundingBox')
+    if options.get('acquisition_mode', 'tops') != 'stripmap' or is_alos2_template(options) or bbox in (None, 'None', 'auto', ''):
+        raise ValueError('no area: set minsar.aoi')
+    print("Creating intersectsWith string using stripmapStack.boundingBox: ", bbox)
+    return convert_bounding_box_to_intersects_string(bbox, delta_lat, delta_lon)
 
 ###############################################
-def convert_subset_lalo_to_intersects_string(subset_lalo, delta_lat=0.0, delta_lon=None):
-   """ Converts a subset.lalo string in S:N,E:W format (e.g., "2.7:2.8,125.3:125.4") to an intersectsWith polygon string."""
-   if delta_lon is None:
-       delta_lon = delta_lat / 2
+def convert_subset_lalo_to_intersects_string(subset_lalo, delta_lat=0.0, delta_lon=0.0):
+    """ Converts S:N,W:E (e.g., "2.7:2.8,125.3:125.4") to an intersectsWith polygon string, rounded outward to 0.001 deg."""
+    south, north, west, east = parse_subset_lalo(subset_lalo)
+    min_lat = math.floor(round((south - delta_lat) * 1000, 6)) / 1000
+    max_lat = math.ceil(round((north + delta_lat) * 1000, 6)) / 1000
+    min_lon = math.floor(round((west - delta_lon) * 1000, 6)) / 1000
+    max_lon = math.ceil(round((east + delta_lon) * 1000, 6)) / 1000
 
-   lat_string = subset_lalo.split(',')[0]
-   lon_string = subset_lalo.split(',')[1]
-
-   min_lat = float(lat_string.split(':')[0]) - delta_lat
-   max_lat = float(lat_string.split(':')[1]) + delta_lat
-   min_lon = float(lon_string.split(':')[0]) - delta_lon
-   max_lon = float(lon_string.split(':')[1]) + delta_lon
-
-   min_lat = round(min_lat, 2)
-   max_lat = round(max_lat, 2)
-   min_lon = round(min_lon, 2)
-   max_lon = round(max_lon, 2)
-
-#    intersects_string = '--intersectsWith=\'Polygon(({:.2f} {:.2f}, {:.2f} {:.2f}, {:.2f} {:.2f}, {:.2f} {:.2f}, ' \
-#          '{:.2f} {:.2f}))\''.format(min_lon, min_lat, min_lon, max_lat, max_lon, max_lat, max_lon, min_lat, min_lon, min_lat)
-#    intersects_string = '--intersectsWith=\'Polygon(({0} {1}, {0} {3}, {2} {3}, {2} {1}, {0} {1}))\''\
-#                                         .format(min_lon, min_lat, max_lon, max_lat)
-   intersects_string = '--intersectsWith=\'Polygon(({0} {1}, {2} {1}, {2} {3}, {0} {3}, {0} {1}))\''\
-                                        .format(min_lon, min_lat, max_lon, max_lat)
-
-   return intersects_string
+    return '--intersectsWith=\'Polygon(({0} {1}, {2} {1}, {2} {3}, {0} {3}, {0} {1}))\''.format(min_lon, min_lat, max_lon, max_lat)
 
 ###############################################
 def convert_bounding_box_to_intersects_string(string_bbox, delta_lat, delta_lon=None):

@@ -32,33 +32,11 @@ Examples:
 def create_parser():
     parser = argparse.ArgumentParser(description="Crop the alosStack dates/ SLCs (VRT and metadata, no pixels copied) in azimuth to the AOI latitude range.",
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EPILOG)
-    parser.add_argument("template", metavar="TEMPLATE", type=Path, help="template with mintpy.subset.lalo, miaplpy.subset.lalo or alos2Stack.boundingBox")
+    parser.add_argument("template", metavar="TEMPLATE", type=Path, help="template with minsar.aoi")
     parser.add_argument("--work-dir", type=Path, default=Path.cwd(), help="project directory with dates/ (default: current directory)")
     parser.add_argument("--margin-cycles", type=float, default=MARGIN_CYCLES, help=f"burst cycles kept before and after the AOI (default: {MARGIN_CYCLES})")
     parser.add_argument("--dry-run", action="store_true", help="print the crop of each swath, change nothing")
     return parser
-
-
-def _snwe(value, key):
-    """(S, N, W, E) of S:N,W:E (subset.lalo) or S N W E (boundingBox), or None when unset."""
-    text = (value or "").strip()
-    if text.lower() in ("", "auto", "no", "none"):
-        return None
-    numbers = [float(number) for number in re.split(r"[:,\s]+", text) if number]
-    if len(numbers) != 4:
-        raise ValueError(f"{key} must have 4 numbers, got {value}")
-    south, north, west, east = numbers
-    if south == north == west == east == 0:
-        return None
-    return south, north, west, east
-
-
-def processing_area(options):
-    """(S, N, W, E) around mintpy.subset.lalo, miaplpy.subset.lalo and alos2Stack.boundingBox."""
-    boxes = [box for box in (_snwe(options.get(key), key) for key in ("mintpy.subset.lalo", "miaplpy.subset.lalo", "alos2Stack.boundingBox")) if box]
-    if not boxes:
-        raise ValueError("--crop-azimuth needs mintpy.subset.lalo, miaplpy.subset.lalo or alos2Stack.boundingBox")
-    return min(b[0] for b in boxes), max(b[1] for b in boxes), min(b[2] for b in boxes), max(b[3] for b in boxes)
 
 
 def azimuth_window(orbit, snwe):
@@ -159,9 +137,10 @@ def main(argv=None):
     args = create_parser().parse_args(argv)
     sys.path.insert(0, os.path.join(os.environ.get("ISCE_STACK", ""), "alosStack"))
     from minsar.objects.dataset_template import Template
+    from minsar.utils import process_utilities as putils
 
     try:
-        snwe = processing_area(Template(str(args.template)).get_options())
+        snwe = putils.get_minsar_aoi(Template(str(args.template)).get_options())
         date_dirs = sorted(path for path in (args.work_dir / "dates").glob("[0-9]" * 6) if path.is_dir())
         if not date_dirs:
             raise ValueError(f"no YYMMDD directories in {args.work_dir / 'dates'}")

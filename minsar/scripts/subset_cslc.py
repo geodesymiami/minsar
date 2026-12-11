@@ -373,7 +373,7 @@ def main():
                 bbox = (
                     options.get('miaplpy.subset.lalo')
                     or options.get('mintpy.subset.lalo')
-                    or options.get('topsStack.boundingBox')
+                    or options.get('minsar.aoi')
                 )
 
                 if bbox:

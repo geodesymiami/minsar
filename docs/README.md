@@ -75,7 +75,7 @@ The  processing steps are recorded in the `./log` file in your project directory
 ## 4. Detailed processing steps
 
 ### 4.1 Download data: --step download
-The `generate_download_command.py` script generates the download command data based on the `asf.*` parameters (`ssaraopt.*` for TerraSAR-X and COSMO-SkyMed) in the template file. It will create an `--intersectsWith={Polygon ..)` string based on `topsStack.boundingBox`.
+The `generate_download_command.py` script generates the download command data based on the `asf.*` parameters (`ssaraopt.*` for TerraSAR-X and COSMO-SkyMed) in the template file. It will create an `--intersectsWith={Polygon ..)` string based on `minsar.aoi`.
 
 ```################################# ssara option Parameters #################################
 asf.platform                          = None         # platform name [SENTINEL-1A, ...]
@@ -83,9 +83,20 @@ asf.relativeOrbit                     = None         # relative orbit number
 asf.startDate                         = None         # starting acquisition date [YYYYMMDD]
 asf.endDate                           = None         # ending acquisition date [YYYYMMDD]
 
-topsStack.boundingBox                 = None         # [ -1 0.15 -91.7 -90.9] lat_south lat_north lon_west lon_east
+minsar.aoi                            = None         # [S:N,W:E] area downloaded and processed
 ```
-It also accepts the `asf.frame` option but this did not work very well for us.
+
+Area options for Sentinel-1 and ALOS-2 (all `S:N,W:E`):
+
+| Option | Used for |
+|---|---|
+| `minsar.aoi` | Download and ISCE. Selects the Sentinel-1 bursts or the ALOS-2 frame and swaths that intersect it; nothing is cropped. |
+| `mintpy.subset.lalo` | MintPy crop. Without it MintPy covers everything ISCE processed. |
+| `miaplpy.subset.lalo` | MiaplPy area. |
+
+`minsar.aoi` is always in the template. An AOI run (`minsarApp.bash S:N,W:E Name`) writes it from the AOI. A template without it gets the line at the start of `minsarApp.bash`, from `mintpy.subset.lalo`, else `miaplpy.subset.lalo`. A `miaplpy.subset.lalo` that is not given is written from `mintpy.subset.lalo`, else `minsar.aoi`. Both subsets must lie inside `minsar.aoi`. `topsStack.boundingBox` and `alos2Stack.boundingBox` are no longer template options.
+
+For ALOS-2, `asf.frame` limits the download and processing to that frame, and `--all-swaths` processes every swath of it.
 
 ```
 ### 4.2. Download DEM: --dostep dem

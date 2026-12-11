@@ -19,6 +19,7 @@ Examples:
   get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/
   get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/ $TE/CameroonAlos2D89.template
   get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/ $TE/CameroonAlos2D89.template --dem-snwe
+  get_alos2_swaths.py 4.107,4.33,9.054,9.36 /scratch/05861/tg851601/CameroonAlos2D89/SLC/ $TE/CameroonAlos2D89.template --footprint
 """
 
 _SNWE_TOKEN = re.compile(r"^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$")
@@ -324,6 +325,16 @@ def dem_snwe(rows: list[dict], starting: int, ending: int) -> str:
     return f"{south},{north},{west},{east}"
 
 
+def footprint_snwe(rows: list[dict], starting: int, ending: int) -> str:
+    """S N W E around the footprints of the selected swaths, rounded outward to 0.001 deg."""
+    bounds = [row["bounds"] for row in rows if starting <= row["swath"] <= ending]
+    south = math.floor(min(b[0] for b in bounds) * 1000) / 1000
+    north = math.ceil(max(b[1] for b in bounds) * 1000) / 1000
+    west = math.floor(min(b[2] for b in bounds) * 1000) / 1000
+    east = math.ceil(max(b[3] for b in bounds) * 1000) / 1000
+    return f"{south} {north} {west} {east}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Find ALOS-2 swaths that cover an AOI (alos2Stack.swaths = all: every swath). With TEMPLATE, write the swath range when it differs.",
@@ -334,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("slc_dir", metavar="SLC_DIR", help="project SLC directory")
     parser.add_argument("template", nargs="?", metavar="TEMPLATE", help="template to update when the swath range differs")
     parser.add_argument("--dem-snwe", action="store_true", help="print only the whole-degree S,N,W,E around the selected swaths, write nothing")
+    parser.add_argument("--footprint", action="store_true", help="print only S N W E of the footprint of the selected swaths, write nothing")
     args = parser.parse_args(fix_argv(sys.argv[1:] if argv is None else list(argv)))
 
     template = Path(args.template) if args.template else None
@@ -343,6 +355,9 @@ def main(argv: list[str] | None = None) -> int:
     date, pol, rows = swath_rows(parse_snwe(args.snwe), Path(args.slc_dir), options)
     if args.dem_snwe:
         print(dem_snwe(rows, *selected_swaths(rows, options)))
+        return 0
+    if args.footprint:
+        print(footprint_snwe(rows, *selected_swaths(rows, options)))
         return 0
     print(f"date {date}  polarization {pol}")
     print_table(rows)

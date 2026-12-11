@@ -4,8 +4,8 @@ Create a MinSAR template file for an AOI and project name.
 
 Runs get_sar_coverage.py --select to determine ascending/descending orbit labels,
 reads minsar/defaults/processing_Sentinel1.template (processing_Alos2.template for
---platform ALOS2, processing_Nisar.template for --platform NISAR), fills in asf.relativeOrbit, miaplpy.subset.lalo or
-mintpy.subset.lalo plus alos2Stack.boundingBox,
+--platform ALOS2, processing_Nisar.template for --platform NISAR), fills in asf.relativeOrbit, minsar.aoi
+(NISAR: mintpy.subset.lalo),
 and date range (optional: --quick-run, --period, --start-date/--end-date, or
 --last-year for the full previous calendar year), writes the template to CWD.
 A resolved window is written to asf.startDate/endDate and
@@ -509,12 +509,19 @@ def _keep_values_set_after_creation(content: str, existing: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _subset_lalo_to_bounding_box(subset_lalo: str) -> str:
-    """Convert S:N,W:E to the S N W E form used by alos2Stack.boundingBox."""
-    lat, lon = subset_lalo.split(",", 1)
-    south, north = lat.split(":", 1)
-    west, east = lon.split(":", 1)
-    return f"{south} {north} {west} {east}"
+def _without_derived_miaplpy_subset(existing: str, new_aoi: str) -> str:
+    """Existing template text for _keep_values_set_after_creation when minsar.aoi changes.
+
+    A miaplpy.subset.lalo that only repeats the old minsar.aoi is dropped, so it follows the new one.
+    """
+    values = {m.group(1): m.group(2) for m in map(ASSIGNMENT.match, existing.splitlines()) if m}
+    old_aoi = values.get("minsar.aoi")
+    if old_aoi in (None, new_aoi):
+        return existing
+    print(f"minsar.aoi changed: {old_aoi} -> {new_aoi}", flush=True)
+    if values.get("miaplpy.subset.lalo") != old_aoi:
+        return existing
+    return "\n".join(line for line in existing.splitlines() if not re.match(r"^\s*miaplpy\.subset\.lalo\s*=", line)) + "\n"
 
 
 def _substitute_template(
@@ -529,7 +536,6 @@ def _substitute_template(
     mintpy_plot: str = "no",
     mintpy_tropospheric_delay_method: str | None = None,
     minsar_insarmaps_dataset: str | None = None,
-    bounding_box: str | None = None,
     write_mintpy_plot: bool = True,
     frame: str | None = None,
 ) -> str:
@@ -561,12 +567,10 @@ def _substitute_template(
                 f"= {tops_stack_coregistration}",
                 line,
             )
-        elif re.match(r"^\s*miaplpy\.subset\.lalo\s*=", line):
-            line = re.sub(r"=\s*[^\s#]+", f"= {subset_lalo}", line)
-        elif re.match(r"^\s*mintpy\.subset\.lalo\s*=", line):
+        elif re.match(r"^\s*minsar\.aoi\s*=", line):
             line = _replace_assignment_value(line, subset_lalo)
-        elif bounding_box is not None and re.match(r"^\s*alos2Stack\.boundingBox\s*=", line):
-            line = _replace_assignment_value(line, bounding_box)
+        elif re.match(r"^\s*mintpy\.subset\.lalo\s*=", line):   # NISAR
+            line = _replace_assignment_value(line, subset_lalo)
         elif start_date is not None and re.match(r"^\s*asf\.startDate\s*=", line):
             line = re.sub(r"=\s*[^\s#]+", f"= {start_date}", line)
         elif end_date is not None and re.match(r"^\s*asf\.endDate\s*=", line):
@@ -910,7 +914,7 @@ def main(
     try:
         subset_lalo = coverage.get("processing_subset") or _aoi_to_subset_lalo(aoi)
     except ValueError as exc:
-        print(f"Error: cannot derive subset.lalo from AOI: {exc}", file=sys.stderr)
+        print(f"Error: cannot derive minsar.aoi from AOI: {exc}", file=sys.stderr)
         return 1, None, None, ""
 
     _log_coverage_for_effective_mode(coverage, flight_dir_eff)
@@ -976,7 +980,6 @@ def main(
         mintpy_plot=mintpy_plot,
         mintpy_tropospheric_delay_method=mintpy_tropospheric_delay_method,
         minsar_insarmaps_dataset=minsar_insarmaps_dataset,
-        bounding_box=_subset_lalo_to_bounding_box(subset_lalo) if is_alos2 else None,
         frame=inps.frame or coverage.get(f"{primary_prefix}_frame"),
     )
     if inps.range_looks is not None or inps.azimuth_looks is not None:
@@ -1006,7 +1009,7 @@ def main(
 
     out_path = out_dir / f"{out_base}.template"
     if out_path.is_file():
-        content = _keep_values_set_after_creation(content, out_path.read_text())
+        content = _keep_values_set_after_creation(content, _without_derived_miaplpy_subset(out_path.read_text(), subset_lalo))
     if out_path.is_file() and out_path.read_text() == content:
         print(f"Unchanged {out_path}", flush=True)
     else:

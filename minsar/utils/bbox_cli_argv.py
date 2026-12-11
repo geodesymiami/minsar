@@ -310,7 +310,6 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
     "flags": (
         "--mintpy",
         "--no-mintpy",
-        "--mintpy-subset",
         "--miaplpy",
         "--insarmaps",
         "--no-insarmaps",
