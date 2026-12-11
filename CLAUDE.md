@@ -35,6 +35,7 @@ File-type rules (Bash, Python CLIs and AOI arguments, tests, sweets config) are 
 - **Exception:** when changing `minsar/scripts/check_burst2safe_job_outputs.py` (error strings, output files, behavior), read and update `docs/README_burst_download.md`.
 - **Ask before deleting any file.**
 - **Ask before adding backward compatibility.** No dual-format parsing, legacy fallbacks, or "also accepts X" without approval.
+- **Backward compatibility is not a goal at this stage.** The aim is really good code. When a change means old template files no longer work, `minsarApp.bash` must stop and say so (which key, what to use), as it does today.
 - **New features always reprocess from scratch.** Don't add rerun/resume handling or compatibility for output made before the feature existed; existing runs/products are redone, not migrated.
 - **Keep changes to `minsar/bin/minsarApp.bash` minor.** Prefer small, localized edits; put new logic in `minsar/lib/*.sh` or a script instead of growing this file.
 - **Never modify legacy copies** unless the exact file path is named: everything under `minsar/unused/`, scripts whose basename starts with `old` (e.g. `oldminsarApp.bash`), and legacy copies named `q` + a real script's basename (e.g. `qrun_workflow`). Do not sync or "fix" them for consistency.
