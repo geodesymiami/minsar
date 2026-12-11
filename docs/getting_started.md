@@ -138,10 +138,10 @@ More detail is in [start-date_end-date_usage.md](start-date_end-date_usage.md).
 
 ## 5. The custom options file
 
-One text file holds your options for all datasets that are created from an AOI. The variable `$MINSAR_CUSTOM_OPTIONS` points to it. The default is `$MINSAR_HOME/minsar/defaults/sample_custom_template_options.txt`, which is part of the repository. Use your own file by adding a line to `~/.minsar/user_env.bash`:
+One text file holds your options for all datasets that are created from an AOI. The variable `$CUSTOM_OPTIONS_FILE` points to it. The default is `$MINSAR_HOME/minsar/defaults/sample_custom_template_options.txt`, which is part of the repository. Use your own file by adding a line to `~/.minsar/user_env.bash`:
 
 ```bash
-export MINSAR_CUSTOM_OPTIONS=~/.minsar/custom_template_options.txt
+export CUSTOM_OPTIONS_FILE=~/.minsar/custom_template_options.txt
 ```
 
 The file has one section per dataset:

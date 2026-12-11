@@ -33,7 +33,7 @@ mintpy.unwrapError.method = bridging+phase_closure
 
 **Match key.** A section applies when its header is contained in the template stem (`[GalapagosSenA106]` matches `qqGalapagosSenA106.template`). The longest header wins; equal-length matches are an error; no match leaves the template unchanged.
 
-**Location.** `setup/environment.bash` sets `MINSAR_CUSTOM_OPTIONS` to [`sample_custom_template_options.txt`](../minsar/defaults/sample_custom_template_options.txt) (all lines commented), then sources `~/.minsar/user_env.bash`, where an export can override it. If unset, the loader reads `custom_template_options` in `$HOME/.minsar/config.cfg`. A set but missing path is an error.
+**Location.** `setup/environment.bash` sets `CUSTOM_OPTIONS_FILE` to [`sample_custom_template_options.txt`](../minsar/defaults/sample_custom_template_options.txt) (all lines commented), then sources `~/.minsar/user_env.bash`, where an export can override it. If unset, the loader reads `custom_template_options` in `$HOME/.minsar/config.cfg`. A set but missing path is an error.
 
 **Exclusions.** The CSV (`platform, relativeOrbit, date, lat_sn, note`) stays the download filter and matches by orbit and latitude, independent of project name. A per-dataset date list is `minsar.excludeDates` in the custom file; it is written into the template so ISCE2 skips those scenes and `minsarApp.bash` deletes them after download.
 
@@ -114,7 +114,7 @@ A new dataset can start in `$TE`; edit the template and rerun until the result i
 save_custom_options.py $TE/TamboraSenD134.template
 ```
 
-[`save_custom_options.py`](../minsar/scripts/save_custom_options.py) compares assignments by key with `processing_Sentinel1.template` or `processing_Alos2.template` (last uncommented line wins; `#` text and spacing ignored) and replaces the section named by the template stem. It writes `aoi` from `miaplpy.subset.lalo` (or `mintpy.subset.lalo`) and every key that differs from the defaults file. Keys that `create_template` regenerates on each AOI run (`asf.relativeOrbit`, `asf.startDate`, `asf.endDate`, `topsStack.coregistration`, `mintpy.plot`) are not saved. The target is `MINSAR_CUSTOM_OPTIONS`. Afterwards `run_minsar.bash TamboraSenD134` builds `$ATE/TamboraSenD134.template` from the saved section.
+[`save_custom_options.py`](../minsar/scripts/save_custom_options.py) compares assignments by key with `processing_Sentinel1.template` or `processing_Alos2.template` (last uncommented line wins; `#` text and spacing ignored) and replaces the section named by the template stem. It writes `aoi` from `miaplpy.subset.lalo` (or `mintpy.subset.lalo`) and every key that differs from the defaults file. Keys that `create_template` regenerates on each AOI run (`asf.relativeOrbit`, `asf.startDate`, `asf.endDate`, `topsStack.coregistration`, `mintpy.plot`) are not saved. The target is `CUSTOM_OPTIONS_FILE`. Afterwards `run_minsar.bash TamboraSenD134` builds `$ATE/TamboraSenD134.template` from the saved section.
 
 ## Optional later: dated copies of the defaults files
 

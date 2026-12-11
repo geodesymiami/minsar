@@ -144,7 +144,7 @@ def save(template: Path) -> Path:
     custom = resolve_custom_path()
     if custom is None:
         raise FileNotFoundError(
-            "Set MINSAR_CUSTOM_OPTIONS or custom_template_options in $HOME/.minsar/config.cfg"
+            "Set CUSTOM_OPTIONS_FILE or custom_template_options in $HOME/.minsar/config.cfg"
         )
     template_text = template.read_text(encoding="utf-8")
     defaults = parse_template_assignments(_defaults_path(template_text).read_text(encoding="utf-8"))

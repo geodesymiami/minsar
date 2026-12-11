@@ -1,4 +1,4 @@
-# Default custom options file. environment.bash sets MINSAR_CUSTOM_OPTIONS to this path.
+# Default custom options file. environment.bash sets CUSTOM_OPTIONS_FILE to this path.
 # Override that path in ~/.minsar/user_env.bash.
 
 # [TamboraSenD134]

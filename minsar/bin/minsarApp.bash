@@ -88,7 +88,7 @@ Debug options:                                                                  
 Using AOI and name as the first two arguments. create_template and minsarApp options may follow in any order.\n\
 create_template.py --help lists the template options.\n\
 --template-dir DIR    AOI mode: write the template in DIR instead of \$TE.\n\
-Per-dataset keys from MINSAR_CUSTOM_OPTIONS are applied only to templates written by an AOI run.\n\
+Per-dataset keys from CUSTOM_OPTIONS_FILE are applied only to templates written by an AOI run.\n\
       minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --platform S1 --flight-dir asc --quick-run 2026 --no-mintpy --miaplpy  \n\
       minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2  \n\
       minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy.subset.lalo 4.19:4.25,9.158:9.221  \n\
