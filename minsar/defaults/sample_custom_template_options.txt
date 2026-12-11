@@ -33,3 +33,27 @@ minsar.aoi = -0.953:-0.9,-91.42:-91.386
 
 [CerroAzulSenD128]
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
+
+[HawaiiSenA124]
+minsar.aoi = 19.27:19.6,-155.8:-154.8
+topsStack.azimuthLooks = 6
+topsStack.rangeLooks = 21
+mintpy.networkInversion.minTempCoh = 0.6
+
+[HawaiiSenD87]
+minsar.aoi = 19.27:19.6,-155.8:-154.8
+topsStack.azimuthLooks = 6
+topsStack.rangeLooks = 21
+mintpy.networkInversion.minTempCoh = 0.6
+
+[HawaiiPunaSenA124]
+minsar.aoi = 19.4:19.54,-155.02:-154.8
+
+[HawaiiPunaSenD87]
+minsar.aoi = 19.4:19.54,-155.02:-154.8
+
+[HawaiiKoaeSenA124]
+minsar.aoi = 19.28:19.42,-155.355:-155.2
+
+[HawaiiKoaeSenD87]
+minsar.aoi = 19.28:19.42,-155.355:-155.2
