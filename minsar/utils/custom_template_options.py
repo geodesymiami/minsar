@@ -165,7 +165,8 @@ def _custom_on_top(text: str, assignments: list[str]) -> str:
 def _template_lines(section: dict[str, str]) -> list[str]:
     lines: list[str] = []
     for key, val in section.items():
-        if key in LAUNCHER_KEYS or key in EXCLUDE_KEYS:
+        # the AOI of the run is on the command line; create_template has written it
+        if key in LAUNCHER_KEYS or key in EXCLUDE_KEYS or key == AOI_KEY:
             continue
         if not key.startswith(ALLOWED_PREFIXES):
             raise ValueError(f"unsupported custom key {key}")
