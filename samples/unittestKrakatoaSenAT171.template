@@ -16,7 +16,7 @@ cleanopt                            = 0
 
 ####################
 minsar.aoi                           = -6.201:-6.001,105.101:106.101    #[S:N,W:E], area downloaded and processed
-topsStack.subswath                  = 3                                                 # '1 2'
+topsStack.subswath                  = auto
 topsStack.numConnections            = 3                                                 # comment
 topsStack.azimuthLooks              = 2                                                 # comment
 topsStack.rangeLooks                = 6                                                # comment

@@ -6,8 +6,7 @@ asf.relativeOrbit                   = 19
 asf.endDate                         = 20160831
 ####################
 minsar.aoi                           = 31.8:35.2,84:89    #[S:N,W:E], area downloaded and processed
-topsStack.subswath                  = 2                         # '1 2'                                           
-topsStack.subswath                  = 1                           # '1 2'                                           
+topsStack.subswath                  = auto
 topsStack.numConnections            = 3                          # comment                                         
 topsStack.azimuthLooks              = 21                          # comment                                         
 topsStack.rangeLooks                = 57                         # comment                                         

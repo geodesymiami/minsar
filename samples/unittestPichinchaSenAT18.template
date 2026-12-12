@@ -10,7 +10,7 @@ image_products_flag                 = True
 #####################
 # topsStack.slcDir                    = /famelung/saram/PichinchaSenAT18/SLC_all 
 minsar.aoi                           = -0.4:-0,-78.8:-78.4    #[S:N,W:E], area downloaded and processed
-topsStack.subswath                  = 3                                                 # '1 2'                                           
+topsStack.subswath                  = auto
 topsStack.numConnections            = 4                                                 # comment                                         
 topsStack.azimuthLooks              = 5                                                 # comment                                         
 topsStack.rangeLooks                = 15                                                 # comment                                         

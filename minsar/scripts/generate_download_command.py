@@ -285,6 +285,9 @@ def generate_download_command(template,inps):
     )
     if effective_exclude_season:
         burst_download_cmd += f" --exclude-season {effective_exclude_season}"
+    if putils.is_sentinel1_tops(dataset_template.options) and putils.tops_subswath_list(dataset_template.options) is not None:
+        south, north, west, east = putils.get_minsar_aoi(dataset_template.options)
+        burst_download_cmd += f" --aoi {south}:{north},{west}:{east}"
     with open('download_burst2stack.sh', 'w') as f:
         f.write("#!/usr/bin/env bash\n")
         f.write("set -e\n")

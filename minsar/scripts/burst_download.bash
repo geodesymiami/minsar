@@ -27,6 +27,7 @@ usage() {
     echo "  --start-date DATE     Start date YYYY-MM-DD (default: 2000-01-01)"
     echo "  --end-date DATE       End date YYYY-MM-DD (default: 2099-12-31)"
     echo "  --exclude-season WIN  Exclude recurring MMDD-MMDD window, e.g. 1005-0320"
+    echo "  --aoi S:N,W:E         AOI for the coverage checks and pruning (default: the --intersectsWith extent)"
     echo "  --work-dir DIR        Work directory (default: .)"
     echo "  --slc-dir DIR         SLC directory (default: SLC)"
     echo "  --dir DIR             Same as --slc-dir"
@@ -55,6 +56,7 @@ intersects_with=""
 start_date="2000-01-01"
 end_date="2099-12-31"
 exclude_season=""
+aoi_sn_we=""
 
 # Parse options
 while [[ $# -gt 0 ]]; do
@@ -112,6 +114,15 @@ while [[ $# -gt 0 ]]; do
         --exclude-season)
             [[ $# -lt 2 ]] && { echo "Error: --exclude-season requires an argument" >&2; exit 1; }
             exclude_season="$2"
+            shift 2
+            ;;
+        --aoi=*)
+            aoi_sn_we="${1#--aoi=}"
+            shift
+            ;;
+        --aoi)
+            [[ $# -lt 2 ]] && { echo "Error: --aoi requires an argument" >&2; exit 1; }
+            aoi_sn_we="$2"
             shift 2
             ;;
         --parallel)
@@ -275,6 +286,8 @@ if [[ -z "$rel_orbit" || -z "$extent" ]]; then
 fi
 
 extent_orig="$extent"   # Store for AOI extension loop (extend from original each iteration)
+# topsStack.subswath lists swaths: the extent is widened in longitude, the checks use the AOI
+[[ -n "$aoi_sn_we" ]] && bbox_sn_we="$aoi_sn_we"
 
 # 3b. Drop curated problem dates (minsar/exclusions/exclude_acquisitions.csv): platform+orbit+lat S:N
 # Sentinel-1 burst listing always uses the S1 family; skip rows keyed as S1.
@@ -718,10 +731,12 @@ unfixable_subswath_file="$slc_dir/dates_unfixable_partial_swath.txt"
 
 # 9–11. Subswath coverage audit, lon-only repair, azimuth/burst-count homogenization
 if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
-    bbox_sn_we=$(_bbox_sn_we_from_extent "$extent_orig") || {
-        echo "ERROR: could not derive bbox from extent '$extent_orig' for subswath coverage check." >&2
-        exit 1
-    }
+    if [[ -z "${bbox_sn_we:-}" ]]; then
+        bbox_sn_we=$(_bbox_sn_we_from_extent "$extent_orig") || {
+            echo "ERROR: could not derive bbox from extent '$extent_orig' for subswath coverage check." >&2
+            exit 1
+        }
+    fi
 
     echo "Running check_burst_stack_coverage.py on $slc_dir ..."
     if command -v check_burst_stack_coverage.py &>/dev/null; then

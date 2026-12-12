@@ -6,7 +6,7 @@ asf.startDate                        = 20141001  # YYYYMMDD
 asf.endDate                          = auto  # YYYYMMDD
 #asf.excludeSeason                   = 1015-0615    # exclude data between Oct 15 and June 15
 ######################################################
-topsStack.subswath                   = 1 2 3 # '1 2'
+topsStack.subswath                   = auto  # [1 2 3], auto for the swaths the AOI touches; a list processes exactly these swaths
 topsStack.numConnections             = 4    # comment
 topsStack.azimuthLooks               = 4    # comment
 topsStack.rangeLooks                 = 16   # comment

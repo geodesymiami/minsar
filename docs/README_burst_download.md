@@ -49,6 +49,8 @@ Dates still missing a subswath after max lon extension are listed in **`SLC/date
 
 Skip with **`--no-check-subswath-coverage`**. Lon repair requires re-fetching the ASF listing (do not use `--skip-listing`).
 
+With an explicit **`topsStack.subswath`** list (e.g. `1 2 3`), `generate_download_command.py` widens the download box in longitude (AOI latitudes, ~330 km beyond the AOI on each side; `asf.relativeOrbit` keeps one track) and passes **`--aoi S:N,W:E`**, so the coverage check and AOI pruning use the AOI, not the widened box. `topsStack.subswath = auto` downloads the AOI bursts only.
+
 ### Other “removed date” logs (different meaning)
 
 | File | Source | Meaning |

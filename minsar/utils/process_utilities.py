@@ -118,6 +118,34 @@ def get_minsar_aoi(options):
     return parse_subset_lalo(value, key)
 
 
+SUBSWATH_LON_MARGIN_KM = 330   # beyond the AOI: wider than the three IW swaths; asf.relativeOrbit keeps the bursts on one track
+
+
+def is_sentinel1_tops(options):
+    """True for Sentinel-1 TOPS templates (not ALOS-2, not NISAR)."""
+    return options.get('acquisition_mode', 'tops') == 'tops' and not is_alos2_template(options) and not is_nisar_template(options)
+
+
+def tops_subswath_list(options):
+    """topsStack.subswath as IW numbers, or None for auto (the swaths the AOI touches)."""
+    value = str(options.get('topsStack.subswath', 'auto')).strip().strip("'\"")
+    if value.lower() in ('', 'auto', 'none'):
+        return None
+    tokens = [token for token in re.split(r'[,\s]+', value) if token]
+    if not tokens or any(token not in ('1', '2', '3') for token in tokens):
+        raise ValueError(f'topsStack.subswath must be auto or swath numbers from 1 2 3, got {value!r}')
+    return sorted({int(token) for token in tokens})
+
+
+def tops_processing_snwe(options):
+    """(S, N, W, E) that selects the Sentinel-1 bursts: minsar.aoi, widened in longitude when topsStack.subswath lists swaths."""
+    south, north, west, east = get_minsar_aoi(options)
+    if tops_subswath_list(options) is None:
+        return south, north, west, east
+    margin = SUBSWATH_LON_MARGIN_KM / (111.32 * max(math.cos(math.radians(max(abs(south), abs(north)))), 0.1))
+    return south, north, round(max(west - margin, -180.0), 3), round(min(east + margin, 180.0), 3)
+
+
 def check_removed_keys(options):
     """Raise for template keys that were removed or renamed, and for an unknown alos2Stack.workflow."""
     for key, replacement in REMOVED_KEYS.items():
@@ -510,7 +538,9 @@ def create_default_template(temp_inps):
 
     if inps.prefix == 'tops' and not is_nisar_template(inps.template):
         # stackSentinel.py --bbox selects the bursts; nothing is cropped inside them
-        inps.template['topsStack.boundingBox'] = ' '.join(str(number) for number in get_minsar_aoi(inps.template))
+        inps.template['topsStack.boundingBox'] = ' '.join(str(number) for number in tops_processing_snwe(inps.template))
+        swaths = tops_subswath_list(inps.template)
+        inps.template['topsStack.subswath'] = ' '.join(str(swath) for swath in swaths) if swaths else '1 2 3'
 
     inps.cropbox = pathObj.grab_cropbox(inps)
 
@@ -1748,6 +1778,9 @@ def generate_intersects_string(dataset_template, delta_lat=0.0, delta_lon=0.0):
     options = dataset_template.get_options()
     value, key = resolve_minsar_aoi(options)
     if value is not None:
+        if is_sentinel1_tops(options) and tops_subswath_list(options) is not None:
+            south, north, west, east = tops_processing_snwe(options)
+            value, key = f'{south}:{north},{west}:{east}', f"{key} and topsStack.subswath {options['topsStack.subswath']}"
         print(f"Creating intersectsWith string using {key}: {value}")
         return convert_subset_lalo_to_intersects_string(value, delta_lat, delta_lon)
 

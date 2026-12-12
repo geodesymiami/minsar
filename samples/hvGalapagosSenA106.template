@@ -13,7 +13,7 @@ minsar.insarmaps_dataset        = DS       # [PS,DS,PSDS,geo,all], miaplpy datas
 
 ######################################################
 
-topsStack.subswath              = 1 2 3    # '1 2'
+topsStack.subswath              = auto
 topsStack.numConnections        = 3    # comment
 topsStack.azimuthLooks          = 5    # comment
 topsStack.rangeLooks            = 15   # comment
