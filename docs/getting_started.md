@@ -114,6 +114,7 @@ For common options there are shortcuts:
 |---|---|
 | `--start-date`, `--end-date` | the dates of the stage where processing starts (table below); a date that is not given keeps the template value |
 | `--exclude-dates 20240619,20240701` | `minsar.excludeDates` |
+| `--download-method slc` | `minsar.downloadMethod` (the option is not written into the template; it wins over the key) |
 | `--range-looks`, `--azimuth-looks` | `topsStack.rangeLooks`, `topsStack.azimuthLooks` (`alos2Stack.*` for ALOS-2) |
 | `--coregistration geometry` (AOI only) | `topsStack.coregistration` |
 | `--tropo no` (AOI only) | `mintpy.troposphericDelay.method` |

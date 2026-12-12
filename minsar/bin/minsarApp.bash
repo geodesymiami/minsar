@@ -40,7 +40,7 @@ helptext="                                                                      
    --start STEP          start processing at the named step [default: download]. \n\
    --end STEP, --stop STEP                                                       \n\
    --dostep STEP         run processing at the named step only                   \n\
-   --download-method {slc, burst, burst2safe, ssara-bash, ssara-python}  full SLCs into SLC (ALOS-2: SLC_ORIG, each granule unpacked after its download), bursts into BURST (default: burst, for ALOS-2 slc) \n\
+   --download-method {slc, burst, burst2safe, ssara-bash, ssara-python}  full SLCs into SLC (ALOS-2: SLC_ORIG, each granule unpacked after its download), bursts into BURST (default: minsar.downloadMethod, else burst, for ALOS-2 slc) \n\
    --download-node {login, job}  login: download in this shell, job: download as a job (default: login for slc, job for burst); timing in <download dir>/download_timing.txt \n\
    --delta-lat [DEG]     download larger error (default 0; bare --delta-lat: 0.2) \n\
    --minsar.excludeDates | --exclude-dates DATES  exclude YYYYMMDD scenes (comma-separated; merges with template) \n\
@@ -660,6 +660,7 @@ else
    insarmaps_dataset=geo
 fi
 
+set_download_method_from_template
 if [[ -n "${template[minsar.remoteDataDir]:-}" ]]; then
     download_method="remote_data_dir"
 fi

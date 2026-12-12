@@ -731,6 +731,16 @@ function check_download_method_and_node() {
 }
 
 ###########################################
+# minsar.downloadMethod in the template, unless --download-method is given
+function set_download_method_from_template() {
+    local value="${template[minsar.downloadMethod]:-auto}"
+    [[ $download_method_cli_flag == "1" || $value == "auto" ]] && return 0
+    download_method="$value"
+    download_method_cli_flag=1
+    check_download_method_and_node
+}
+
+###########################################
 # Full SLCs download on the login node, bursts in a job. burst2safe: where the bursts are packed.
 function set_default_download_node() {
     [[ -n $download_node ]] && return 0

@@ -16,6 +16,7 @@ horzvert.refLalo = -0.93094,-91.41838
 
 [GalapagosSenA106]
 minsar.aoi = -1.03:0.15,-91.65:-90.9
+minsar.downloadMethod = slc
 topsStack.azimuthLooks = 5
 topsStack.rangeLooks = 15
 mintpy.networkInversion.minTempCoh = 0.55
@@ -24,6 +25,7 @@ mintpy.unwrapError.method = bridging+phase_closure
 
 [GalapagosSenD128]
 minsar.aoi = -1.03:0.15,-91.65:-90.9
+minsar.downloadMethod = slc
 topsStack.azimuthLooks = 5
 topsStack.rangeLooks = 20
 mintpy.networkInversion.minTempCoh = 0.55
@@ -44,14 +46,17 @@ minsar.aoi = -0.953:-0.9,-91.42:-91.386
 [CerroAzulSenD128]
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
 
+###########################
 [HawaiiSenA124]
 minsar.aoi = 19.27:19.6,-155.8:-154.8
+minsar.downloadMethod = slc
 topsStack.azimuthLooks = 6
 topsStack.rangeLooks = 21
 mintpy.networkInversion.minTempCoh = 0.6
 
 [HawaiiSenD87]
 minsar.aoi = 19.27:19.6,-155.8:-154.8
+minsar.downloadMethod = slc
 topsStack.azimuthLooks = 6
 topsStack.rangeLooks = 21
 mintpy.networkInversion.minTempCoh = 0.6
@@ -61,6 +66,12 @@ minsar.aoi = 19.4:19.54,-155.02:-154.8
 
 [HawaiiPunaSenD87]
 minsar.aoi = 19.4:19.54,-155.02:-154.8
+
+[HawaiiKilaueaSenA124]
+minsar.aoi = 19.28:19.42,-155.355:-155.2
+
+[HawaiiKilaueaSenD87]
+minsar.aoi = 19.28:19.42,-155.355:-155.2
 
 [HawaiiKoaeSenA124]
 minsar.aoi = 19.28:19.42,-155.355:-155.2
