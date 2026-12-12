@@ -99,11 +99,11 @@ minsarApp.bash -1.6:1.7,-92.0:-89.0 Galapagos --flight-dir asc --template-dir $A
 - A dataset argument may carry a path and a `.template` suffix (`$TE/GalapagosSenA106.template`); only the stem is used.
 - A name without `SenA`/`SenD`, no matching section, or a section with no `aoi` is an error.
 - `qqGalapagosSenA106` parses as project `qqGalapagos` and takes `aoi` from `GalapagosSenA106`.
-- Flags after a dataset name apply only to it. Flags after `--` apply to every dataset, after its own flags.
+- Options apply to every dataset, wherever given. `--sleep SECS` delays only the first run; `--stack PARENT` goes to every dataset but PARENT.
 - `$ATE` and `$TE` must differ. Each command is logged to `$ATE/log`.
 
 ```bash
-run_minsar.bash GalapagosSenA106 --start-date 20260101 CerroAzulSenA106 --no-mintpy --miaplpy
+run_minsar.bash GalapagosSenA106 CerroAzulSenA106 --start-date 20260101
 ```
 
 ## save_custom_options.py

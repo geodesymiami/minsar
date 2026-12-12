@@ -50,10 +50,11 @@ _EXAMPLES = """Examples:
   custom_template_options.py plan GalapagosSenA106 --start-date 20260101
   custom_template_options.py plan GalapagosSenA106.template --start-date 20260101
   custom_template_options.py plan $TE/GalapagosSenA106 --start-date 20260101
-  custom_template_options.py plan GalapagosSenA106.template --start-date 20260101 CerroAzulSenA106 -- --queue pvc
-  custom_template_options.py plan GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 -- --end-date 20261120
+  custom_template_options.py plan GalapagosSenA106.template CerroAzulSenA106 --start-date 20260101 --queue pvc
+  custom_template_options.py plan GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --end-date 20261120
+  custom_template_options.py plan AlcedoSenD128 CerroAzulSenD128 --stack GalapagosSenD128
   custom_template_options.py ref-lalo CerroAzul
-  custom_template_options.py horzvert-plan CerroAzulSenA106 CerroAzulSenD128 AlcedoSenA106 AlcedoSenD128 -- --dataset DS
+  custom_template_options.py horzvert-plan CerroAzulSenA106 CerroAzulSenD128 AlcedoSenA106 AlcedoSenD128 --dataset DS
 """
 
 
@@ -236,25 +237,41 @@ def _dataset_stem(tok: str) -> str | None:
     return None
 
 
-def _split_run_args(argv: list[str]) -> tuple[list[tuple[str, list[str]]], list[str]]:
-    """Dataset names with their flags, plus flags after a bare --."""
+def _split_run_args(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Dataset names and the options, in order. Options apply to every dataset, wherever given.
+
+    A token is a dataset name unless it is an option or follows --stack (its value is a dataset name too).
+    """
     if "--" in argv:
-        cut = argv.index("--")
-        body, global_flags = argv[:cut], argv[cut + 1 :]
-    else:
-        body, global_flags = argv, []
-    groups: list[tuple[str, list[str]]] = []
-    for tok in body:
-        stem = _dataset_stem(tok)
-        if stem is not None:
-            groups.append((stem, []))
-            continue
-        if not groups:
-            raise ValueError(f"expected a dataset name, got {tok}")
-        groups[-1][1].append(tok)
-    if not groups:
+        raise ValueError("-- is no longer used; options apply to every dataset")
+    stems: list[str] = []
+    options: list[str] = []
+    for i, tok in enumerate(argv):
+        stem = None if tok.startswith("-") or (i > 0 and argv[i - 1] == "--stack") else _dataset_stem(tok)
+        if stem is None:
+            options.append(tok)
+        else:
+            stems.append(stem)
+    if not stems:
         raise ValueError("give at least one dataset name")
-    return groups, global_flags
+    return stems, options
+
+
+def _without_stack(options: list[str]) -> tuple[list[str], str | None]:
+    """Options without --stack PARENT, and the stem of PARENT."""
+    kept: list[str] = []
+    parent = None
+    i = 0
+    while i < len(options):
+        if options[i] == "--stack":
+            if i + 1 >= len(options):
+                raise ValueError("--stack requires a value")
+            parent = options[i + 1]
+            i += 2
+            continue
+        kept.append(options[i])
+        i += 1
+    return kept, parent
 
 
 def _without_sleep(flags: list[str]) -> tuple[list[str], str | None]:
@@ -289,22 +306,22 @@ def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
 
 
 def plan_commands(argv: list[str]) -> list[str]:
-    """Shell-quoted minsarApp commands. --sleep, wherever given, goes only to the first command.
+    """Shell-quoted minsarApp commands. Every option goes to every command, except:
 
-    A dataset whose AOI lies inside the AOI of an earlier dataset of the same orbit gets --stack
-    for that dataset (MiaplPy on its stack, no own download or ISCE run), unless its flags give --stack.
+    --sleep SECS goes only to the first command.
+    --stack PARENT goes to every dataset but PARENT. Without it, a dataset whose AOI lies inside the
+    AOI of an earlier dataset of the same orbit gets --stack for that dataset (MiaplPy on its stack,
+    no own download or ISCE run).
     """
     _, sections = _custom_sections()
-    groups, global_flags = _split_run_args(argv)
-    # --sleep anywhere delays only the first run, not each dataset
-    sleep: list[str] = []
-    for flags in [global_flags] + [flags for _, flags in groups]:
-        flags[:], seconds = _without_sleep(flags)
-        if seconds is not None:
-            sleep = ["--sleep", seconds]
+    stems, options = _split_run_args(argv)
+    options, seconds = _without_sleep(options)
+    sleep = ["--sleep", seconds] if seconds is not None else []
+    options, stack_parent = _without_stack(options)
+    parent_stem = _dataset_stem(stack_parent) if stack_parent else None
     commands: list[str] = []
     stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
-    for stem, flags in groups:
+    for stem in stems:
         project, flight, orbit = parse_dataset_name(stem)
         name = select_section(sections, stem)
         if name is None:
@@ -322,7 +339,9 @@ def plan_commands(argv: list[str]) -> list[str]:
             "--asf.relativeOrbit",
             orbit,
         ]
-        if "--stack" not in flags:
+        if stack_parent and stem != parent_stem:
+            cmd.extend(["--stack", stack_parent])
+        else:
             snwe = parse_subset_lalo(aoi, f"[{name}] {AOI_KEY}")
             stack = _covering_stack(stacks, flight, orbit, snwe)
             if stack is None:
@@ -330,8 +349,7 @@ def plan_commands(argv: list[str]) -> list[str]:
                 stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
             else:
                 cmd.extend(["--stack", stack])
-        cmd.extend(flags)
-        cmd.extend(global_flags)
+        cmd.extend(options)
         if not commands:
             cmd.extend(sleep)
         commands.append(shlex.join(cmd))
@@ -387,14 +405,11 @@ def horzvert_pairs(stems: list[str]) -> list[tuple[str, str, str]]:
 
 def horzvert_commands(argv: list[str]) -> list[str]:
     """Shell-quoted horzvert_timeseries.bash commands, one per asc/desc pair."""
-    groups, global_flags = _split_run_args(argv)
-    for stem, flags in groups:
-        if flags:
-            raise ValueError(f"flags after {stem} are not used; put horzvert flags after --: {' '.join(flags)}")
+    stems, options = _split_run_args(argv)
     commands = []
-    for project, asc, desc in horzvert_pairs([stem for stem, _ in groups]):
+    for project, asc, desc in horzvert_pairs(stems):
         lat, lon = pair_ref_lalo(project)
-        commands.append(shlex.join(["horzvert_timeseries.bash", asc, desc, "--ref-lalo", lat, lon, "--submit", *global_flags]))
+        commands.append(shlex.join(["horzvert_timeseries.bash", asc, desc, "--ref-lalo", lat, lon, "--submit", *options]))
     return commands
 
 
@@ -413,11 +428,11 @@ def _parser() -> argparse.ArgumentParser:
     apply_p = sub.add_parser("apply", help="write the matching section onto TEMPLATE", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     apply_p.add_argument("template", type=Path, help="template to update")
     plan_p = sub.add_parser("plan", help="print one minsarApp command per dataset", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] [flags] [STEM[.template] [flags] ...] [-- flags]")
+    plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... [options for every dataset]")
     ref_p = sub.add_parser("ref-lalo", help="print LAT LON of horzvert.refLalo of the [<PROJECT>Sen] section, else [<PROJECT>]", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     ref_p.add_argument("project", help="project name without SenA/SenD, e.g. CerroAzul")
     hv_p = sub.add_parser("horzvert-plan", help="print one horzvert_timeseries.bash command per asc/desc pair", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    hv_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... [-- horzvert flags]")
+    hv_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... [horzvert options for every pair]")
     return parser
 
 
