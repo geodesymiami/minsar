@@ -27,6 +27,9 @@ ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapSta
 # run_minsar passes this key to minsarApp as the AOI.
 AOI_KEY = "minsar.aoi"
 LAUNCHER_KEYS = frozenset({"defaults"})
+# keys of an asc/desc pair section such as [CerroAzulSen]; read by horzvert, never written into a template
+HORZVERT_PREFIX = "horzvert."
+REF_LALO_KEY = "horzvert.refLalo"
 EXCLUDE_KEYS = frozenset({"minsar.excludeDates", "topsStack.excludeDates"})
 # create_template rewrites these on every AOI run.
 SKIP_SAVE_KEYS = frozenset(
@@ -49,6 +52,8 @@ _EXAMPLES = """Examples:
   custom_template_options.py plan $TE/GalapagosSenA106 --start-date 20260101
   custom_template_options.py plan GalapagosSenA106.template --start-date 20260101 CerroAzulSenA106 -- --queue pvc
   custom_template_options.py plan GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 -- --end-date 20261120
+  custom_template_options.py ref-lalo CerroAzul
+  custom_template_options.py horzvert-plan CerroAzulSenA106 CerroAzulSenD128 AlcedoSenA106 AlcedoSenD128 -- --dataset DS
 """
 
 
@@ -168,7 +173,7 @@ def _template_lines(section: dict[str, str]) -> list[str]:
     lines: list[str] = []
     for key, val in section.items():
         # the AOI of the run is on the command line; create_template has written it
-        if key in LAUNCHER_KEYS or key in EXCLUDE_KEYS or key == AOI_KEY:
+        if key in LAUNCHER_KEYS or key in EXCLUDE_KEYS or key == AOI_KEY or key.startswith(HORZVERT_PREFIX):
             continue
         if not key.startswith(ALLOWED_PREFIXES):
             raise ValueError(f"unsupported custom key {key}")
@@ -260,12 +265,7 @@ def plan_commands(argv: list[str]) -> list[str]:
     A dataset whose AOI lies inside the AOI of an earlier dataset of the same orbit gets --stack
     for that dataset (MiaplPy on its stack, no own download or ISCE run), unless its flags give --stack.
     """
-    custom = resolve_custom_path()
-    if custom is None:
-        raise FileNotFoundError(
-            "Set CUSTOM_OPTIONS_FILE or custom_template_options in $HOME/.minsar/config.cfg"
-        )
-    sections = parse_sections(custom.read_text(encoding="utf-8"))
+    _, sections = _custom_sections()
     groups, global_flags = _split_run_args(argv)
     commands: list[str] = []
     stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
@@ -301,6 +301,62 @@ def plan_commands(argv: list[str]) -> list[str]:
     return commands
 
 
+def _custom_sections() -> tuple[Path, dict[str, dict[str, str]]]:
+    custom = resolve_custom_path()
+    if custom is None:
+        raise FileNotFoundError(
+            "Set CUSTOM_OPTIONS_FILE or custom_template_options in $HOME/.minsar/config.cfg"
+        )
+    return custom, parse_sections(custom.read_text(encoding="utf-8"))
+
+
+def pair_ref_lalo(project: str) -> tuple[str, str]:
+    """(LAT, LON) from horzvert.refLalo of the section matching <project>Sen, e.g. [CerroAzulSen] for qCerroAzul."""
+    custom, sections = _custom_sections()
+    pair = f"{project}Sen"
+    name = select_section(sections, pair)
+    value = sections[name].get(REF_LALO_KEY, "") if name else ""
+    if not value:
+        raise ValueError(f"no {REF_LALO_KEY} for {pair} in {custom}")
+    parts = [part.strip() for part in value.split(",")]
+    if len(parts) != 2:
+        raise ValueError(f"[{name}] {REF_LALO_KEY} must be LAT,LON: {value}")
+    for part in parts:
+        float(part)
+    return parts[0], parts[1]
+
+
+def horzvert_pairs(stems: list[str]) -> list[tuple[str, str, str]]:
+    """(project, asc stem, desc stem) for each project, in the order of the first name of each project."""
+    by_project: dict[str, dict[str, str]] = {}
+    for stem in stems:
+        project, flight, _ = parse_dataset_name(stem)
+        directions = by_project.setdefault(project, {})
+        if flight in directions:
+            raise ValueError(f"two {flight} datasets of {project}: {directions[flight]}, {stem}")
+        directions[flight] = stem
+    pairs = []
+    for project, directions in by_project.items():
+        missing = {"asc", "desc"} - set(directions)
+        if missing:
+            raise ValueError(f"{next(iter(directions.values()))} has no {missing.pop()} dataset of {project}")
+        pairs.append((project, directions["asc"], directions["desc"]))
+    return pairs
+
+
+def horzvert_commands(argv: list[str]) -> list[str]:
+    """Shell-quoted horzvert_timeseries.bash commands, one per asc/desc pair."""
+    groups, global_flags = _split_run_args(argv)
+    for stem, flags in groups:
+        if flags:
+            raise ValueError(f"flags after {stem} are not used; put horzvert flags after --: {' '.join(flags)}")
+    commands = []
+    for project, asc, desc in horzvert_pairs([stem for stem, _ in groups]):
+        lat, lon = pair_ref_lalo(project)
+        commands.append(shlex.join(["horzvert_timeseries.bash", asc, desc, "--ref-lalo", lat, lon, "--submit", *global_flags]))
+    return commands
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="custom_template_options.py",
@@ -317,6 +373,10 @@ def _parser() -> argparse.ArgumentParser:
     apply_p.add_argument("template", type=Path, help="template to update")
     plan_p = sub.add_parser("plan", help="print one minsarApp command per dataset", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] [flags] [STEM[.template] [flags] ...] [-- flags]")
+    ref_p = sub.add_parser("ref-lalo", help="print LAT LON of horzvert.refLalo of the [<PROJECT>Sen] section", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ref_p.add_argument("project", help="project name without SenA/SenD, e.g. CerroAzul")
+    hv_p = sub.add_parser("horzvert-plan", help="print one horzvert_timeseries.bash command per asc/desc pair", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    hv_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... [-- horzvert flags]")
     return parser
 
 
@@ -326,10 +386,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "apply":
             apply_to_template(args.template)
             return 0
+        if args.cmd == "ref-lalo":
+            print(" ".join(pair_ref_lalo(args.project)))
+            return 0
         datasets = list(args.datasets)
         if datasets[:1] == ["--"]:
             datasets = datasets[1:]
-        for line in plan_commands(datasets):
+        planner = plan_commands if args.cmd == "plan" else horzvert_commands
+        for line in planner(datasets):
             print(line)
         return 0
     except (OSError, ValueError) as exc:

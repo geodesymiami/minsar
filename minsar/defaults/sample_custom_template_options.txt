@@ -4,6 +4,16 @@
 # [TamboraSenD134]
 # minsar.aoi = -8.326:-8.194,117.942:118.069
 
+# Pair sections (<project>Sen) hold options of both orbit directions, read by horzvert_timeseries.bash and run_horzvert.bash
+[GalapagosSen]
+horzvert.refLalo = -0.81,-91.190
+
+[AlcedoSen]
+horzvert.refLalo = -0.39912,-91.13622
+
+[CerroAzulSen]
+horzvert.refLalo = -0.93094,-91.41838
+
 [GalapagosSenA106]
 minsar.aoi = -1.03:0.15,-91.65:-90.9
 topsStack.azimuthLooks = 5

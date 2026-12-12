@@ -199,7 +199,7 @@ horzvert_timeseries_main() {
 local -a hv_cmdline=("$@")
 if [[ "$1" == "--help" || "$1" == "-h" ]]; then
     helptext="
-Usage: $SCRIPT_NAME <project_dir_or_file1> <project_dir_or_file2> --ref-lalo LAT LON [options]
+Usage: $SCRIPT_NAME <project_dir_or_file1> <project_dir_or_file2> [--ref-lalo LAT LON] [options]
 
 Write run_horzvert2timeseries, commands.bash (and on SLURM login, horzvert_timeseries.job). With --submit, run or submit.
 Products go to <site>/<period> for DS, <site>/<period>_<token> for filtDS and PS.
@@ -217,7 +217,8 @@ Options:
       --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo (default for miaplpy dirs: DS). Comma-separated runs each type.
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
-      --ref-lalo LAT LON              Reference point (required); also LAT,LON or --ref-lalo=LAT,LON
+      --ref-lalo LAT LON              Reference point; also LAT,LON or --ref-lalo=LAT,LON
+                                      (default: horzvert.refLalo of the [<project>Sen] section of \$CUSTOM_OPTIONS_FILE)
       --lat-step FLOAT                Latitude step for geocoding (default: 0.0008; lon from --ref-lalo) (0.0002 for 22.7 m azimuth resolution)
       --lalo-step LAT LON             Lat and lon step for geocoding (default: 0.0008 and lon from --ref-lalo)
       --horz-az-angle FLOAT           Horizontal azimuth angle (default: 90)
@@ -232,7 +233,8 @@ Options:
       --no-insarmaps                  Skip ingest_insarmaps.bash
       --no-parallel                   Run ref-point and geocode sequentially (lower memory)
       --ingest-parallel               Run ingest lines in parallel (& / wait)
-      --save-qgis, --save_qgis        Export GeoPackage for geo asc/desc + vert/horz (.he5); add to download_commands.txt
+      --save-qgis, --save_qgis        Export GeoPackage for geo asc/desc + vert/horz (.he5); add to download_commands.txt (default)
+      --no-save-qgis                  No GeoPackage export
       --save-qgis-all, --save_qgis_all  Like --save-qgis plus radar asc/desc LOS .he5 (six products total)
       --queue NAME                    SLURM queue for .job (default: \$QUEUENAME)
       --walltime HH:MM[:SS]           SLURM walltime for .job (default: from job_defaults.cfg)
@@ -246,20 +248,21 @@ Options:
       --debug                         set -x
 
 Examples:
-$SCRIPT_NAME AlcedoSenA106 AlcedoSenD128 --miaplpy --lat-step 0.0002 --ref-lalo -0.39912 -91.13622 --save-qgis --submit
+$SCRIPT_NAME CerroAzulSenA106/miaplpy_202501_202610 CerroAzulSenD128/miaplpy_202501_202610 --submit
+$SCRIPT_NAME AlcedoSenA106 AlcedoSenD128 --miaplpy --lat-step 0.0002 --ref-lalo -0.39912 -91.13622 --submit
 $SCRIPT_NAME ChilesSenD142/mintpy ChilesSenA120/mintpy --ref-lalo 0.649 -77.878
 $SCRIPT_NAME hvGalapagosSenD128/mintpy hvGalapagosSenA106/mintpy --ref-lalo -0.81 -91.190 --no-insarmaps
 $SCRIPT_NAME hvGalapagosSenD128/miaplpy/network_single_reference hvGalapagosSenA106/miaplpy/network_single_reference --ref-lalo -0.81 -91.190 --no-ingest-los
 $SCRIPT_NAME FernandinaSenD128/miaplpy/network_delaunay_4 FernandinaSenA106/miaplpy/network_delaunay_4 --ref-lalo -0.415 -91.543 --submit
-$SCRIPT_NAME LengaiSenA130/miaplpy_202504_202610 LengaiSenD152/miaplpy_202504_202610 --ref-lalo -2.72185 35.94679 --save_qgis --lat-step 0.0002 --dataset DS --submit
+$SCRIPT_NAME LengaiSenA130/miaplpy_202504_202610 LengaiSenD152/miaplpy_202504_202610 --ref-lalo -2.72185 35.94679 --lat-step 0.0002 --dataset DS --submit
 $SCRIPT_NAME LengaiSenA130/miaplpy_202504_202610 LengaiSenD152/miaplpy_202504_202610 --ref-lalo -2.72185 35.94679 --dataset DS,filt*DS --submit
-$SCRIPT_NAME LaPalmaSenA60/miaplpy/network_delaunay_4 LaPalmaSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --save-qgis --submit
+$SCRIPT_NAME LaPalmaSenA60/miaplpy/network_delaunay_4 LaPalmaSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --submit
 $SCRIPT_NAME LaPalmaSenA60/miaplpy/network_delaunay_4 LaPalmaSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --save-qgis-all --submit
 $SCRIPT_NAME LaPalmaRecentSenA60/miaplpy/network_delaunay_4 LaPalmaRecentSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --submit --sleep 30
 $SCRIPT_NAME LaPalmaRecentSenA60/miaplpy_202201_202606/network_delaunay_4 LaPalmaRecentSenD169/miaplpy_202501_202606/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --submit --upload
-$SCRIPT_NAME MyvatnSenA45/miaplpy/network_delaunay_4/S1_asc_045.he5 MyvatnSenD9/miaplpy/network_delaunay_4/S1_desc_009.he5/ --ref-lalo 65.61436 -16.87585 --save_qgis --submit
-$SCRIPT_NAME EtnaSenA44/miaplpy_Big1_202001_202412/network_delaunay_4/ EtnaSenD124/miaplpy_Big1_202001_202412/network_delaunay_4/ --ref-lalo 37.807 15.179 --lat-step 0.0004 --dataset filt*DS --save_qgis --queue pvc --walltime 4:00:00 --submit
-$SCRIPT_NAME EtnaSenA44/miaplpy_Big1_202001_202412/network_delaunay_4/ EtnaSenD124/miaplpy_Big1_202001_202412/network_delaunay_4/ --ref-lalo 37.807 15.179 --lat-step 0.0004 --dataset filt*DS --save_qgis --backend local --submit
+$SCRIPT_NAME MyvatnSenA45/miaplpy/network_delaunay_4/S1_asc_045.he5 MyvatnSenD9/miaplpy/network_delaunay_4/S1_desc_009.he5/ --ref-lalo 65.61436 -16.87585 --submit
+$SCRIPT_NAME EtnaSenA44/miaplpy_Big1_202001_202412/network_delaunay_4/ EtnaSenD124/miaplpy_Big1_202001_202412/network_delaunay_4/ --ref-lalo 37.807 15.179 --lat-step 0.0004 --dataset filt*DS --queue pvc --walltime 4:00:00 --submit
+$SCRIPT_NAME EtnaSenA44/miaplpy_Big1_202001_202412/network_delaunay_4/ EtnaSenD124/miaplpy_Big1_202001_202412/network_delaunay_4/ --ref-lalo 37.807 15.179 --lat-step 0.0004 --dataset filt*DS --backend local --submit
     "
     printf "$helptext"
     exit 0
@@ -412,6 +415,14 @@ do
                 exit 1
             }
             save_qgis_mode="geo"
+            shift
+            ;;
+        --no-save-qgis|--no_save_qgis)
+            [[ -n "$save_qgis_mode" ]] && {
+                echo "Error: use only one of --save-qgis, --save-qgis-all or --no-save-qgis" >&2
+                exit 1
+            }
+            save_qgis_mode="off"
             shift
             ;;
         --miaplpy|--mintpy)
@@ -572,6 +583,18 @@ validate_ref_lalo() {
         exit 1
     fi
 }
+[[ -z "$save_qgis_mode" ]] && save_qgis_mode="geo"
+
+# Without --ref-lalo: horzvert.refLalo of the [<project>Sen] section of the custom options file
+if [[ ${#ref_lalo[@]} -eq 0 && ${#positional[@]} -ge 1 ]]; then
+    hv_first_dataset=$(hv_mother_sensor_dir "${positional[0]}")
+    if [[ "$hv_first_dataset" =~ ^(.+)Sen[AD]T?[0-9]+$ ]]; then
+        hv_ref_out=$(python3 "${SCRIPT_DIR}/../utils/custom_template_options.py" ref-lalo "${BASH_REMATCH[1]}") || exit 1
+        read -ra ref_lalo <<< "$hv_ref_out"
+        echo "--ref-lalo ${ref_lalo[*]} (horzvert.refLalo of ${BASH_REMATCH[1]}Sen)"
+    fi
+fi
+
 validate_ref_lalo "${ref_lalo[@]}"
 
 if [[ ${#ref_lalo[@]} -eq 0 ]]; then
