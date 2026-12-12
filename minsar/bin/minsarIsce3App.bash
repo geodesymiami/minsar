@@ -675,6 +675,11 @@ while [[ $# -gt 0 ]]; do
         --work-directory|--work-dir)
             die "use --dolphin-dir, not --work-directory"
             ;;
+        -[0-9]*:*,*)
+            # AOI with a southern latitude
+            positionals+=("$1")
+            shift
+            ;;
         -?*|--*)
             if is_science_token "$1"; then
                 has_science=true
