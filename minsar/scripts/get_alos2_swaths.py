@@ -25,6 +25,7 @@ Examples:
 _SNWE_TOKEN = re.compile(r"^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$")
 _FRAME_FILE = re.compile(r"-F(\d+)$")
 DEM_MARGIN = 0.1                   # degrees around the swath footprints
+SCANSAR_BURST_CYCLE_LINES = (2086.26, 2597.80, 1886.18, 1779.60, 2211.17)   # ISCE2 MultiMode/ALOS2.py, ScanSAR mode 08, swaths 1-5
 
 
 def fix_argv(argv: list[str]) -> list[str]:
@@ -140,6 +141,7 @@ def read_scene(image_path: Path, leader_path: Path) -> dict:
         "sensing_start": _sensing_start(image_data),
         "number_of_lines": number_of_lines,
         "prf": prf,
+        "burst_cycle": SCANSAR_BURST_CYCLE_LINES[swath - 1] / prf if mode == "08" and swath <= len(SCANSAR_BURST_CYCLE_LINES) else 0.0,
         "orbit": orbit,
         "side": _look_side(scene_header),
     }
@@ -257,6 +259,35 @@ def dem_snwe(rows: list[dict], starting: int, ending: int) -> str:
     west = math.floor(min(b[2] for b in bounds) - DEM_MARGIN)
     east = math.ceil(max(b[3] for b in bounds) + DEM_MARGIN)
     return f"{south},{north},{west},{east}"
+
+
+def cropped_footprint_snwe(rows: list[dict], starting: int, ending: int, snwe: tuple[float, float, float, float]) -> str:
+    """S N W E of the selected swaths after crop_alos2_dates.py: the AOI zero-Doppler window plus its margin, rounded outward to 0.001 deg."""
+    from minsar.scripts.crop_alos2_dates import MARGIN_CYCLES, azimuth_window
+
+    south, north, west, east = snwe
+    points = []
+    for row in rows:
+        if not starting <= row["swath"] <= ending:
+            continue
+        scene_start = row["sensing_start"]
+        scene_stop = scene_start + datetime.timedelta(seconds=(row["number_of_lines"] - 1) / row["prf"])
+        aoi_start, aoi_stop = azimuth_window(row["orbit"], (south, north, west, east))
+        margin = datetime.timedelta(seconds=MARGIN_CYCLES * row["burst_cycle"])
+        start, stop = max(aoi_start - margin, scene_start), min(aoi_stop + margin, scene_stop)
+        if start >= stop:
+            continue
+        for azimuth_time in (start, start + (stop - start) / 2, stop):
+            for slant_range in (row["starting_range"], row["ending_range"]):
+                llh = row["orbit"].rdr2geo(azimuth_time, slant_range, height=0.0, side=row["side"])
+                points.append((float(llh[0]), float(llh[1])))
+    if not points:
+        raise SystemExit("no selected swath reaches the AOI")
+    lats = [point[0] for point in points]
+    lons = [point[1] for point in points]
+    south, north = math.floor(min(lats) * 1000) / 1000, math.ceil(max(lats) * 1000) / 1000
+    west, east = math.floor(min(lons) * 1000) / 1000, math.ceil(max(lons) * 1000) / 1000
+    return f"{south} {north} {west} {east}"
 
 
 def footprint_snwe(rows: list[dict], starting: int, ending: int) -> str:

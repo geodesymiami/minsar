@@ -13,7 +13,7 @@ import glob
 import math
 import re
 from pathlib import Path
-from minsar.scripts.get_alos2_swaths import footprint_snwe, selected_swaths, swath_rows
+from minsar.scripts.get_alos2_swaths import cropped_footprint_snwe, footprint_snwe, selected_swaths, swath_rows
 from minsar.utils.alos2_run_files import parse_alos2_pairs, write_alos2_run_files
 from minsar.utils.process_utilities import get_minsar_aoi, is_alos2_template, make_run_list, stack_option
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
@@ -247,11 +247,15 @@ class CreateRun:
             if not dem_matches:
                 raise RuntimeError(f'No DEM file found in {dem_file}')
             dem_file = dem_matches[0]
-        # geocode all that is processed: the selected swaths, not only minsar.aoi
+        # geocode all that is processed: the selected swaths, cropped along the orbit with cropAzimuth
         aoi = tuple(float(number) for number in get_minsar_aoi(self.inps.template))
         _date, _pol, rows = swath_rows(aoi, Path(slc_dir), self.inps.template)
         starting_swath, ending_swath = selected_swaths(rows, self.inps.template)
-        geocode_box = footprint_snwe(rows, starting_swath, ending_swath)
+        crop_command = _alos2_crop_command(self.inps.template, self.inps.custom_template_file, self.work_dir)
+        if crop_command:
+            geocode_box = cropped_footprint_snwe(rows, starting_swath, ending_swath, aoi)
+        else:
+            geocode_box = footprint_snwe(rows, starting_swath, ending_swath)
         water_body = self.inps.template.get('alos2Stack.waterBody', 'auto')
         if water_body in (None, 'None', 'auto'):
             matches = sorted(glob.glob(os.path.join(os.path.dirname(dem_file), '*.wbd')))
@@ -352,5 +356,5 @@ class CreateRun:
                               unwrap_method=self.inps.template.get('alos2Stack.unwMethod', 'auto'),
                               ion_exclude_pairs=self.inps.template.get('alos2Stack.ionExcludePairs', 'auto'),
                               whirlwind_conncomp_min_coherence=self.inps.template.get('alos2Stack.whirlwind.connCompMinCoherence', 'auto'),
-                              after_read_command=_alos2_crop_command(self.inps.template, self.inps.custom_template_file, self.work_dir))
+                              after_read_command=crop_command)
 
