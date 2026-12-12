@@ -113,6 +113,14 @@ Runs in the `minsarApp.bash` process, not as a job.
 - TamboraAlos2D25 (small subset, same 5 GB swath SLCs) passed, so the size of the area decides.
 - Since 2026-12-05 the SLCs are read and flattened in blocks of 100 looks 1 rows (1400 lines); the SLC step needs tens of MB. The geometry (about 0.9 GB per array for this area) is still made in one piece.
 
+## SARvey (`sarvey -f config.json 0 4`)
+
+Run by hand in an interactive session (`idv`), 40 cores, not as a minsarApp job.
+
+| Dataset | Area (radar pixels) | Dates | Run | Result |
+|---|---|---|---|---|
+| TamboraSenA83, `large_ps_sb3_c80_g0_p2c70pl_noaps` (2026-12-08) | 640 x 2874 | 233 | steps 0–4, 39,696 first-order and 209,018 final points, chained after a 64 min run in a 4 h session | killed by the session `TIMEOUT` at 17% of the step 4 inversion; alone the run takes 56 min (steps 0–2: 32 min, steps 3–4: 25 min) |
+
 ## How memory is set
 
 See `README_memory.md`. In short: `task_memory = c_memory + num_memory_units * s_memory`, with `num_memory_units` the size of the grid the step works on (`memory_units.txt`), and for `launcher_multiTask_multiNode` `LAUNCHER_PPN = min(cores // num_threads, floor(0.9 * MEM_PER_NODE / task_memory))`. Until 2026-12-02 the memory was ignored and only `num_threads` set the tasks per node; the cases above are from that time unless noted.
