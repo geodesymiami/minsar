@@ -166,9 +166,18 @@ BEGIN = "##### Begin custom options"
 END = "##### End custom options"
 
 
+def _assignment(key: str, value: str) -> str:
+    """Template line aligned like the default templates: the = in column 38."""
+    return f"{key:<36} = {value}"
+
+
+def _key_of(line: str) -> str:
+    return line.split("=", 1)[0].strip()
+
+
 def _custom_on_top(text: str, assignments: list[str]) -> str:
     """Put *assignments* between markers at the top and delete every active line of those keys below."""
-    keys = {line.split(" = ", 1)[0] for line in assignments}
+    keys = {_key_of(line) for line in assignments}
     rest: list[str] = []
     for line in text.splitlines(keepends=True):
         match = None if line.lstrip().startswith("#") else _ASSIGN_KEY_RE.match(line)
@@ -187,8 +196,8 @@ def _template_lines(section: dict[str, str]) -> list[str]:
             continue
         if not key.startswith(ALLOWED_PREFIXES):
             raise ValueError(f"unsupported custom key {key}")
-        lines.append(f"{key} = {val}")
-    check_keys([line.split(" = ", 1)[0] for line in lines if family_of(line) in FAMILIES])
+        lines.append(_assignment(key, val))
+    check_keys([_key_of(line) for line in lines if family_of(line) in FAMILIES])
     return lines
 
 
@@ -213,7 +222,7 @@ def apply_to_template(template_path: Path, custom_path: Path | None = None) -> l
         return []
     section = sections[name]
     exclude_csv = normalize_exclude_dates_arg(_exclude_csv(section))
-    lines = [f"{key} = {exclude_csv}" for key in sorted(EXCLUDE_KEYS)] if exclude_csv else []
+    lines = [_assignment(key, exclude_csv) for key in sorted(EXCLUDE_KEYS)] if exclude_csv else []
     lines += _template_lines(section)
     if not lines:
         return []

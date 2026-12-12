@@ -1,5 +1,6 @@
 ######################################################
 minsar.aoi                           = 0:0,0:0  #[S:N,W:E], area downloaded and processed, filled from the AOI
+######################################################
 asf.platform                         = ALOS2  #[ALOS2 / ALOS-2], download and stack sensor
 asf.relativeOrbit                    = 0  #[int], filled from coverage for the AOI
 asf.startDate                        = 20150208  #[YYYYMMDD], auto for no start limit; earlier ScanSAR has no burst overlap with later dates

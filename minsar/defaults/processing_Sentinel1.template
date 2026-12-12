@@ -1,5 +1,6 @@
 ######################################################
 minsar.aoi                           = 0:0,0:0  #[S:N,W:E], area downloaded and processed, filled from the AOI
+######################################################
 asf.platform                         = SENTINEL-1  # [Sentinel-1 / ALOS2 / RADARSAT2 / TerraSAR-X / COSMO-Skymed]
 asf.relativeOrbit                    = 0  #[int], filled from coverage for the AOI
 asf.startDate                        = 20141001  # YYYYMMDD

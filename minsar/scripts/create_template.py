@@ -505,7 +505,7 @@ def _keep_values_set_after_creation(content: str, existing: str, reset_keys: set
         old = existing_values.get(key)
         if value == "auto" and old not in (None, "", "auto") and key not in reset_keys:
             lines[i] = _replace_assignment_value(line, old)
-    lines += [f"{key} = {value}" for key, value in existing_values.items() if key not in seen]
+    lines += [f"{key:<36} = {value}" for key, value in existing_values.items() if key not in seen]
     return "\n".join(lines) + "\n"
 
 
