@@ -59,6 +59,7 @@ helptext="                                                                      
    --all-swaths          ALOS-2: process all swaths, not only those of the AOI (alos2Stack.swaths = all), for later --stack projects \n\
    --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes) \n\
    --mintpy.subset.lalo S:N,W:E   limit MintPy to this area; default: all that ISCE processed \n\
+   --miaplpy.subset.lalo S:N,W:E  MiaplPy area; default: mintpy.subset.lalo, else minsar.aoi \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
    --suffix [TAG | auto]   pass --suffix to ingest_insarmaps (bare --suffix: auto from minTempCoh) \n\
@@ -86,6 +87,9 @@ Debug options:                                                                  
    --start miaplpy --miaplpy-step 5
                                                                                  \n\
 Using AOI and name as the first two arguments. create_template and minsarApp options may follow in any order.\n\
+The AOI is written as minsar.aoi: it selects the bursts (Sentinel-1) or swaths (ALOS-2) to download and process, nothing is cropped.\n\
+Template without minsar.aoi: it is taken from mintpy.subset.lalo, else miaplpy.subset.lalo. Subsets must lie inside minsar.aoi.\n\
+ALOS-2 whole frame: --frame N --all-swaths.\n\
 create_template.py --help lists the template options.\n\
 --template-dir DIR    AOI mode: write the template in DIR instead of \$TE.\n\
 Per-dataset keys from CUSTOM_OPTIONS_FILE are applied only to templates written by an AOI run.\n\
@@ -101,7 +105,7 @@ Per-dataset keys from CUSTOM_OPTIONS_FILE are applied only to templates written 
       minsarApp.bash -0.86:-0.81,-91.19:-91.13 qtestGalapagos --flight-dir asc,desc --start-date 20181001 --end-date 20181231 --no-mintpy --miaplpy  \n\
       minsarApp.bash -8.326:-8.194,117.942:118.069 Tambora --flight-dir desc --template-dir \$SCRATCHDIR/templates  \n
      "
-    printf "$helptext"
+    printf '%b' "$helptext"
     exit 0
 fi
 
