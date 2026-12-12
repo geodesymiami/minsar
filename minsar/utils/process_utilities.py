@@ -165,7 +165,7 @@ def check_area_keys(options):
     if aoi_value is None:
         return
     south, north, west, east = parse_subset_lalo(aoi_value, aoi_key)
-    for key in ('mintpy.subset.lalo', 'miaplpy.subset.lalo'):
+    for key in ('mintpy.subset.lalo', 'miaplpy.subset.lalo', 'dolphin.subset.lalo'):
         if key == aoi_key or not is_area_given(options.get(key)):
             continue
         sub_south, sub_north, sub_west, sub_east = parse_subset_lalo(options[key], key)

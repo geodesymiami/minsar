@@ -133,8 +133,10 @@ def _resolve_n_bursts(project_dir: Path, sweets: dict) -> int:
                 from minsar.objects.dataset_template import Template
 
                 opts = Template(str(template_files[0])).get_options()
-                subset = opts.get("miaplpy.subset.lalo", "")
-                if subset and str(subset).lower() != "no":
+                from minsar.utils.process_utilities import resolve_minsar_aoi
+
+                subset, _ = resolve_minsar_aoi(opts)
+                if subset:
                     from minsar.utils.generate_sweets_config import count_bursts_covering_aoi
 
                     track_raw = opts.get("asf.relativeOrbit")

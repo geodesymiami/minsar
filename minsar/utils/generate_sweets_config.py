@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write sweets.bash with a ``sweets config`` command from a MinSAR template.
 
-From the template, only ``miaplpy.subset.lalo`` is used. Dates, track, and
+From the template, only the area (``minsar.aoi``) is used. Dates, track, and
 flight direction come from the CLI (or defaults for dates). Track and IW swaths
 are resolved with ``opera_utils.get_burst_geodataframe()`` for bursts that
 intersect the AOI (optionally filtered by ``--flight-dir`` / ``--track``).
@@ -43,7 +43,7 @@ PASS_FROM_FLIGHT_DIR = {
 }
 
 DESCRIPTION = (
-    "Create sweets.bash from miaplpy.subset.lalo plus CLI dates/track/flight-dir.\n"
+    "Create sweets.bash from minsar.aoi plus CLI dates/track/flight-dir.\n"
     "Track and swaths come from opera_utils burst footprints intersecting the AOI."
 )
 
@@ -60,7 +60,7 @@ def create_parser() -> argparse.ArgumentParser:
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("template", help="MinSAR template (only miaplpy.subset.lalo is read)")
+    parser.add_argument("template", help="MinSAR template (only minsar.aoi is read)")
     parser.add_argument(
         "--source",
         choices=("cslc", "burst"),
@@ -85,14 +85,12 @@ def iso_date(value: str | None, *, default: str | None = None) -> str:
 
 
 def subset_lalo_from_template(template_file: str) -> str:
-    """Return S:N,W:E from miaplpy.subset.lalo only."""
-    dataset_template = Template(template_file)
-    options = dataset_template.get_options()
-    options.update(pathObj.correct_for_ssara_date_format(dict(options)))
-    subset = options.get("miaplpy.subset.lalo")
-    if not subset:
-        raise ValueError(f"Template has no miaplpy.subset.lalo: {template_file}")
-    return str(subset).strip().strip("'\"")
+    """Return S:N,W:E of the area that selects the data (minsar.aoi, else mintpy/miaplpy.subset.lalo)."""
+    options = Template(template_file).get_options()
+    try:
+        return subset_lalo_from_options(options)
+    except ValueError as exc:
+        raise ValueError(f"{exc}: {template_file}") from None
 
 
 def bbox_wsene(subset_lalo: str) -> tuple[str, str, str, str]:
@@ -115,11 +113,13 @@ def aoi_to_wkt(subset_lalo: str) -> str:
 
 
 def subset_lalo_from_options(options: dict) -> str:
-    """Return S:N,W:E from miaplpy.subset.lalo in template options."""
-    subset = options.get("miaplpy.subset.lalo")
-    if not subset:
-        raise ValueError("Template has no miaplpy.subset.lalo")
-    return str(subset).strip().strip("'\"")
+    """Return S:N,W:E of the area that selects the data, as minsarApp resolves it."""
+    from minsar.utils.process_utilities import resolve_minsar_aoi
+
+    subset, _ = resolve_minsar_aoi(options)
+    if subset is None:
+        raise ValueError("no area: set minsar.aoi")
+    return subset.strip("'\"")
 
 
 def parse_track(options: dict) -> int:
@@ -427,7 +427,7 @@ def build_from_template(
     track: int | None = None,
     flight_direction: str | None = None,
 ) -> tuple[str, str]:
-    """Build sweets config+run text. Template contributes only miaplpy.subset.lalo."""
+    """Build sweets config+run text. Template contributes only minsar.aoi."""
     subset_lalo = subset_lalo_from_template(template_file)
     bbox = bbox_wsene(subset_lalo)
     start = iso_date(start_date, default=S1_START_DEFAULT)

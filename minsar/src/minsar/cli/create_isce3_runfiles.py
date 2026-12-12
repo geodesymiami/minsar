@@ -997,7 +997,7 @@ def _safe_slc_files_arg(work_dir: Path) -> str:
 
 
 def _dolphin_config_line(
-    config_line: str,
+    dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
     n_bursts_aoi: int,
     slc_files: str,
@@ -1009,7 +1009,7 @@ def _dolphin_config_line(
     dolphin_dir: str = DEFAULT_DOLPHIN_DIR,
 ) -> str:
     """One-line dolphin config command with worker, window, and DIR flags."""
-    west, south, east, north = _bbox_wsene_from_sweets_line(config_line)
+    west, south, east, north = dolphin_bounds
     worker_flags = (
         "$DOLPHIN_WORKER_FLAGS"
         if runtime_workers
@@ -1031,7 +1031,7 @@ def _dolphin_config_line(
 
 
 def _cslc_dolphin_config_line(
-    config_line: str,
+    dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
     n_bursts_aoi: int,
     context: dict[str, object],
@@ -1044,7 +1044,7 @@ def _cslc_dolphin_config_line(
 ) -> str:
     """One-line dolphin config command with worker and window flags."""
     return _dolphin_config_line(
-        config_line,
+        dolphin_bounds,
         cpus_per_node,
         n_bursts_aoi,
         _cslc_slc_files_arg(context),
@@ -1059,7 +1059,7 @@ def _cslc_dolphin_config_line(
 
 def _dolphin_body_commands(
     *,
-    config_line: str,
+    dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
     n_bursts: int,
     slc_files: str,
@@ -1078,7 +1078,7 @@ def _dolphin_body_commands(
     if embed_config:
         commands.append(
             _dolphin_config_line(
-                config_line,
+                dolphin_bounds,
                 cpus_per_node,
                 n_bursts,
                 slc_files,
@@ -1098,7 +1098,7 @@ def _dolphin_body_commands(
 
 
 def _cslc_dolphin_commands(
-    config_line: str,
+    dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
     n_bursts: int,
     context: dict[str, object],
@@ -1112,7 +1112,7 @@ def _cslc_dolphin_commands(
 ) -> list[str]:
     """Shell commands for CSLC dolphin config + run (worker flags set at generate time)."""
     return _dolphin_body_commands(
-        config_line=config_line,
+        dolphin_bounds=dolphin_bounds,
         cpus_per_node=cpus_per_node,
         n_bursts=n_bursts,
         slc_files=_cslc_slc_files_arg(context),
@@ -1127,7 +1127,7 @@ def _cslc_dolphin_commands(
 
 
 def _cslc_dolphin_wrapped_commands(
-    config_line: str,
+    dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
     n_bursts: int,
     context: dict[str, object],
@@ -1142,7 +1142,7 @@ def _cslc_dolphin_wrapped_commands(
     stop = _dolphin_stop_after_stitch_flags()
     flags = f"{extra_flags} {stop}".strip() if extra_flags else stop
     return _cslc_dolphin_commands(
-        config_line,
+        dolphin_bounds,
         cpus_per_node,
         n_bursts,
         context,
@@ -1600,20 +1600,26 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
     from minsar.objects.dataset_template import Template
     from minsar.utils.generate_sweets_config import flight_direction_from_template
 
+    from minsar.scripts.set_minsar_aoi import main as set_minsar_aoi
+    from minsar.utils.process_utilities import is_area_given
+
+    if set_minsar_aoi([str(template_file)]):
+        raise ValueError(f"area options in {template_file}")
     template = Template(str(template_file))
     template.get_options()
     options = template.options
     project = template_file.stem.replace(".template", "")
-    subset = options.get("miaplpy.subset.lalo", "")
-    if not subset:
-        raise ValueError(f"template requires miaplpy.subset.lalo: {template_file}")
+    aoi = str(options["minsar.aoi"]).strip().strip("'\"")
+    crop = options.get("dolphin.subset.lalo")
+    crop = str(crop).strip().strip("'\"") if is_area_given(crop) else aoi
     start_date = args.start_date or _ssaraopt_date_yyyymmdd(options, "asf.startDate")
     end_date = args.end_date or _ssaraopt_date_yyyymmdd(options, "asf.endDate")
     flight_dir = args.flight_dir or flight_direction_from_template(str(template_file)) or ""
     return {
         "project": project,
         "template": str(template_file.resolve()),
-        "aoi": str(subset).strip().strip("'\""),
+        "aoi": aoi,
+        "crop": crop,
         "start_date": start_date or "",
         "end_date": end_date or "",
         "track": _resolve_track_for_context(args, options),
@@ -1632,6 +1638,7 @@ def _aoi_context(args: argparse.Namespace) -> dict[str, object]:
         "project": args.name,
         "template": "",
         "aoi": args.input,
+        "crop": args.input,
         "start_date": args.start_date or "",
         "end_date": args.end_date or "",
         "track": str(args.track or ""),
@@ -1639,40 +1646,6 @@ def _aoi_context(args: argparse.Namespace) -> dict[str, object]:
         "frame_id": str(args.frame_id or ""),
         "flight_direction": args.flight_dir,
     }
-
-
-def _subset_lalo_assignment(key: str, subset: str) -> str:
-    """Return a template assignment in convert_bbox / miaplpy.subset.lalo layout."""
-    return f"{key}                  = {subset}    #[S:N,W:E / no], auto for no"
-
-
-def _fill_aoi_subset_lines(template_file: Path, aoi: str) -> None:
-    """Write miaplpy.subset.lalo and dolphin.subset.lalo from the AOI (S:N,W:E)."""
-    from minsar.scripts.create_template import _aoi_to_subset_lalo
-
-    subset = _aoi_to_subset_lalo(aoi)
-    miaplpy_line = _subset_lalo_assignment("miaplpy.subset.lalo", subset)
-    dolphin_line = _subset_lalo_assignment("dolphin.subset.lalo", subset)
-    lines = template_file.read_text().splitlines()
-    out: list[str] = []
-    miaplpy_idx: int | None = None
-    have_dolphin = False
-    for line in lines:
-        if re.match(r"^\s*miaplpy\.subset\.lalo\s*=", line):
-            miaplpy_idx = len(out)
-            out.append(miaplpy_line)
-            continue
-        if re.match(r"^\s*dolphin\.subset\.lalo\s*=", line):
-            have_dolphin = True
-            out.append(dolphin_line)
-            continue
-        out.append(line)
-    if miaplpy_idx is None:
-        out.append(miaplpy_line)
-        miaplpy_idx = len(out) - 1
-    if not have_dolphin:
-        out.insert(miaplpy_idx + 1, dolphin_line)
-    template_file.write_text("\n".join(out) + "\n")
 
 
 def _templates_dir() -> Path:
@@ -1710,9 +1683,7 @@ def _create_template_from_aoi(args: argparse.Namespace) -> Path:
         os.chdir(cwd)
     if status or template_file is None:
         raise RuntimeError("create_template.py could not resolve the AOI into a MinSAR template")
-    path = Path(template_file).resolve()
-    _fill_aoi_subset_lines(path, args.input)
-    return path
+    return Path(template_file).resolve()
 
 
 def _runner_command(command: str) -> str:
@@ -2125,18 +2096,8 @@ def _bash_script(*commands: str) -> str:
     return "#!/usr/bin/env bash\nset -e\n" + "".join(f"{command}\n" for command in commands)
 
 
-def _bbox_wsene_from_sweets_line(line: str) -> tuple[str, str, str, str]:
-    """Return west south east north from a sweets config command line."""
-    parts = line.split()
-    try:
-        idx = parts.index("--bbox")
-        return parts[idx + 1], parts[idx + 2], parts[idx + 3], parts[idx + 4]
-    except (IndexError, ValueError) as exc:
-        raise RuntimeError("sweets config command is missing --bbox") from exc
-
-
 def _cslc_dolphin_script(
-    config_line: str,
+    dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
     n_bursts: int,
     context: dict[str, object],
@@ -2151,7 +2112,7 @@ def _cslc_dolphin_script(
     return (
         "\n".join(
             _cslc_dolphin_commands(
-                config_line,
+                dolphin_bounds,
                 cpus_per_node,
                 n_bursts,
                 context,
@@ -2205,7 +2166,7 @@ def _sweets_stage_bodies(
     selected = selected_stages or frozenset(
         isce3_steps.workflow_stage_names(workflow, dolphin_mode, split_dolphin=split_dolphin)
     )
-    config_line = _sweets_config_line(workflow, context)
+    dolphin_bounds = _dolphin_bounds(context)
     kind = "safe" if workflow == "safe" else "cslc"
     cfg = SWEETS_CONFIG
     download = _sweets_download_script(kind)
@@ -2297,7 +2258,7 @@ def _sweets_stage_bodies(
             stop = _dolphin_stop_after_stitch_flags()
             flags = f"{extra_flags} {stop}".strip() if extra_flags else stop
         yaml_cmd = _dolphin_config_line(
-            config_line,
+            dolphin_bounds,
             cpus_per_node,
             n_bursts,
             slc_files,
@@ -2320,7 +2281,7 @@ def _sweets_stage_bodies(
         }
         if split_dolphin:
             wrapped = _dolphin_body_commands(
-                config_line=config_line,
+                dolphin_bounds=dolphin_bounds,
                 cpus_per_node=cpus_per_node,
                 n_bursts=n_bursts,
                 slc_files=slc_files,
@@ -2343,7 +2304,7 @@ def _sweets_stage_bodies(
         else:
             bodies["dolphin"] = _bash_script(
                 *_dolphin_body_commands(
-                    config_line=config_line,
+                    dolphin_bounds=dolphin_bounds,
                     cpus_per_node=cpus_per_node,
                     n_bursts=n_bursts,
                     slc_files=slc_files,
@@ -2362,7 +2323,7 @@ def _sweets_stage_bodies(
             "download_cslc": download.rstrip("\n") + f"\n{geom}\n",
             "dolphin_wrapped": "\n".join(
                 _cslc_dolphin_wrapped_commands(
-                    config_line,
+                    dolphin_bounds,
                     cpus_per_node,
                     n_bursts,
                     context,
@@ -2383,7 +2344,7 @@ def _sweets_stage_bodies(
     return {
         "download_cslc": download.rstrip("\n") + f"\n{geom}\n",
         "dolphin": _cslc_dolphin_script(
-            config_line,
+            dolphin_bounds,
             cpus_per_node,
             n_bursts,
             context,
@@ -2397,6 +2358,13 @@ def _sweets_stage_bodies(
         "dolphin_2_he5": he5,
         "ingest_insarmaps": ingest,
     }
+
+
+def _dolphin_bounds(context: dict[str, object]) -> tuple[str, str, str, str]:
+    """West south east north of dolphin.subset.lalo (default minsar.aoi)."""
+    from minsar.utils.generate_sweets_config import bbox_wsene
+
+    return bbox_wsene(str(context["crop"]))
 
 
 def _extent_from_aoi(aoi: str) -> str:
