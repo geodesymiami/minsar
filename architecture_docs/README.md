@@ -90,7 +90,7 @@ minsarApp.bash
 
 **`mintpy.plot` policy:** `minsar/defaults/processing.template` defaults to `mintpy.plot = no`. `create_template.py` sets `yes` when `(ssaraopt.endDate − ssaraopt.startDate).days <= 365` (`endDate=auto` → today); `--mintpy-plot` / `--mintpy-no-plot` override. Summary PNGs (not per-ifgram) are requested by a single `plot_mintpy_summary_pngs.py -t smallbaselineApp.cfg` call from the MintPy jobfile (`create_mintpy_jobfile.py`) and MiaplPy step 10 (`create_save_hdfeos5_jobfile.py` → `save_miaplpy_hdfeos5.bash`). The script itself plots only when that cfg has `mintpy.plot` set to `no`/`false`/`0` (inline comments ignored); `yes`/`auto`/a missing key exits without plotting. If `$TE` omits `mintpy.plot`, the mintpy jobfile injects the span rule into a local `.minsar_mintpy_template.template` (does not rewrite `$TE`).
 
-When miaplpy starts at step ≤ 5, `minsarApp.bash` runs `resize_miaplpy_unwrap_jobfiles.py` (snaphu PPN/nodes from `slcStack.h5`) before unwrap; for `--start miaplpy` that is after step 1 (see `minsar/docs/miaplpy_unwrap_job_resize.md`).
+When miaplpy starts at step ≤ 5, `minsarApp.bash` runs `resize_miaplpy_unwrap_jobfiles.py` (snaphu PPN/nodes from `slcStack.h5`) before unwrap; for `--start miaplpy` that is after step 1 (see `docs/miaplpy_unwrap_job_resize.md`).
 
 MiaplPy step 10 (`run_10_save_hdfeos5_radar_0.job`) is built by `create_save_hdfeos5_jobfile.py` and runs `save_miaplpy_hdfeos5.bash` (parallel HE5 export/geocode), then `plot_mintpy_summary_pngs.py -t smallbaselineApp.cfg`, which writes summary PNGs only when `mintpy.plot` is `no`/`false`/`0`.
 

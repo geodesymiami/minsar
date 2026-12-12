@@ -60,7 +60,7 @@ _EXAMPLES = """Examples:
 
 def resolve_custom_path() -> Path | None:
     """Return the user's custom file, or None when no path is configured."""
-    env = os.environ.get("CUSTOM_OPTIONS_FILE", "").strip()
+    env = os.environ.get("CUSTOM_TEMPLATE_OPTIONS", "").strip()
     if env:
         path = Path(env).expanduser()
         if not path.is_file():
@@ -360,7 +360,7 @@ def _custom_sections() -> tuple[Path, dict[str, dict[str, str]]]:
     custom = resolve_custom_path()
     if custom is None:
         raise FileNotFoundError(
-            "Set CUSTOM_OPTIONS_FILE or custom_template_options in $HOME/.minsar/config.cfg"
+            "Set CUSTOM_TEMPLATE_OPTIONS or custom_template_options in $HOME/.minsar/config.cfg"
         )
     return custom, parse_sections(custom.read_text(encoding="utf-8"))
 
@@ -418,7 +418,7 @@ def _parser() -> argparse.ArgumentParser:
         prog="custom_template_options.py",
         description=(
             "Apply a matching section from the user's custom file, or print minsarApp commands. "
-            "The file is CUSTOM_OPTIONS_FILE, or custom_template_options in $HOME/.minsar/config.cfg. "
+            "The file is CUSTOM_TEMPLATE_OPTIONS, or custom_template_options in $HOME/.minsar/config.cfg. "
             "A section applies when its header is contained in the template stem. The longest header wins."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

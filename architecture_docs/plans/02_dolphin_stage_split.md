@@ -44,7 +44,7 @@ Today [`_dolphin_worker_counts`](../../minsar/src/minsar/cli/create_isce3_runfil
 For the **unwrap stage** of a multi-stage run, MinSAR must:
 
 1. **Determine interferogram size** — after stitch outputs exist, read LENGTH×WIDTH from one representative **stitched** wrapped ifg (GeoTIFF under dolphin’s stitched tree, e.g. first entry in the stitch output list). Use raster metadata (`rasterio` / gdalinfo-style probe), not burst CSLC dimensions.
-2. **Estimate RAM per concurrent unwrap job** — algorithm-dependent; reuse the miaplpy snaphu baseline where applicable ([`resize_miaplpy_unwrap_jobfiles.py`](../../minsar/scripts/resize_miaplpy_unwrap_jobfiles.py), [miaplpy_unwrap_job_resize.md](../../minsar/docs/miaplpy_unwrap_job_resize.md)):
+2. **Estimate RAM per concurrent unwrap job** — algorithm-dependent; reuse the miaplpy snaphu baseline where applicable ([`resize_miaplpy_unwrap_jobfiles.py`](../../minsar/scripts/resize_miaplpy_unwrap_jobfiles.py), [miaplpy_unwrap_job_resize.md](../../docs/miaplpy_unwrap_job_resize.md)):
 
 | `unwrap_method` | Per-job memory model (initial) |
 |-----------------|--------------------------------|
@@ -123,7 +123,7 @@ N_UNWRAP=$(resize_dolphin_unwrap_jobfile.py .)
 dolphin config … --unwrap-options.n-parallel-jobs "$N_UNWRAP" …
 ```
 
-**Docs:** short note in [`minsar/docs/`](../../minsar/docs/) (e.g. `dolphin_unwrap_job_resize.md`), parallel to [`miaplpy_unwrap_job_resize.md`](../../minsar/docs/miaplpy_unwrap_job_resize.md).
+**Docs:** short note in [`docs/`](../../docs/) (e.g. `dolphin_unwrap_job_resize.md`), parallel to [`miaplpy_unwrap_job_resize.md`](../../docs/miaplpy_unwrap_job_resize.md).
 
 **Why not call the miaplpy script?** Wrong inputs, wrong outputs, and couples ISCE3 unwrap to miaplpy directory layout.
 

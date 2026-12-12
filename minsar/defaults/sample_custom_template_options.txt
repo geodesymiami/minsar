@@ -1,4 +1,4 @@
-# Default custom options file. environment.bash sets CUSTOM_OPTIONS_FILE to this path.
+# Default custom options file. environment.bash sets CUSTOM_TEMPLATE_OPTIONS to this path.
 # Override that path in ~/.minsar/user_env.bash.
 
 [GalapagosSenA106]
