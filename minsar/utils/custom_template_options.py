@@ -248,6 +248,26 @@ def _split_run_args(argv: list[str]) -> tuple[list[tuple[str, list[str]]], list[
     return groups, global_flags
 
 
+def _without_sleep(flags: list[str]) -> tuple[list[str], str | None]:
+    """Flags without --sleep SECS (or --sleep=SECS), and the last SECS given."""
+    kept: list[str] = []
+    seconds = None
+    i = 0
+    while i < len(flags):
+        if flags[i] == "--sleep":
+            if i + 1 >= len(flags):
+                raise ValueError("--sleep requires a value")
+            seconds = flags[i + 1]
+            i += 2
+            continue
+        if flags[i].startswith("--sleep="):
+            seconds = flags[i].split("=", 1)[1]
+        else:
+            kept.append(flags[i])
+        i += 1
+    return kept, seconds
+
+
 def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
     """Project of the first earlier dataset of the same orbit whose AOI contains *snwe*."""
     south, north, west, east = snwe
@@ -260,13 +280,19 @@ def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
 
 
 def plan_commands(argv: list[str]) -> list[str]:
-    """Shell-quoted minsarApp commands.
+    """Shell-quoted minsarApp commands. --sleep, wherever given, goes only to the first command.
 
     A dataset whose AOI lies inside the AOI of an earlier dataset of the same orbit gets --stack
     for that dataset (MiaplPy on its stack, no own download or ISCE run), unless its flags give --stack.
     """
     _, sections = _custom_sections()
     groups, global_flags = _split_run_args(argv)
+    # --sleep anywhere delays only the first run, not each dataset
+    sleep: list[str] = []
+    for flags in [global_flags] + [flags for _, flags in groups]:
+        flags[:], seconds = _without_sleep(flags)
+        if seconds is not None:
+            sleep = ["--sleep", seconds]
     commands: list[str] = []
     stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
     for stem, flags in groups:
@@ -297,6 +323,8 @@ def plan_commands(argv: list[str]) -> list[str]:
                 cmd.extend(["--stack", stack])
         cmd.extend(flags)
         cmd.extend(global_flags)
+        if not commands:
+            cmd.extend(sleep)
         commands.append(shlex.join(cmd))
     return commands
 
