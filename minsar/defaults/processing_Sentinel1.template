@@ -29,7 +29,6 @@ mintpy.save.kmz                      = yes   #[yes / no], auto for yes, save geo
 mintpy.reference.minCoherence        = 0.7      #[0.0-1.0], auto for 0.85, minimum coherence for auto method
 mintpy.troposphericDelay.method      = auto   # pyaps  #[pyaps / height_correlation / base_trop_cor / no], auto for pyaps
 mintpy.topographicResidual.excludeDate = no   # [20070321 / txtFile / no], auto for exclude_date.txt ## no because of MintPy bug
-mintpy.networkInversion.minTempCoh   = 0.6 #[0.0-1.0], auto for 0.7, min temporal coherence for mask
 ######################################################
 miaplpy.load.autoPath                 = yes   # [yes / no], auto for no, use pre-defined auto path
 miaplpy.load.processor               = isce
