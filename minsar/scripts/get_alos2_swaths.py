@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find ALOS-2 swaths that cover an AOI and, when a template is given, write them there."""
+"""Find the ALOS-2 swaths to process: those that cover the AOI, or alos2Stack.subswath."""
 
 from __future__ import annotations
 
@@ -72,16 +72,6 @@ def polarization(options: dict[str, str]) -> str:
     if value.lower() in ("", "auto", "none"):
         return "HH"
     return value.upper()
-
-
-def template_swath(options: dict[str, str], key: str) -> int | None:
-    """Return a swath number from the template, or None when the key is unset."""
-    value = options.get(key, "").strip()
-    if value.lower() in ("", "auto", "none"):
-        return None
-    if not re.fullmatch(r"\d+", value):
-        raise SystemExit(f"{key} must be an integer, got {value!r}")
-    return int(value)
 
 
 def product_id(path: Path) -> str:
@@ -214,79 +204,18 @@ def print_table(rows: list[dict]) -> None:
         )
 
 
-def _equals_column(text: str) -> int:
-    for line in text.splitlines():
-        if line.lstrip().startswith("alos2Stack.") and "=" in line:
-            return line.index("=")
-    return 38
-
-
-def _format_key(text: str, key: str, value: str) -> str:
-    column = _equals_column(text)
-    gap = max(1, column - len(key))
-    return f"{key}{' ' * gap}= {value}"
-
-
-_SWATH_NOTES = {
-    "alos2Stack.startingSwath": "auto for the swaths that cover the AOI",
-    "alos2Stack.endingSwath": "auto for the swaths that cover the AOI; set both or neither",
-}
-
-
-def _swath_comment(line: str, key: str) -> str:
-    """Keep the note after the value. Two spaces, then #, matching processing_Alos2.template."""
-    raw = line.split("=", 1)[1] if "=" in line else ""
-    raw = raw.split("\n", 1)[0]
-    if "#" in raw:
-        body = raw.split("#", 1)[1].strip()
-    else:
-        parts = raw.split(None, 1)
-        body = parts[1].strip() if len(parts) > 1 else ""
-    body = re.sub(r"^\[int\],\s*", "", body).strip()
-    if not body:
-        body = _SWATH_NOTES[key]
-    return f"  # {body}"
-
-
-def write_template(template: Path, starting: int, ending: int) -> None:
-    text = template.read_text()
-    keys = {
-        "alos2Stack.startingSwath": str(starting),
-        "alos2Stack.endingSwath": str(ending),
-    }
-    lines = text.splitlines(keepends=True)
-    present = set()
-    updated = []
-    for line in lines:
-        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else ""
-        if key in keys:
-            newline = "\n" if line.endswith("\n") else ""
-            updated.append(_format_key(text, key, keys[key]) + _swath_comment(line, key) + newline)
-            present.add(key)
-        else:
-            updated.append(line)
-    missing = [key for key in keys if key not in present]
-    if missing:
-        insert_at = 0
-        for index, line in enumerate(updated):
-            if line.lstrip().startswith("alos2Stack."):
-                insert_at = index + 1
-        block = "".join(
-            _format_key(text, key, keys[key]) + f"  # {_SWATH_NOTES[key]}\n" for key in missing
-        )
-        updated.insert(insert_at, block)
-    if "".join(updated) != text:
-        template.write_text("".join(updated))
-
-
-def all_swaths(options: dict[str, str]) -> bool:
-    """alos2Stack.swaths: all for every swath of the scene, auto (default) for the swaths that cover the AOI."""
-    value = options.get("alos2Stack.swaths", "auto").strip().lower()
-    if value in ("", "auto", "none"):
-        return False
-    if value == "all":
-        return True
-    raise SystemExit(f"alos2Stack.swaths must be auto or all, got {value!r}")
+def subswath_list(options: dict[str, str]) -> list[int] | None:
+    """alos2Stack.subswath as sorted swath numbers, or None for auto (the swaths that cover the AOI)."""
+    value = str(options.get("alos2Stack.subswath", "auto")).strip().strip("'\"")
+    if value.lower() in ("", "auto", "none"):
+        return None
+    tokens = [token for token in re.split(r"[,\s]+", value) if token]
+    if not all(token.isdigit() for token in tokens):
+        raise SystemExit(f"alos2Stack.subswath must be auto or swath numbers, got {value!r}")
+    swaths = sorted({int(token) for token in tokens})
+    if swaths != list(range(swaths[0], swaths[-1] + 1)):
+        raise SystemExit(f"alos2Stack.subswath must be contiguous (ISCE2 takes a starting and ending swath), got {value!r}")
+    return swaths
 
 
 def swath_rows(snwe: tuple[float, float, float, float], slc_dir: Path, options: dict[str, str]) -> tuple[str, str, list[dict]]:
@@ -307,12 +236,17 @@ def swath_rows(snwe: tuple[float, float, float, float], slc_dir: Path, options: 
 
 def selected_swaths(rows: list[dict], options: dict[str, str]) -> tuple[int, int]:
     """First and last swath to process."""
-    swaths = [row["swath"] for row in rows if row["covers"]]
-    if not swaths:
-        raise SystemExit("no swath covers the AOI")
-    if all_swaths(options):
-        swaths = [row["swath"] for row in rows]
-    return min(swaths), max(swaths)
+    listed = subswath_list(options)
+    if listed is None:
+        swaths = [row["swath"] for row in rows if row["covers"]]
+        if not swaths:
+            raise SystemExit("no swath covers the AOI")
+        return min(swaths), max(swaths)
+    present = {row["swath"] for row in rows}
+    missing = [swath for swath in listed if swath not in present]
+    if missing:
+        raise SystemExit(f"alos2Stack.subswath: swath {' '.join(map(str, missing))} not in the scene (swaths {' '.join(map(str, sorted(present)))})")
+    return listed[0], listed[-1]
 
 
 def dem_snwe(rows: list[dict], starting: int, ending: int) -> str:
@@ -337,15 +271,15 @@ def footprint_snwe(rows: list[dict], starting: int, ending: int) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Find ALOS-2 swaths that cover an AOI (alos2Stack.swaths = all: every swath). With TEMPLATE, write the swath range when it differs.",
+        description="Find the ALOS-2 swaths to process: those that cover the AOI, or alos2Stack.subswath of TEMPLATE.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=EPILOG,
     )
     parser.add_argument("snwe", metavar="SNWE", help="south,north,west,east")
     parser.add_argument("slc_dir", metavar="SLC_DIR", help="project SLC directory")
-    parser.add_argument("template", nargs="?", metavar="TEMPLATE", help="template to update when the swath range differs")
-    parser.add_argument("--dem-snwe", action="store_true", help="print only the whole-degree S,N,W,E around the selected swaths, write nothing")
-    parser.add_argument("--footprint", action="store_true", help="print only S N W E of the footprint of the selected swaths, write nothing")
+    parser.add_argument("template", nargs="?", metavar="TEMPLATE", help="template with alos2Stack.subswath, referenceDate and polarization")
+    parser.add_argument("--dem-snwe", action="store_true", help="print only the whole-degree S,N,W,E around the selected swaths")
+    parser.add_argument("--footprint", action="store_true", help="print only S N W E of the footprint of the selected swaths")
     args = parser.parse_args(fix_argv(sys.argv[1:] if argv is None else list(argv)))
 
     template = Path(args.template) if args.template else None
@@ -362,17 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"date {date}  polarization {pol}")
     print_table(rows)
     starting, ending = selected_swaths(rows, options)
-    print(f"alos2Stack.startingSwath = {starting}")
-    print(f"alos2Stack.endingSwath = {ending}")
-    if template is None:
-        return 0
-    current_start = template_swath(options, "alos2Stack.startingSwath")
-    current_end = template_swath(options, "alos2Stack.endingSwath")
-    if current_start == starting and current_end == ending:
-        print(f"{template} already has startingSwath {starting} and endingSwath {ending}")
-        return 0
-    write_template(template, starting, ending)
-    print(f"Wrote {template}")
+    print(f"swaths to process: {' '.join(str(swath) for swath in range(starting, ending + 1))}")
     return 0
 
 

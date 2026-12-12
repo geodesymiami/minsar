@@ -10,7 +10,6 @@ from minsar.utils.sar_platform import normalize_sar_platform_token
 
 RANGE_OPTIONS = ("--rangeLooks", "--range-looks", "--topsStack.rangeLooks", "--alos2Stack.rangeLooks")
 AZIMUTH_OPTIONS = ("--azimuthLooks", "--azimuth-looks", "--topsStack.azimuthLooks", "--alos2Stack.azimuthLooks")
-ALOS2_SCANSAR_DEFAULT = {"rangeLooks": 5, "azimuthLooks": 28}   # ISCE default, looks 1 (1 x 14) x looks 2 (5 x 2)
 ALOS2_AZIMUTH_LOOKS1 = 14
 
 
@@ -65,14 +64,8 @@ def set_looks_in_template_text(text, range_looks=None, azimuth_looks=None):
     for name, value in looks.items():
         if value is not None and int(value) < 1:
             raise ValueError(f"{prefix}.{name} must be 1 or larger, got {value}")
-    if prefix == "alos2Stack" and any(value is not None for value in looks.values()):
-        # stack_run._alos2_look_properties needs both numbers
-        for name in looks:
-            if looks[name] is None and str(_active_value(text, f"{prefix}.{name}")).lower() in ("auto", "none"):
-                looks[name] = ALOS2_SCANSAR_DEFAULT[name]
-        azimuth = looks["azimuthLooks"] if looks["azimuthLooks"] is not None else int(_active_value(text, f"{prefix}.azimuthLooks"))
-        if int(azimuth) % ALOS2_AZIMUTH_LOOKS1:
-            raise ValueError(f"alos2Stack.azimuthLooks must be a multiple of {ALOS2_AZIMUTH_LOOKS1} (ScanSAR), got {azimuth}")
+    if prefix == "alos2Stack" and looks["azimuthLooks"] is not None and int(looks["azimuthLooks"]) % ALOS2_AZIMUTH_LOOKS1:
+        raise ValueError(f"alos2Stack.azimuthLooks must be a multiple of {ALOS2_AZIMUTH_LOOKS1} (ScanSAR), got {looks['azimuthLooks']}")
     changed = {}
     for name, value in looks.items():
         if value is not None:

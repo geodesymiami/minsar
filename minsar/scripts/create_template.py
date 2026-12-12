@@ -485,8 +485,8 @@ ASSIGNMENT = re.compile(r"^\s*([A-Za-z][\w.]*)\s*=\s*([^#]*?)\s*(?:#.*)?$")
 def _keep_values_set_after_creation(content: str, existing: str) -> str:
     """Return content with the values that later steps wrote into the existing template.
 
-    minsarApp writes template options (set_template_options.py) and the ALOS-2 swaths
-    (get_alos2_swaths.py) after create_template. A key that content sets to auto keeps the
+    minsarApp writes template options (set_template_options.py) after create_template.
+    A key that content sets to auto keeps the
     existing value; a key that content lacks is appended. Values content sets explicitly win.
     """
     existing_values = {}

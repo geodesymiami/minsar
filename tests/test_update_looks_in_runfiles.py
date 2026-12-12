@@ -83,7 +83,7 @@ class TestUpdateLooksInRunfiles(unittest.TestCase):
     def test_auto_looks_resolve_to_defaults(self):
         self.assertEqual(ul.template_looks("asf.platform = SENTINEL-1A\n", "topsStack"), {"rangeLooks": 9, "azimuthLooks": 3})
         self.assertEqual(ul.template_looks("asf.platform = ALOS2\nalos2Stack.rangeLooks = auto\n", "alos2Stack"),
-                         {"rangeLooks": 5, "azimuthLooks": 28})
+                         {"rangeLooks": 20, "azimuthLooks": 112})
 
     def test_print_step(self):
         import contextlib

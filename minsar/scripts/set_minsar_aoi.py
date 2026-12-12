@@ -79,6 +79,7 @@ def main(argv=None):
     if not uses_minsar_aoi(options):
         return 0
     try:
+        putils.check_removed_keys(options)
         putils.check_area_keys(options)
         missing = missing_area_options(options)
     except ValueError as exc:

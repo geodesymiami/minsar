@@ -129,11 +129,11 @@ Whirlwind is the default unwrapper (`alos2Stack.unwMethod = auto` or `whirlwind`
 
 ## Number of looks (ScanSAR)
 
-`alos2Stack.rangeLooks` and `alos2Stack.azimuthLooks` are the final looks. `auto` leaves the ISCE ScanSAR default, 5 x 28 (looks 1 = 1 x 14 when the interferogram is formed, looks 2 = 5 x 2 before filtering and unwrapping), about 60-90 m ground range (far to near swath) by 73 m azimuth. With numbers, MinSAR keeps looks 1 at 1 x 14 and writes looks 2 = final / looks 1 to `alosStack.xml`, so `azimuthLooks` is a multiple of 14. Example: 2 and 14 give about 25-35 m by 36 m.
+`alos2Stack.rangeLooks` and `alos2Stack.azimuthLooks` are the final looks. `auto` gives 20 x 112 (`minsar_template_defaults.cfg`), about 240-360 m ground range (far to near swath) by 290 m azimuth. MinSAR keeps looks 1 at 1 x 14 and writes looks 2 = final / looks 1 to `alosStack.xml`, so `azimuthLooks` is a multiple of 14. Example: 2 and 14 give about 25-35 m by 36 m.
 
 ## Ionosphere correction
 
-`alos2Stack.doIonosphere = True` and `alos2Stack.applyIonosphere = True` (set both) select a 24-file layout. `run_01` to `run_11` are the same, with `-subband` added to `resample_common_grid.py`. `cmd_3.sh` supplies `run_13` to `run_19` and `ion_correct.py`.
+`alos2Stack.ionosphere = yes` selects a 24-file layout. `run_01` to `run_11` are the same, with `-subband` added to `resample_common_grid.py`. `cmd_3.sh` supplies `run_13` to `run_19` and `ion_correct.py`.
 
 | Run file | Programs | Lines |
 |---|---|---|

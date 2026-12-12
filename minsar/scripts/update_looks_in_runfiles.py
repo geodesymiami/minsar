@@ -18,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-from minsar.utils.template_looks import ALOS2_SCANSAR_DEFAULT, _active_value, stack_prefix
+from minsar.utils.template_looks import _active_value, stack_prefix
 
 # first run file that depends on the looks, by name (ALOS-2: diff_look_filt, with ionosphere diff_look)
 FIRST_LOOKS_STEP = {"topsStack": "merge_reference_secondary_slc", "alos2Stack": "diff_look*"}
@@ -49,7 +49,7 @@ def template_looks(text, prefix):
     for name in ("rangeLooks", "azimuthLooks"):
         value = _active_value(text, f"{prefix}.{name}")
         if value is None or value.lower() in ("auto", "none"):
-            value = ALOS2_SCANSAR_DEFAULT[name] if prefix == "alos2Stack" else _active_value(DEFAULTS_CFG.read_text(), f"{prefix}.{name}")
+            value = _active_value(DEFAULTS_CFG.read_text(), f"{prefix}.{name}")
         looks[name] = int(value)
     return looks
 

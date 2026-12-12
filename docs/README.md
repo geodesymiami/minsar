@@ -96,7 +96,7 @@ Area options for Sentinel-1 and ALOS-2 (all `S:N,W:E`):
 
 `minsar.aoi` is always in the template. An AOI run (`minsarApp.bash S:N,W:E Name`) writes it from the AOI. A template without it gets the line at the start of `minsarApp.bash`, from `mintpy.subset.lalo`, else `miaplpy.subset.lalo`. A `miaplpy.subset.lalo` that is not given is written from `mintpy.subset.lalo`, else `minsar.aoi`. Both subsets must lie inside `minsar.aoi`. `topsStack.boundingBox` and `alos2Stack.boundingBox` are no longer template options.
 
-For ALOS-2, `asf.frame` limits the download and processing to that frame, and `--all-swaths` processes every swath of it.
+For ALOS-2, `asf.frame` limits the download and processing to that frame. `alos2Stack.subswath = auto` processes the swaths that cover `minsar.aoi`; a list such as `1 2 3 4 5` processes exactly these swaths. `alos2Stack.cropAzimuth = auto` crops along the orbit to the AOI latitude range plus ~15 km (not with `alos2Stack.ionosphere = yes`).
 
 ```
 ### 4.2. Download DEM: --dostep dem

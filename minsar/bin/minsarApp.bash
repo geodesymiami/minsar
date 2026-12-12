@@ -56,8 +56,7 @@ helptext="                                                                      
                          ALOS-2: links SLC, dates_resampled, baseline when its swaths cover at least 40% of the AOI; \n\
                          otherwise links only its SLC and processes the swaths of the AOI \n\
    --force               with --stack: use the stack also when it covers only part of the AOI (ALOS-2: less than 40%) \n\
-   --all-swaths          ALOS-2: process all swaths, not only those of the AOI (alos2Stack.swaths = all), for later --stack projects \n\
-   --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes) \n\
+   --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes; auto crops unless alos2Stack.ionosphere = yes) \n\
    --mintpy.subset.lalo S:N,W:E   limit MintPy to this area; default: all that ISCE processed \n\
    --miaplpy.subset.lalo S:N,W:E  MiaplPy area; default: mintpy.subset.lalo, else minsar.aoi \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
@@ -413,8 +412,8 @@ do
             shift 2
             ;;
         --all-swaths)
-            cli_template_options+=("alos2Stack.swaths" "all")
-            shift
+            echo "Error: --all-swaths was removed: use --alos2Stack.subswath \"1 2 3 4 5\" (the swaths of the scene)" >&2
+            exit 1
             ;;
         --crop-azimuth)
             cli_template_options+=("alos2Stack.cropAzimuth" "yes")
@@ -1067,7 +1066,6 @@ if [[ $jobfiles_flag == "1" ]]; then
     if platform_is_alos2 "$platform_str"; then
         snwe=$(alos2_snwe_from_template) || exit 1
         run_command "get_alos2_swaths.py $snwe \"$WORK_DIR/SLC\" \"$template_file\""
-        keep_template_date_if_unchanged "$template_file"
     fi
     create_runfiles_status=0
     ( run_command "$BUFFOPT create_runfiles.py $template_file --jobfiles --queue $QUEUENAME $reference_date_opt" ) 2> >(tee out_create_jobfiles.e >&2) | tee out_create_jobfiles.o || create_runfiles_status=$?

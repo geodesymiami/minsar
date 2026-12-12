@@ -177,7 +177,7 @@ test_mintpy_dir_name_looks_alos2() {
     template[alos2Stack.rangeLooks]="auto"
     local out
     out=$(get_mintpy_dir_name)
-    assert_equals "mintpy_28-5_201411-202606" "$out" "ALOS-2 auto: ISCE ScanSAR default 28 azimuth, 5 range"
+    assert_equals "mintpy_112-20_201411-202606" "$out" "ALOS-2 auto: default 112 azimuth, 20 range (minsar_template_defaults.cfg)"
     template[alos2Stack.azimuthLooks]="14"
     template[alos2Stack.rangeLooks]="2"
     out=$(get_mintpy_dir_name)

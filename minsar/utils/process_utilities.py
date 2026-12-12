@@ -66,6 +66,15 @@ def stack_option(template, name, prefix='stripmap'):
 
 AREA_KEYS = ('minsar.aoi', 'mintpy.subset.lalo', 'miaplpy.subset.lalo')
 REMOVED_AREA_KEYS = ('topsStack.boundingBox', 'alos2Stack.boundingBox')
+REMOVED_KEYS = {
+    'alos2Stack.swaths': 'alos2Stack.subswath = auto (swaths of the AOI) or a list, e.g. 1 2 3 4 5',
+    'alos2Stack.startingSwath': 'alos2Stack.subswath = auto (swaths of the AOI) or a list, e.g. 2 3',
+    'alos2Stack.endingSwath': 'alos2Stack.subswath = auto (swaths of the AOI) or a list, e.g. 2 3',
+    'alos2Stack.numberOfSubsequentDates': 'alos2Stack.numConnections',
+    'alos2Stack.doIonosphere': 'alos2Stack.ionosphere = yes / no',
+    'alos2Stack.applyIonosphere': 'alos2Stack.ionosphere = yes / no',
+}
+ALOS2_WORKFLOWS = ('auto', 'interferogram', 'slc')
 
 
 def is_area_given(value):
@@ -107,6 +116,16 @@ def get_minsar_aoi(options):
     if value is None:
         raise ValueError('no area: set minsar.aoi')
     return parse_subset_lalo(value, key)
+
+
+def check_removed_keys(options):
+    """Raise for template keys that were removed or renamed, and for an unknown alos2Stack.workflow."""
+    for key, replacement in REMOVED_KEYS.items():
+        if key in options:
+            raise ValueError(f'{key} is no longer a template option: use {replacement}')
+    workflow = str(options.get('alos2Stack.workflow', 'auto')).strip()
+    if workflow not in ALOS2_WORKFLOWS:
+        raise ValueError(f"alos2Stack.workflow must be {' / '.join(ALOS2_WORKFLOWS)}, got {workflow!r}")
 
 
 def check_area_keys(options):
@@ -437,6 +456,7 @@ def create_default_template(temp_inps):
     else:
         inps.prefix = custom_tempObj.options['acquisition_mode']
 
+    check_removed_keys(custom_tempObj.options)
     check_area_keys(custom_tempObj.options)
 
     # check for required options

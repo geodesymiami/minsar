@@ -962,7 +962,7 @@ echo "${azimuth}-${range}"
 ###########################################
 function get_looks_str() {
 # <azimuthLooks>-<rangeLooks> of the ISCE stack, for the MintPy directory name.
-# auto or unset gives the default: alos2Stack 28-5 (ISCE ScanSAR), topsStack and stripmapStack from minsar_template_defaults.cfg.
+# auto or unset gives the default from minsar_template_defaults.cfg.
 local prefix="topsStack" azimuth range name value
 if platform_is_alos2 "${template[asf.platform]:-}"; then
     prefix="alos2Stack"
@@ -972,11 +972,7 @@ fi
 for name in azimuthLooks rangeLooks; do
     value="${template[${prefix}.${name}]:-auto}"
     if [[ "$value" == "auto" || "$value" == "None" ]]; then
-        if [[ "$prefix" == "alos2Stack" ]]; then
-            [[ "$name" == "azimuthLooks" ]] && value=28 || value=5
-        else
-            value=$(cfg_value "${MINSAR_HOME}/minsar/defaults/minsar_template_defaults.cfg" "${prefix}.${name}")
-        fi
+        value=$(cfg_value "${MINSAR_HOME}/minsar/defaults/minsar_template_defaults.cfg" "${prefix}.${name}")
     fi
     [[ "$name" == "azimuthLooks" ]] && azimuth="$value" || range="$value"
 done

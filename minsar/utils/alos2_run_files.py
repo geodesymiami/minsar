@@ -105,7 +105,7 @@ def plan_alos2_run_files(alos2_cmds, unwrap_method="auto", ion_exclude_pairs=Non
     alos2_cmds = Path(alos2_cmds)
     ionosphere = _has_ionosphere(alos2_cmds / "cmd_3.sh")
     if exclude_pairs and not ionosphere:
-        raise RuntimeError("alos2Stack.ionExcludePairs needs alos2Stack.doIonosphere = True")
+        raise RuntimeError("alos2Stack.ionExcludePairs needs alos2Stack.ionosphere = yes")
     steps = []
     arrays = {}
     for index in (1, 2, 3, 4) if ionosphere else (1, 2, 4):

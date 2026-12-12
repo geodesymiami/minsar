@@ -12,6 +12,8 @@ import shutil
 import glob
 import math
 import re
+from pathlib import Path
+from minsar.scripts.get_alos2_swaths import footprint_snwe, selected_swaths, swath_rows
 from minsar.utils.alos2_run_files import parse_alos2_pairs, write_alos2_run_files
 from minsar.utils.process_utilities import get_minsar_aoi, is_alos2_template, make_run_list, stack_option
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
@@ -54,24 +56,27 @@ def stack_options_signature(stack_template):
 
 
 
-def _alos2_swath_property(template, key):
-    """Return an alos2Stack swath number, or None when the key is unset."""
-    value = str(template.get(key, 'auto')).strip()
-    if value.lower() in ('', 'auto', 'none'):
-        return None
-    try:
-        return str(int(value))
-    except ValueError as exc:
-        raise RuntimeError(f'{key} must be an integer, got {value!r}') from exc
+def _alos2_yes(template, key):
+    """True for yes, False for no and auto."""
+    value = str(template.get(key, 'auto')).strip().lower()
+    if value in ('', 'auto', 'none', 'no'):
+        return False
+    if value == 'yes':
+        return True
+    raise RuntimeError(f'{key} must be yes or no, got {value!r}')
 
 
 def _alos2_crop_command(template, template_file, work_dir):
-    """crop_alos2_dates.py for alos2Stack.cropAzimuth = yes (--crop-azimuth), else None."""
+    """crop_alos2_dates.py unless alos2Stack.cropAzimuth = no. auto crops, except with alos2Stack.ionosphere = yes."""
     value = str(template.get('alos2Stack.cropAzimuth', 'auto')).strip().lower()
-    if value in ('', 'auto', 'none', 'no', 'false'):
-        return None
-    if value not in ('yes', 'true'):
+    if value in ('', 'auto', 'none'):
+        crop = not _alos2_yes(template, 'alos2Stack.ionosphere')
+    elif value in ('yes', 'no'):
+        crop = value == 'yes'
+    else:
         raise RuntimeError(f'alos2Stack.cropAzimuth must be yes or no, got {value!r}')
+    if not crop:
+        return None
     return f'crop_alos2_dates.py {shlex.quote(os.path.abspath(template_file))} --work-dir {shlex.quote(os.path.abspath(work_dir))}'
 
 
@@ -87,8 +92,8 @@ SCANSAR_LOOKS1 = (1, 14)   # ISCE looks 1 (range, azimuth) for ALOS-2 ScanSAR
 def _alos2_look_properties(template):
     """Return alosStack.xml look properties for alos2Stack.rangeLooks and azimuthLooks (ScanSAR).
 
-    The template values are the final looks. Looks 1 stay at the ISCE ScanSAR values (1 x 14) and
-    looks 2 = final looks / looks 1. Both auto returns {} and ISCE uses its default for the mode.
+    The template values are the final looks (default 20 x 112, minsar_template_defaults.cfg). Looks 1 stay
+    at the ISCE ScanSAR values (1 x 14) and looks 2 = final looks / looks 1. Both auto returns {} (ISCE default).
     """
     looks = {}
     for key in ('alos2Stack.rangeLooks', 'alos2Stack.azimuthLooks'):
@@ -243,9 +248,10 @@ class CreateRun:
                 raise RuntimeError(f'No DEM file found in {dem_file}')
             dem_file = dem_matches[0]
         # geocode all that is processed: the selected swaths, not only minsar.aoi
-        aoi = ','.join(str(number) for number in get_minsar_aoi(self.inps.template))
-        swaths_command = ['get_alos2_swaths.py', aoi, slc_dir, self.inps.custom_template_file, '--footprint']
-        geocode_box = subprocess.run(swaths_command, check=True, capture_output=True, text=True).stdout.strip().splitlines()[-1]
+        aoi = tuple(float(number) for number in get_minsar_aoi(self.inps.template))
+        _date, _pol, rows = swath_rows(aoi, Path(slc_dir), self.inps.template)
+        starting_swath, ending_swath = selected_swaths(rows, self.inps.template)
+        geocode_box = footprint_snwe(rows, starting_swath, ending_swath)
         water_body = self.inps.template.get('alos2Stack.waterBody', 'auto')
         if water_body in (None, 'None', 'auto'):
             matches = sorted(glob.glob(os.path.join(os.path.dirname(dem_file), '*.wbd')))
@@ -288,10 +294,7 @@ class CreateRun:
         if reference_date in excluded_dates:
             raise RuntimeError(f'ALOS-2 reference date {reference_date} is in minsar.excludeDates')
 
-        do_ionosphere = str(self.inps.template.get('alos2Stack.doIonosphere', 'False')).strip().lower() == 'true'
-        apply_ionosphere = str(self.inps.template.get('alos2Stack.applyIonosphere', 'False')).strip().lower() == 'true'
-        if do_ionosphere != apply_ionosphere:
-            raise RuntimeError('alos2Stack.doIonosphere and alos2Stack.applyIonosphere must both be True or both be False')
+        ionosphere = _alos2_yes(self.inps.template, 'alos2Stack.ionosphere')
 
         root = ET.Element('stack')
         component = ET.SubElement(root, 'component', {'name': 'stackinsar'})
@@ -302,22 +305,17 @@ class CreateRun:
             'water body': water_body,
             'reference date of the stack': reference_date,
             'polarization': self.inps.template.get('alos2Stack.polarization', 'HH'),
-            'number of subsequent dates': self.inps.template.get('alos2Stack.numberOfSubsequentDates', '4'),
+            'number of subsequent dates': self.inps.template.get('alos2Stack.numConnections', '4'),
             'geocode bounding box': f"[{geocode_box.replace(' ', ', ')}]",
-            'do ionospheric phase estimation': do_ionosphere,
-            'apply ionospheric phase correction': apply_ionosphere,
+            'do ionospheric phase estimation': ionosphere,
+            'apply ionospheric phase correction': ionosphere,
             # dates_resampled and pairs exist after earlier steps, including a failed step 5.
             'reprocess already processed dates': 'True',
             'reprocess already processed pairs': 'True',
             'reprocess already processed pairs for estimating ionosphere': 'True',
         }
-        starting_swath = _alos2_swath_property(self.inps.template, 'alos2Stack.startingSwath')
-        ending_swath = _alos2_swath_property(self.inps.template, 'alos2Stack.endingSwath')
-        if (starting_swath is None) != (ending_swath is None):
-            raise RuntimeError('Set both alos2Stack.startingSwath and alos2Stack.endingSwath, or neither')
-        if starting_swath is not None:
-            properties['starting swath'] = starting_swath
-            properties['ending swath'] = ending_swath
+        properties['starting swath'] = starting_swath
+        properties['ending swath'] = ending_swath
         properties.update(_alos2_look_properties(self.inps.template))
         properties.update(_alos2_network_properties(self.inps.template))
         if excluded_dates:

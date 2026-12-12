@@ -43,11 +43,11 @@ class TestTemplateLooks(unittest.TestCase):
         self.assertEqual(changed, {"alos2Stack.rangeLooks": 2, "alos2Stack.azimuthLooks": 14})
         self.assertIn("alos2Stack.rangeLooks                = 2  #[int], final range looks\n", out)
 
-    def test_alos2_one_given_completes_the_pair(self):
+    def test_alos2_one_given_keeps_the_other(self):
         _, changed = tl.set_looks_in_template_text(ALOS2, range_looks=20)
-        self.assertEqual(changed, {"alos2Stack.rangeLooks": 20, "alos2Stack.azimuthLooks": 28})
+        self.assertEqual(changed, {"alos2Stack.rangeLooks": 20})
         _, changed = tl.set_looks_in_template_text(ALOS2, azimuth_looks=14)
-        self.assertEqual(changed, {"alos2Stack.rangeLooks": 5, "alos2Stack.azimuthLooks": 14})
+        self.assertEqual(changed, {"alos2Stack.azimuthLooks": 14})
 
     def test_alos2_azimuth_multiple_of_14(self):
         with self.assertRaises(ValueError):
