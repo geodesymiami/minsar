@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Testing helpers for ISCE3 project data/ layout."""
+"""Symlinks to the data of another ISCE3 project: --link-project-dir (testing) and --stack."""
 
 from __future__ import annotations
 
@@ -15,6 +15,9 @@ _PROJECT_ROOT_LINKS = (
 
 # Static Dolphin layers for he5 (do not link the full dolphin/ work tree).
 _DOLPHIN_SUBDIR_LINKS = ("geometry",)
+
+# --stack: what COMPASS made in the parent. Not geometry/: dolphin_wrapped stitches it with --overwrite.
+_STACK_LINKS = ("gslcs", "dem.tif", "watermask.tif")
 
 
 def _resolve_link_source(root: Path, source: str) -> Path:
@@ -37,7 +40,7 @@ def _replace_with_symlink(dest: Path, source: Path) -> None:
         if dest.is_symlink() or dest.is_file():
             dest.unlink()
         else:
-            raise ValueError(f"refusing --link-project-dir: {dest} exists and is not a symlink")
+            raise ValueError(f"refusing to link {dest}: it exists and is not a symlink")
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.symlink_to(source.resolve(), target_is_directory=source.is_dir())
 
@@ -77,4 +80,18 @@ def link_project_dir(
             f"--link-project-dir: no linkable paths found under {src_project} "
             f"(expected data/, geometry/, watermask.tif, or {dolphin_dir}/geometry/)"
         )
+    return linked
+
+
+def link_stack(work_dir: Path, parent_dir: Path) -> list[Path]:
+    """Symlink gslcs/, dem.tif and watermask.tif of the --stack parent into ``work_dir``."""
+    root = Path(work_dir).resolve()
+    linked: list[Path] = []
+    for name in _STACK_LINKS:
+        src = Path(parent_dir) / name
+        if not src.exists():
+            raise ValueError(f"--stack: {src} not found")
+        dest = root / name
+        _replace_with_symlink(dest, src)
+        linked.append(dest)
     return linked

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from minsar.utils.bbox_cli_argv import fix_argv_for_negative_bbox_sn_we
-from minsar.utils.isce3_project_data import link_project_dir
+from minsar.utils.isce3_project_data import link_project_dir, link_stack
 from minsar.utils.dolphin_presets import (
     DEFAULT_DOLPHIN_CONFIG,
     DEFAULT_HALF_WINDOW,
@@ -986,14 +986,66 @@ def _cslc_slc_files_arg(context: dict[str, object]) -> str:
     return " ".join(globs)
 
 
-def _safe_slc_files_arg(work_dir: Path) -> str:
-    """COMPASS GSLC HDF5s, or a glob when they are not on disk yet."""
-    hits = sorted(
-        path for path in work_dir.glob("gslcs/**/*.h5") if path.name.startswith("t")
-    )
+def _safe_slc_files_arg(work_dir: Path, context: dict[str, object]) -> str:
+    """COMPASS GSLC HDF5s, or a glob when they are not on disk yet.
+
+    With --stack only the GSLCs of the AOI bursts (context["stack_bursts"]) within the run dates.
+    """
+    hits = sorted(work_dir.glob("gslcs/t*/*/t*.h5"))
+    stack_bursts = context.get("stack_bursts")
+    if stack_bursts:
+        start = str(context.get("start_date") or "00000000")
+        end = str(context.get("end_date") or "99999999")
+        hits = [
+            path for path in hits
+            if path.parent.parent.name in stack_bursts and start <= path.parent.name <= end
+        ]
+        if not hits:
+            raise ValueError(f"--stack: no GSLCs of bursts {' '.join(stack_bursts)} from {start} to {end}")
     if hits:
         return " ".join(str(path.relative_to(work_dir)) for path in hits)
     return "gslcs/*/*/t*.h5"
+
+
+def _check_stack_parent(parent_dir: Path, context: dict[str, object]) -> list[str]:
+    """Bursts of the AOI. Stops when PARENT's GSLCs miss the AOI, a burst, the track or the dates."""
+    import yaml
+
+    from minsar.utils.generate_sweets_config import bbox_wsene, burst_ids_covering_aoi
+
+    config_file = parent_dir / SWEETS_CONFIG
+    if not config_file.is_file():
+        raise ValueError(f"--stack: {config_file} not found")
+    config = yaml.safe_load(config_file.read_text()) or {}
+    search = config.get("search") or {}
+    parent = parent_dir.name
+    west, south, east, north = (float(value) for value in bbox_wsene(str(context["aoi"])))
+    p_west, p_south, p_east, p_north = (float(value) for value in (config.get("bbox") or search.get("bbox")))
+    if west < p_west or south < p_south or east > p_east or north > p_north:
+        raise ValueError(
+            f"--stack: AOI {context['aoi']} is not inside the bbox of {parent}: "
+            f"{p_south}:{p_north},{p_west}:{p_east}"
+        )
+    track_raw = str(context.get("track") or "")
+    track = int(track_raw) if track_raw else None
+    if track is not None and search.get("track") is not None and int(search["track"]) != track:
+        raise ValueError(f"--stack: {parent} is track {search['track']}, this AOI is track {track}")
+    flight = str(context.get("flight_direction") or "") or None
+    bursts = burst_ids_covering_aoi(str(context["aoi"]), track=track, flight_direction=flight)
+    missing = [burst for burst in bursts if not (parent_dir / "gslcs" / burst).is_dir()]
+    if missing:
+        raise ValueError(f"--stack: {parent} has no GSLCs of bursts {' '.join(missing)}")
+    parent_start = str(search.get("start", ""))[:10].replace("-", "")
+    parent_end = str(search.get("end", ""))[:10].replace("-", "")
+    start = str(context.get("start_date") or "")
+    end = str(context.get("end_date") or "")
+    if not start or not end or start < parent_start or end > parent_end:
+        raise ValueError(
+            f"--stack: dates {start or '?'}-{end or '?'} are not inside {parent_start}-{parent_end} of {parent}; "
+            "set --start-date and --end-date"
+        )
+    print(f"--stack {parent}: bursts {' '.join(bursts)}", file=sys.stderr)
+    return bursts
 
 
 def _dolphin_config_line(
@@ -1444,6 +1496,12 @@ def create_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         default=None,
         help="testing: symlink data/, geometry/, watermask.tif, and dolphin/geometry/ from an existing project (e.g. ../PopoCSLCSenD143)",
+    )
+    parser.add_argument(
+        "--stack",
+        metavar="PARENT",
+        default=None,
+        help="SAFE: dolphin on the GSLCs of $SCRATCHDIR/PARENT for the bursts and dates of this AOI (no own download or COMPASS)",
     )
     parser.add_argument("--run", action="store_true", help="after creating files, run run_isce3_workflow.bash run_files_isce3 --start 1 --end N")
     parser.add_argument("--print-project", action="store_true", help=argparse.SUPPRESS)
@@ -2264,7 +2322,7 @@ def _sweets_stage_bodies(
     n_bursts = _resolve_n_bursts_for_dolphin(
         work_dir, context, burst_count_method=burst_count_method
     )
-    slc_files = _safe_slc_files_arg(work_dir) if workflow == "safe" else _cslc_slc_files_arg(context)
+    slc_files = _safe_slc_files_arg(work_dir, context) if workflow == "safe" else _cslc_slc_files_arg(context)
     if not embed_config:
         flags = extra_flags
         if split_dolphin:
@@ -2855,6 +2913,21 @@ def main(iargs: list[str] | None = None) -> int:
                 print(f"Linked: {dest} -> {dest.resolve()}")
         split_dolphin = _use_dolphin_split(workflow, args.no_dolphin_split)
         selected = _resolve_selected_stages(args, workflow, split_dolphin)
+        gslcs_link = work_dir / "gslcs"
+        if not args.stack and gslcs_link.is_symlink():
+            args.stack = gslcs_link.resolve().parent.name
+            print(f"--stack {args.stack} from {gslcs_link}")
+        if args.stack:
+            if workflow != "safe" or args.dolphin_mode == "opera":
+                raise ValueError("--stack is for --data-type safe with --dolphin-mode single-run")
+            if isce3_steps.includes_download(selected, workflow):
+                raise ValueError("--stack: the GSLCs come from PARENT; start at dolphin_wrapped or later")
+            stack_dir = scratch_dir / args.stack
+            context["stack_bursts"] = _check_stack_parent(stack_dir, context)
+            if not args.dry_run:
+                work_dir.mkdir(parents=True, exist_ok=True)
+                for dest in link_stack(work_dir, stack_dir):
+                    print(f"Linked: {dest} -> {dest.resolve()}")
         he5_config, he5_preset, he5_preset_naming = _resolve_he5_naming(work_dir, args, argv)
         args.dolphin_config_preset = he5_config
         args.preset = he5_preset
@@ -2900,7 +2973,12 @@ def main(iargs: list[str] | None = None) -> int:
                 extra_pairs=extra_pairs,
             )
             yaml_name = config_yaml_name(dolphin_dir)
-            if isce3_steps.requires_on_disk_slc(selected, workflow) and not has_cslc_or_gslc(work_dir, workflow):
+            # --stack: _check_stack_parent found the GSLCs (a dry run does not link them)
+            if (
+                isce3_steps.requires_on_disk_slc(selected, workflow)
+                and not has_cslc_or_gslc(work_dir, workflow)
+                and not args.stack
+            ):
                 raise ValueError(_missing_slc_message(workflow))
             data_ready = has_cslc_or_gslc(work_dir, workflow)
             embed_config = not (isce3_steps.needs_slc(selected) and data_ready)
@@ -2939,7 +3017,10 @@ def main(iargs: list[str] | None = None) -> int:
             if template_dest.resolve() != template_src.resolve():
                 template_dest.write_text(template_src.read_text())
         os.chdir(work_dir)
-        if isce3_steps.needs_sweets_config(selected, workflow):
+        # A --stack child has no download step, but stitch_sweets_geometry.py reads its sweets_config.yaml.
+        if isce3_steps.needs_sweets_config(selected, workflow) or (
+            args.stack and isce3_steps.generation_needs_dolphin_science(selected)
+        ):
             _write_sweets_config(workflow, context, work_dir)
         if workflow in {"safe", "cslc"} and not isce3_steps.download_only_selection(selected, workflow):
             if (

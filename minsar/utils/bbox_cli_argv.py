@@ -380,6 +380,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--backend",
         "--max-parallel",
         "--sleep",
+        "--stack",
     ),
     "consume_two": ("--half-window", "--stride"),
     "flags": (

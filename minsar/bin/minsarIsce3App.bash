@@ -50,6 +50,8 @@ options:
   --dolphin-mode MODE   {single-run,opera} (one Dolphin stack or local DISP-S1; not for disp-s1) (Default: single-run)
   --dolphin-config PRESET
                         single-run science preset: disp-s1, disp-s1-downloaded, disp-s1-process, pydantic (Default: disp-s1)
+  --stack PARENT        SAFE: dolphin on the GSLCs of \$SCRATCHDIR/PARENT (links gslcs/, dem.tif, watermask.tif; default --start dolphin_wrapped)
+                        PARENT must contain the AOI, its bursts and the dates (--start-date, --end-date)
   --link-project-dir DIR  testing: symlink data/, geometry/, watermask.tif, dolphin/geometry/ from an existing project (e.g. ../PopoCSLCSenD143)
   --reference-method METHOD
                         disp-s1-reformat reference: NONE, POINT, MEDIAN, BORDER, HIGH_COHERENCE (Default: HIGH_COHERENCE)
@@ -60,6 +62,7 @@ options:
   --no-run              write run/job files without starting run_isce3_workflow.bash
 
 Examples:
+  ${SCRIPT_NAME} -0.464:-0.381,-91.165:-91.081 qqAlcedo --flight-dir desc --start-date 20260426 --end-date 20260807 --stack qqGalapagosSAFESenD128
   ${SCRIPT_NAME} -0.464:-0.381,-91.165:-91.081 qqAlcedo --flight-dir desc --start-date 20260426 --end-date 20260807
   ${SCRIPT_NAME} \$TE/qqAlcedoSAFESenD128.template --dolphin.subset.lalo -0.44:-0.40,-91.15:-91.10 --start dolphin_wrapped
   ${SCRIPT_NAME} 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type cslc --start-date 20220101 --end-date 20220331
@@ -82,7 +85,7 @@ die() {
 
 is_consume_one() {
     case "$1" in
-        --data-type|--platform|--flight-dir|--track|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
+        --data-type|--platform|--flight-dir|--track|--stack|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
             return 0
             ;;
     esac
@@ -735,6 +738,10 @@ fi
 [[ -n "$app_dostep" ]] && app_dostep="$(normalize_step "$app_dostep")"
 [[ -n "$app_start" ]] && app_start="$(normalize_step "$app_start")"
 [[ -n "$app_end" ]] && app_end="$(normalize_step "$app_end")"
+# --stack: the parent made the GSLCs
+if [[ " ${gen_args[*]} " == *" --stack "* && -z "$app_start" && -z "$app_dostep" ]]; then
+    app_start="dolphin_wrapped"
+fi
 
 template_file="$(cd "$(dirname "${positionals[0]}")" && pwd)/$(basename "${positionals[0]}")"
 project="$(basename "$template_file" .template)"
