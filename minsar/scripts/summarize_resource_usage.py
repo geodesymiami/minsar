@@ -260,6 +260,15 @@ def group_sort_key(name):
     return (0, name)
 
 
+def stack_project_dir(work_dir):
+    """Project holding the stack: the target of a --stack link, else work_dir."""
+    for name in ("merged", "dates_resampled", "SLC"):
+        path = os.path.join(work_dir, name)
+        if os.path.islink(path):
+            return os.path.dirname(os.path.realpath(path))
+    return work_dir
+
+
 ##########################################################
 def main(iargs=None):
 
@@ -271,7 +280,7 @@ def main(iargs=None):
     inps = create_parser()
 
     work_dir = os.getcwd()
-    units = memory_units.read_memory_units(work_dir)
+    units = memory_units.read_memory_units(stack_project_dir(work_dir))
     sensor = units['sensor']
     config = putils.get_config_defaults(config_file='job_defaults.cfg')
 
