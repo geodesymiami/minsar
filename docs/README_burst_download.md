@@ -10,6 +10,12 @@ Before writing `SLC/run_burst2stack`, [`burst_download.bash`](../minsar/scripts/
 
 At the same place it drops dates whose bursts start between 2025-04-29 19:40:10 and 2025-05-01 19:33:34 UTC (degraded burst synchronisation, MPC disclaimer #273), so they are not downloaded. The window is defined once, in [`remove_problem_data.py`](../minsar/scripts/remove_problem_data.py), which still removes such data found in the download directory.
 
+## burst_download.bash: dates at once
+
+`burst_download.bash` runs one `burst2stack` per date, several dates at once (`xargs -P`). A date takes about 40 s at ASF's burst extractor, nearly independent of its burst count; only the SAFE creation (one core) grows with the bursts. The number of dates at once is therefore `--parallel / median bursts per date`, capped at `--dates-at-once` (default 20). `--parallel` caps the burst requests in flight: 200 on a compute node, 30 on a login node. The value used is in `num_parallel.txt`.
+
+Measured for GalapagosSenD128 (17 bursts per date) as minutes per 100 dates: 1 date at once ~210, 5 at once 33, 10 at once ~20.
+
 ## burst_download.bash: AOI vs burst footprints
 
 After all per-date `burst2stack` commands finish, `minsar/scripts/burst_download.bash` converts the **original** AOI extent (`extent_orig` from your polygon, not the overlap-extension padding) to S:N,W:E bounds and runs:

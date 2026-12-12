@@ -9,7 +9,7 @@
 # and burst2stack_cmd.sh exist in the work directory.
 #
 # Usage:
-#   burst_download.bash [--work-dir DIR] [--slc-dir DIR] [--parallel N] [--skip-listing] [--no-check-bursts-includeAOI] [--help]
+#   burst_download.bash [--work-dir DIR] [--slc-dir DIR] [--parallel N] [--dates-at-once N] [--skip-listing] [--no-check-bursts-includeAOI] [--help]
 #
 
 set -e
@@ -31,7 +31,9 @@ usage() {
     echo "  --work-dir DIR        Work directory (default: .)"
     echo "  --slc-dir DIR         SLC directory (default: SLC)"
     echo "  --dir DIR             Same as --slc-dir"
-    echo "  --parallel N          Bursts in download at once: N / bursts-per-date burst2stack runs (default: 30)"
+    echo "  --parallel N          Most bursts in download at once (default: 200, on a login node 30)"
+    echo "  --dates-at-once N     Most burst2stack runs (dates) at once (default: 20); fewer when"
+    echo "                        --parallel / median bursts-per-date is smaller"
     echo "  --skip-listing        Skip asf_download --print; use existing asf_burst_listing.txt"
     echo "  --no-check-bursts-includeAOI  Skip check_if_bursts_includeAOI.py and AOI pruning"
     echo "  --no-check-subswath-coverage  Skip subswath/burst-count repair after burst2stack"
@@ -47,7 +49,8 @@ usage() {
 
 work_dir="."
 slc_dir="SLC"
-parallel=30
+parallel=""
+dates_at_once=20
 skip_listing=0
 skip_check_include_aoi=0
 skip_check_subswath_coverage=0
@@ -130,6 +133,11 @@ while [[ $# -gt 0 ]]; do
             parallel="$2"
             shift 2
             ;;
+        --dates-at-once)
+            [[ $# -lt 2 ]] && { echo "Error: --dates-at-once requires an argument" >&2; exit 1; }
+            dates_at_once="$2"
+            shift 2
+            ;;
         --skip-listing)
             skip_listing=1
             shift
@@ -203,6 +211,11 @@ write_download_timing() {
 }
 trap write_download_timing EXIT
 
+# Login nodes are shared: keep the burst requests in flight low there
+if [[ -z "$parallel" ]]; then
+    [[ "$(hostname)" == *login* ]] && parallel=30 || parallel=200
+fi
+
 # 1. Run ASF listing (unless --skip-listing)
 if [[ $skip_listing -eq 0 ]]; then
     echo "Running asf_download.sh --print to populate $slc_dir/asf_burst_listing.txt ..."
@@ -256,13 +269,10 @@ if [[ -z "$dates" ]]; then
     exit 0
 fi
 
-# Count bursts per date for parallelism
-counts=$(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}' "$slc_dir/asf_burst_listing.txt" 2>/dev/null | \
-    sed -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/' | sort | uniq -c)
-max_bursts=1
-while read -r cnt _; do
-    [[ -n "$cnt" && "$cnt" -gt "$max_bursts" ]] && max_bursts="$cnt"
-done <<< "$counts"
+# Median bursts per date: one large date must not slow every date down
+median_bursts=$(grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}' "$slc_dir/asf_burst_listing.txt" 2>/dev/null | \
+    sed -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/' | sort | uniq -c | awk '{print $1}' | sort -n | \
+    awk '{v[NR]=$1} END {print (NR ? v[int((NR+1)/2)] : 1)}')
 
 # 3. Get burst2stack args: rel_orbit and extent
 if [[ $standalone_mode -eq 1 ]]; then
@@ -413,10 +423,13 @@ print((d + timedelta(days=1)).strftime('%Y-%m-%d'))
 fi
 
 # 5. Compute parallelism
-num_parallel=$(( parallel / max_bursts ))
-[[ $num_parallel -lt 1 ]] && num_parallel=1
+# A date takes ~40 s at ASF almost independent of its burst count, so up to --dates-at-once dates
+# run together; --parallel caps the burst requests in flight.
+num_parallel=$(( parallel / median_bursts ))
+(( num_parallel > dates_at_once )) && num_parallel=$dates_at_once
+(( num_parallel < 1 )) && num_parallel=1
 echo "$num_parallel" > "$work_dir/num_parallel.txt"
-echo "num_parallel=$num_parallel"
+echo "num_parallel=$num_parallel (dates at once; median bursts per date: $median_bursts, --parallel $parallel, --dates-at-once $dates_at_once)"
 echo "Running burst2stack with -P $num_parallel ..."
 xargs -P "$num_parallel" -I {} bash -c "cd \"$work_dir/$slc_dir\" && {}" < "$run_file" || true
 
