@@ -13,7 +13,7 @@ Run horzvert_timeseries.bash --submit for every asc/desc pair of the datasets, i
 Takes the dataset names of run_minsar.bash. A SenA and a SenD name with the same project form a pair.
 The reference point is horzvert.refLalo of the [<project>Sen] section of the custom options file, else of [<project>]
 (e.g. [CerroAzulSen] or [CerroAzul] for CerroAzulSenA106 and qCerroAzulSenD128). Flags after -- go to every horzvert call.
-Pairs run one after the other; a failed pair does not stop the others.
+Pairs run one after the other; a failed pair does not stop the others. At the end it lists the overlay URL of each product.
 
 A log line for this command and for each horzvert command is appended to \$TE/log.
 
@@ -49,9 +49,25 @@ mapfile -t commands <<< "$plan_out"
 
 cd "$SCRATCHDIR" || exit 1
 failed=()
+product_dirs=()
+cmd_output="$(pwd)/tmp_run_horzvert_$$_${RANDOM}.log"
+trap 'rm -f "$cmd_output"' EXIT
 for cmd in "${commands[@]}"; do
     echo "$(date +"%Y%m%d:%H-%M") * $cmd" | tee -a "$LOG"
-    eval "$cmd" || failed+=("$cmd")
+    eval "$cmd" | tee "$cmd_output" || failed+=("$cmd")
+    product_dir="$(sed -n 's/^Product dir: //p' "$cmd_output" | tail -1)"
+    [[ -n "$product_dir" ]] && product_dirs+=("$product_dir")
+done
+
+echo ""
+echo "#########################"
+echo "Data produced by $SCRIPT_NAME :"
+for dir in "${product_dirs[@]}"; do
+    if [[ -s "$dir/urls.log" ]]; then
+        head -1 "$dir/urls.log"
+    else
+        echo "$dir (no urls.log)"
+    fi
 done
 
 if [[ ${#failed[@]} -gt 0 ]]; then
