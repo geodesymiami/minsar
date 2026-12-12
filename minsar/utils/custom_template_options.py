@@ -126,8 +126,13 @@ def _is_pair_section(section: dict[str, str]) -> bool:
     return bool(section) and all(key.startswith(HORZVERT_PREFIX) for key in section)
 
 
+# ISCE3 projects carry the data type before the orbit label (AlcedoSAFESenD128); [AlcedoSenD128] covers them too.
+_ISCE3_TOKENS_RE = re.compile(r"(?:SAFE|CSLC|DISPS1|DISP)(?:DispS1Downloaded|DispS1Process|Pydantic)?(?:Opera)?(?=Sen[AD]T?\d+$)")
+
+
 def select_section(sections: dict[str, dict[str, str]], stem: str) -> str | None:
     """Longest header contained in *stem*, pair sections (horzvert keys only) left out. Equal-length matches are an error."""
+    stem = _ISCE3_TOKENS_RE.sub("", stem)
     matches = [name for name in sections if name in stem and not _is_pair_section(sections[name])]
     if not matches:
         return None

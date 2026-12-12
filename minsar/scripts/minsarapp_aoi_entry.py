@@ -19,8 +19,9 @@ both templates exist before the nested run (equivalent to listing both direction
 sent to the command that accepts it. ``--exclude-dates`` and ``--minsar.excludeDates`` are
 copied to both. ``create_template.py --help`` lists the template options.
 
-``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` (set by the shell before
-``exec``). AOI runs write the template under ``TE`` (or ``TEMPLATES``).
+``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` or ``minsarIsce3App.bash``
+(set by the shell before ``exec``). For ``minsarIsce3App.bash`` NAME gets the data-type token
+(qqAlcedo -> qqAlcedoSAFESenD128), one ``--flight-dir`` is required and no option is shared. AOI runs write the template under ``TE`` (or ``TEMPLATES``).
 A ``*.template`` argument is not handled here; ``minsarApp.bash`` uses that file in place.
 ``--template-dir DIR`` writes the template and the AOI log in DIR instead, and is removed
 before ``create_template`` and the minsarApp re-exec.
@@ -237,19 +238,28 @@ def _positionals_and_options(fixed: list[str]) -> tuple[list[str], list[str]]:
 
 def partition_aoi_bridge_argv(
     fixed: list[str],
+    isce3: bool = False,
 ) -> tuple[list[str], list[str], object]:
-    """Split fixed AOI argv into create_template args, minsarApp args, and the template namespace.
+    """Split fixed AOI argv into create_template args, app args, and the template namespace.
 
     *fixed* is argv after ``fix_argv_for_negative_bbox_sn_we`` with the union of both CLIs.
+    The app is minsarApp.bash, or minsarIsce3App.bash with *isce3*: there other
+    ``--section.option`` flags go to the app (dolphin config) and no option is shared.
     """
     from minsar.scripts.create_template import create_parser
     from minsar.utils.bbox_cli_argv import (
+        ISCE3_APP_ARGV_KW,
+        ISCE3_TEMPLATE_OPTION_PREFIXES,
         MINSAR_APP_ARGV_KW,
         SHARED_AOI_BRIDGE_OPTIONS,
         TEMPLATE_OPTION_PREFIXES,
         fix_argv_for_negative_bbox_sn_we,
         get_create_template_argv_kw,
     )
+
+    app_kw = ISCE3_APP_ARGV_KW if isce3 else MINSAR_APP_ARGV_KW
+    template_prefixes = ISCE3_TEMPLATE_OPTION_PREFIXES if isce3 else TEMPLATE_OPTION_PREFIXES
+    shared_options = frozenset() if isce3 else SHARED_AOI_BRIDGE_OPTIONS
 
     pos, options = _positionals_and_options(fixed)
     if len(pos) < 2:
@@ -286,15 +296,17 @@ def partition_aoi_bridge_argv(
             sys.exit(1)
         name = _option_name(tok)
         ct_kind = _option_kind(name, ct_kw)
-        ma_kind = _option_kind(name, MINSAR_APP_ARGV_KW)
-        shared = name in SHARED_AOI_BRIDGE_OPTIONS
+        ma_kind = _option_kind(name, app_kw)
+        shared = name in shared_options
         if shared:
             ma_kind = ma_kind or ct_kind
-        elif name.startswith(TEMPLATE_OPTION_PREFIXES):
+        elif name.startswith(template_prefixes):
             ct_kind, ma_kind = None, "one"
+        elif isce3 and "." in name and not ct_kind:
+            ma_kind = "one"
         if ct_kind and ma_kind and not shared:
             print(
-                f"minsarapp_aoi_entry: {name} is both a create_template and minsarApp option",
+                f"minsarapp_aoi_entry: {name} is both a create_template and app option",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -306,7 +318,7 @@ def partition_aoi_bridge_argv(
             kind = ma_kind
         else:
             print(
-                f"minsarapp_aoi_entry: {name} is not a create_template or minsarApp "
+                f"minsarapp_aoi_entry: {name} is not a create_template or app "
                 "option in AOI mode",
                 file=sys.stderr,
             )
@@ -338,9 +350,37 @@ def partition_aoi_bridge_argv(
     return ct_list, minsar_list, ns
 
 
+ISCE3_APP_NAME = "minsarIsce3App.bash"
+
+
+def _isce3_template_args(ct_list: list[str], rest: list[str], ns) -> None:
+    """One flight direction, and NAME with the data-type token (qqAlcedo -> qqAlcedoSAFE)."""
+    from minsar.src.minsar.cli.create_isce3_runfiles import aoi_basename
+
+    if ns.flight_dir not in ("asc", "desc"):
+        print(f"minsarapp_aoi_entry: {ISCE3_APP_NAME} needs --flight-dir asc or desc", file=sys.stderr)
+        sys.exit(1)
+    if str(ns.platform).upper() not in ("S1", "SEN", "SENTINEL1"):
+        print(f"minsarapp_aoi_entry: {ISCE3_APP_NAME} AOI mode is for --platform S1", file=sys.stderr)
+        sys.exit(1)
+    ct_list[ct_list.index(ns.name)] = aoi_basename(ns.name, rest)
+
+
+def _exec_isce3_app(mapp: str, ct_list: list[str], rest: list[str], raw: list[str], tdir: Path) -> None:
+    from minsar.scripts.create_template import main
+
+    os.chdir(tdir)
+    code, primary, _opposite, _flight_dir = main(iargs=ct_list)
+    if code != 0 or primary is None:
+        sys.exit(int(code) if code else 1)
+    os.environ["MINSAR_CLI_COMMAND_AOI"] = shlex.join([Path(mapp).name] + raw)
+    os.execv("/bin/bash", ["/bin/bash", mapp, str(Path(primary).resolve()), *rest])
+
+
 def run() -> None:
     _ensure_path()
     from minsar.utils.bbox_cli_argv import (
+        ISCE3_APP_ARGV_KW,
         MINSAR_APP_ARGV_KW,
         fix_argv_for_negative_bbox_sn_we,
         get_create_template_argv_kw,
@@ -349,10 +389,20 @@ def run() -> None:
     from minsar.scripts.create_template import main
 
     raw = sys.argv[1:]
+    mapp = os.environ.get("MINSAR_APP_BASH")
+    if not mapp or not Path(mapp).is_file():
+        print(
+            "minsarapp_aoi_entry: MINSAR_APP_BASH must be set to the path of minsarApp.bash or minsarIsce3App.bash",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    mapp = str(Path(mapp).resolve())
+    app_name = Path(mapp).name
+    isce3 = app_name == ISCE3_APP_NAME
     argv, template_dir = pop_template_dir(raw)
     fixed = fix_argv_for_negative_bbox_sn_we(
         list(argv),
-        **union_argv_kw(get_create_template_argv_kw(), MINSAR_APP_ARGV_KW),
+        **union_argv_kw(get_create_template_argv_kw(), ISCE3_APP_ARGV_KW if isce3 else MINSAR_APP_ARGV_KW),
         multiple_initial_positionals=True,
     )
     if len(fixed) < 2:
@@ -381,17 +431,12 @@ def run() -> None:
     timestamp = datetime.now().strftime("%Y%m%d:%H-%M")
     with open(log_path, "a", encoding="utf-8") as f:
         f.write("#############################################################################################\n")
-        f.write(f"{timestamp} * minsarApp.bash {' '.join(raw)}\n")
+        f.write(f"{timestamp} * {app_name} {' '.join(raw)}\n")
 
-    mapp = os.environ.get("MINSAR_APP_BASH")
-    if not mapp or not Path(mapp).is_file():
-        print(
-            "minsarapp_aoi_entry: MINSAR_APP_BASH must be set to the path of minsarApp.bash",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    mapp = str(Path(mapp).resolve())
-    ct_list, rest, _ns = partition_aoi_bridge_argv(fixed)
+    ct_list, rest, _ns = partition_aoi_bridge_argv(fixed, isce3=isce3)
+    if isce3:
+        _isce3_template_args(ct_list, rest, _ns)
+        _exec_isce3_app(mapp, ct_list, rest, raw, tdir)
     try:
         os.chdir(tdir)
     except OSError as exc:

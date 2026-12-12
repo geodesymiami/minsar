@@ -15,7 +15,7 @@ ISCE3_RUN_DIR_NAME="run_files_isce3"
 print_help() {
     cat <<EOF
 usage: ${SCRIPT_NAME} TEMPLATE [OPTIONS]
-       ${SCRIPT_NAME} AOI NAME --flight-dir {asc,desc} [OPTIONS]
+       ${SCRIPT_NAME} AOI NAME --flight-dir {asc,desc} [create_template and OPTIONS]
 
 Run an ISCE3 SAFE/CSLC/DISP workflow. Use --start --end --dostep for processing steps.
 single-run steps: [download, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
@@ -26,6 +26,9 @@ Aliases: download, dolphin, he5, ingest, dolphin2he5. Hyphens and run_NN_ prefix
 upload is the last workflow step (run file only, no SLURM job). A full run ends at upload.
 --dostep stops at that step; use --dostep upload or --end upload to upload existing products.
 Additional --section.option flags go to dolphin config.
+AOI and NAME: create_template.py writes \$TE/NAME<SAFE|CSLC|DISPS1>Sen{A,D}NNN.template (--template-dir DIR elsewhere), then the run uses it.
+Per-dataset keys from CUSTOM_TEMPLATE_OPTIONS are applied only to templates written by an AOI run.
+minsar.aoi selects the bursts; dolphin.subset.lalo (default minsar.aoi) crops the dolphin output.
 
 options:
   -h, --help            show this help
@@ -34,8 +37,9 @@ options:
   --end STEP, --stop STEP
                         last step, inclusive
   --dostep STEP         run one step only
-  --start-date DATE     first date YYYYMMDD
-  --end-date DATE       last date YYYYMMDD
+  --start-date DATE     asf.startDate: YYYYMMDD, YYYY-MM-DD or auto
+  --end-date DATE       asf.endDate: YYYYMMDD, YYYY-MM-DD or auto
+  --<key> VALUE         write a mintpy.*, miaplpy.*, minsar.*, topsStack.*, asf.* or dolphin.* option into the template
   --flight-dir DIR      asc or desc
   --dolphin-dir DIR     work directory (Default: dolphin)
   --unwrap-method NAME  shortcut for --unwrap-options.unwrap-method (Default: snaphu)
@@ -52,10 +56,12 @@ options:
   --backend BACKEND     auto, local, or slurm (Default: auto)
   --max-parallel N      override local launcher PPN (default: LAUNCHER_PPN from the job file)
   --sleep SECS          sleep seconds before running
-  --dry-run             print the generator plan without writing files or submitting
+  --dry-run             print the generator plan without writing run files or submitting (an AOI run still writes the template)
   --no-run              write run/job files without starting run_isce3_workflow.bash
 
 Examples:
+  ${SCRIPT_NAME} -0.464:-0.381,-91.165:-91.081 qqAlcedo --flight-dir desc --start-date 20260426 --end-date 20260807
+  ${SCRIPT_NAME} \$TE/qqAlcedoSAFESenD128.template --dolphin.subset.lalo -0.44:-0.40,-91.15:-91.10 --start dolphin_wrapped
   ${SCRIPT_NAME} 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type cslc --start-date 20220101 --end-date 20220331
   ${SCRIPT_NAME} 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type safe --start-date 20220101 --end-date 20220331
   ${SCRIPT_NAME} 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type safe --start-date 20220101 --end-date 20220331 --backend local --max-parallel 12
@@ -76,7 +82,7 @@ die() {
 
 is_consume_one() {
     case "$1" in
-        --data-type|--platform|--flight-dir|--start-date|--end-date|--track|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
+        --data-type|--platform|--flight-dir|--track|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
             return 0
             ;;
     esac
@@ -460,31 +466,6 @@ refresh_work_dir() {
     work_dir="${SCRATCHDIR}/${project}"
 }
 
-predict_project_name() {
-    local predicted="" base_name match matches=()
-    if [[ -f "${positionals[0]}" ]]; then
-        predicted="$(basename "${positionals[0]}" .template)"
-    elif [[ ${#positionals[@]} -ge 2 ]]; then
-        predicted="$(PYTHONPATH="$MINSAR_HOME" python3 "$GENERATOR" --print-project "${positionals[@]}" "${gen_args[@]}" 2>/dev/null || true)"
-        predicted="${predicted//$'\n'/}"
-        predicted="${predicted#"${predicted%%[![:space:]]*}"}"
-        predicted="${predicted%"${predicted##*[![:space:]]}"}"
-        if [[ -z "$predicted" ]]; then
-            base_name="${positionals[1]}"
-            while IFS= read -r match; do
-                [[ -n "$match" ]] && matches+=("$match")
-            done < <(compgen -G "${SCRATCHDIR}/${base_name}"* || true)
-            if [[ ${#matches[@]} -eq 1 ]]; then
-                predicted="$(basename "${matches[0]}")"
-            fi
-        fi
-    fi
-    if [[ -n "$predicted" ]]; then
-        project="$predicted"
-        refresh_work_dir
-    fi
-}
-
 enter_work_dir() {
     refresh_work_dir
     mkdir -p "$work_dir"
@@ -527,7 +508,7 @@ log_app_command() {
         fi
     done
     banner="#############################################################################################"
-    line="$(date +"%Y%m%d:%H-%M") * ${SCRIPT_NAME} ${simplified_args[*]}"
+    line="$(date +"%Y%m%d:%H-%M") * ${cli_command_aoi:-${SCRIPT_NAME} ${simplified_args[*]}}"
     if [[ "$echo_stdout" == true ]]; then
         echo "$banner"
         echo "$line"
@@ -595,9 +576,18 @@ cli_dolphin_dir="dolphin"
 positionals=()
 gen_args=()
 gen_step_args=()
+cli_template_options=()
 original_args=("$@")
+cli_command_aoi="${MINSAR_CLI_COMMAND_AOI:-}"
+unset MINSAR_CLI_COMMAND_AOI
 invoke_dir="$(pwd -P)"
 export MINSAR_RUN_START_EPOCH="${MINSAR_RUN_START_EPOCH:-$(date +%s)}"
+
+# AOI and NAME: minsarapp_aoi_entry.py writes the template in $TE, then reruns this script on it.
+if [[ -n "${1-}" && -n "${2-}" && "$1" != --* && "$1" != -h && ! -f "$1" && "$1" != *.template && "$2" != -* ]]; then
+    export MINSAR_APP_BASH="${BASH_SOURCE[0]}"
+    exec python3 "${MINSAR_HOME}/minsar/scripts/minsarapp_aoi_entry.py" "$@"
+fi
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -652,6 +642,18 @@ while [[ $# -gt 0 ]]; do
             dry_run=true
             gen_args+=("$1")
             shift
+            ;;
+        --mintpy.*|--minsar.*|--miaplpy.*|--topsStack.*|--stripmapStack.*|--alos2Stack.*|--asf.*|--dolphin.*)
+            [[ $# -ge 2 ]] || die "$1 requires a value"
+            cli_template_options+=("${1#--}" "$2")
+            shift 2
+            ;;
+        --start-date|--end-date)
+            [[ -n "${2:-}" && "$2" != -* ]] || die "$1 requires YYYYMMDD, YYYY-MM-DD or auto"
+            [[ "$2" =~ ^([0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2}|auto)$ ]] || die "$1 requires YYYYMMDD, YYYY-MM-DD or auto, got $2"
+            [[ "$1" == --start-date ]] && date_key=asf.startDate || date_key=asf.endDate
+            cli_template_options=("$date_key" "${2//-/}" "${cli_template_options[@]}")
+            shift 2
             ;;
         --no-run)
             no_run=true
@@ -726,7 +728,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ "${#positionals[@]}" -ge 1 ]] || die "pass a MinSAR template or AOI plus project name"
+[[ "${#positionals[@]}" -eq 1 && -f "${positionals[0]}" ]] || die "pass a MinSAR template, or AOI and NAME"
 if [[ -n "$app_dostep" && ( -n "$app_start" || -n "$app_end" ) ]]; then
     die "--dostep cannot be combined with --start or --end"
 fi
@@ -734,18 +736,10 @@ fi
 [[ -n "$app_start" ]] && app_start="$(normalize_step "$app_start")"
 [[ -n "$app_end" ]] && app_end="$(normalize_step "$app_end")"
 
-if [[ "${#positionals[@]}" -eq 1 ]]; then
-    template="${positionals[0]}"
-    if [[ ! -f "$template" && "$template" != *.template ]]; then
-        die "AOI input requires a project NAME (and --flight-dir)"
-    fi
-    project="$(basename "$template" .template)"
-else
-    project="${positionals[1]}"
-fi
+template_file="$(cd "$(dirname "${positionals[0]}")" && pwd)/$(basename "${positionals[0]}")"
+project="$(basename "$template_file" .template)"
 [[ -n "${SCRATCHDIR:-}" ]] || die "SCRATCHDIR is not set; source setup/environment.bash"
 refresh_work_dir
-predict_project_name
 resolve_dataset
 require_known_step "$app_dostep" "--dostep"
 require_known_step "$app_start" "--start"
@@ -769,15 +763,28 @@ else
     log_app_command "$work_dir"
 fi
 
+# As in minsarApp.bash: custom options only on a template an AOI run just wrote; CLI options last.
+if [[ -n "$cli_command_aoi" ]]; then
+    custom_out="$(python3 "${MINSAR_HOME}/minsar/utils/custom_template_options.py" apply "$template_file")" || exit 1
+    if [[ -n "$custom_out" ]]; then
+        write_log_line "$(date +"%Y%m%d:%H-%M") * custom_template_options.py apply $(basename "$template_file")" "$work_dir"
+        printf '%s\n' "$custom_out" | tee -a "$work_dir/log"
+    fi
+fi
+if [[ ${#cli_template_options[@]} -gt 0 ]]; then
+    write_log_line "$(date +"%Y%m%d:%H-%M") * set_template_options.py $(basename "$template_file") ${cli_template_options[*]}" "$work_dir"
+    "${MINSAR_HOME}/minsar/utils/set_template_options.py" -- "$template_file" "${cli_template_options[@]}" || exit 1
+fi
+
 if [[ -n "$sleep_time" && "$dry_run" != true ]]; then
     echo "sleeping $sleep_time secs before starting ..."
     sleep "$sleep_time"
 fi
 
-echo "Running: create_isce3_runfiles.py ${positionals[*]} ${gen_args[*]} ${gen_step_args[*]}"
+echo "Running: create_isce3_runfiles.py ${template_file} ${gen_args[*]} ${gen_step_args[*]}"
 gen_out="$(mktemp)"
 trap 'rm -f "$gen_out"' EXIT
-PYTHONUNBUFFERED=1 "$GENERATOR" "${positionals[@]}" "${gen_args[@]}" "${gen_step_args[@]}" 2>&1 | tee "$gen_out"
+PYTHONUNBUFFERED=1 "$GENERATOR" "$template_file" "${gen_args[@]}" "${gen_step_args[@]}" 2>&1 | tee "$gen_out"
 if resolved="$(project_from_generator_log "$gen_out")"; then
     project="$resolved"
 fi

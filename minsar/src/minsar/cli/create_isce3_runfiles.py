@@ -1471,6 +1471,19 @@ def _workflow_name(args: argparse.Namespace) -> str:
     return name
 
 
+def aoi_basename(name: str, argv: list[str]) -> str:
+    """NAME plus the SAFE/CSLC/DISPS1, dolphin-config and Opera tokens of this run, without the orbit label."""
+    args, _ = create_parser().parse_known_args(["aoi", name, *argv])
+    workflow = _workflow_name(args)
+    inferred_type, inferred_mode, inferred_config = infer_dataset_from_name(name)
+    if not (args.data_type or args.safe or args.cslc or args.disp) and inferred_type:
+        workflow = inferred_type
+    explicit_mode = any(token == "--dolphin-mode" or token.startswith("--dolphin-mode=") for token in argv)
+    mode = args.dolphin_mode if explicit_mode else (inferred_mode or args.dolphin_mode)
+    config = args.dolphin_config_preset if _dolphin_config_in_argv(argv) else (inferred_config or args.dolphin_config_preset)
+    return _aoi_name_with_data_type(name, workflow, dolphin_mode=mode, dolphin_config=config)
+
+
 def _resolve_project_name(args: argparse.Namespace) -> str:
     """Return the SCRATCHDIR project stem for template or AOI input."""
     input_path = Path(args.input).expanduser()

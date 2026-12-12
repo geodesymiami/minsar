@@ -17,6 +17,7 @@ __all__ = [
     "union_argv_kw",
     "CONVERT_BBOX_ARGV_KW",
     "MINSAR_APP_ARGV_KW",
+    "ISCE3_APP_ARGV_KW",
     "SHARED_AOI_BRIDGE_OPTIONS",
     "GET_SAR_COVERAGE_ARGV_KW",
     "DISPLAY_BBOX_ARGV_KW",
@@ -352,6 +353,48 @@ SHARED_AOI_BRIDGE_OPTIONS = frozenset(
 
 # --<family>.key VALUE: any template option, written into the template by minsarApp.bash (set_template_options.py).
 TEMPLATE_OPTION_PREFIXES = ("--mintpy.", "--miaplpy.", "--minsar.", "--topsStack.", "--stripmapStack.", "--alos2Stack.")
+ISCE3_TEMPLATE_OPTION_PREFIXES = (*TEMPLATE_OPTION_PREFIXES, "--dolphin.")
+
+# minsarIsce3App.bash template-mode options. Other --section.option flags go to dolphin config.
+ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
+    "consume_one": (
+        "--start",
+        "--end",
+        "--stop",
+        "--dostep",
+        "--data-type",
+        "--dolphin-mode",
+        "--dolphin-config",
+        "--half-window-preset",
+        "--dolphin-dir",
+        "--from-dolphin-dir",
+        "--link-project-dir",
+        "--unwrap-method",
+        "--ministack-size",
+        "--reference-method",
+        "--burst-count-method",
+        "--frame-id",
+        "--queue",
+        "--long-queue",
+        "--config",
+        "--backend",
+        "--max-parallel",
+        "--sleep",
+    ),
+    "consume_two": ("--half-window", "--stride"),
+    "flags": (
+        "--safe",
+        "--cslc",
+        "--disp-S1",
+        "--dry-run",
+        "--no-run",
+        "--no-dolphin-split",
+        "--preset-naming",
+        "--no-preset-naming",
+    ),
+    "optional_unless_dash": (),
+    "optional_numeric": (),
+}
 
 GET_SAR_COVERAGE_ARGV_KW = {
     "consume_one": (
