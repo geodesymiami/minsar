@@ -482,12 +482,12 @@ def _replace_assignment_value(line: str, value: str) -> str:
 ASSIGNMENT = re.compile(r"^\s*([A-Za-z][\w.]*)\s*=\s*([^#]*?)\s*(?:#.*)?$")
 
 
-def _keep_values_set_after_creation(content: str, existing: str) -> str:
+def _keep_values_set_after_creation(content: str, existing: str, reset_keys: set[str] = frozenset()) -> str:
     """Return content with the values that later steps wrote into the existing template.
 
     minsarApp writes template options (set_template_options.py) after create_template.
     A key that content sets to auto keeps the
-    existing value; a key that content lacks is appended. Values content sets explicitly win.
+    existing value, unless it is in reset_keys; a key that content lacks is appended. Values content sets explicitly win.
     """
     existing_values = {}
     for line in existing.splitlines():
@@ -503,7 +503,7 @@ def _keep_values_set_after_creation(content: str, existing: str) -> str:
         key, value = match.group(1), match.group(2)
         seen.add(key)
         old = existing_values.get(key)
-        if value == "auto" and old not in (None, "", "auto"):
+        if value == "auto" and old not in (None, "", "auto") and key not in reset_keys:
             lines[i] = _replace_assignment_value(line, old)
     lines += [f"{key} = {value}" for key, value in existing_values.items() if key not in seen]
     return "\n".join(lines) + "\n"
@@ -710,7 +710,7 @@ Examples:
     parser.add_argument("name", help="Project name; output is NAME<orbit_label>.template (e.g. Santorini)")
     parser.add_argument("--type", default="miaplpy", choices=["miaplpy"], help="Template type (default: miaplpy)")
     parser.add_argument("--start-date", metavar="DATE", help="asf and miaplpy.load start; YYYY-MM-DD or YYYYMMDD; omitted end is auto")
-    parser.add_argument("--end-date", metavar="DATE", help="asf and miaplpy.load end; YYYY-MM-DD or YYYYMMDD; omitted start is auto")
+    parser.add_argument("--end-date", metavar="DATE", help="asf and miaplpy.load end; YYYY-MM-DD, YYYYMMDD or auto (latest data); omitted start is auto")
     parser.add_argument("--period", metavar="SPEC", help="asf dates: YYYY full year; or START:END as YYYYMMDD:YYYYMMDD or YYYY-MM-DD:YYYY-MM-DD")
     parser.add_argument("--quick-run", type=int, metavar="YEAR", nargs="?", const=2026, default=None, help="Jan 1 to Feb 28 for YEAR (default: 2026)")
     parser.add_argument("--last-year", action="store_true", help="full previous year")
@@ -852,7 +852,7 @@ def main(
             except ValueError as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1, None, None, ""
-        if inps.end_date:
+        if inps.end_date and inps.end_date != "auto":
             try:
                 end_date = _parse_cli_date_to_yyyymmdd(inps.end_date)
             except ValueError as exc:
@@ -1009,7 +1009,9 @@ def main(
 
     out_path = out_dir / f"{out_base}.template"
     if out_path.is_file():
-        content = _keep_values_set_after_creation(content, _without_derived_miaplpy_subset(out_path.read_text(), subset_lalo))
+        # --end-date auto replaces an end date of an earlier run
+        reset_keys = {"asf.endDate", "miaplpy.load.endDate"} if inps.end_date == "auto" else set()
+        content = _keep_values_set_after_creation(content, _without_derived_miaplpy_subset(out_path.read_text(), subset_lalo), reset_keys)
     if out_path.is_file() and out_path.read_text() == content:
         print(f"Unchanged {out_path}", flush=True)
     else:
