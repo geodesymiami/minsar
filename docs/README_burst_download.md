@@ -12,9 +12,20 @@ At the same place it drops dates whose bursts start between 2025-04-29 19:40:10 
 
 ## burst_download.bash: dates at once
 
-`burst_download.bash` runs one `burst2stack` per date, several dates at once (`xargs -P`). A date takes about 40 s at ASF's burst extractor, nearly independent of its burst count; only the SAFE creation (one core) grows with the bursts. The number of dates at once is therefore `--parallel / median bursts per date`, capped at `--dates-at-once` (default 20). `--parallel` caps the burst requests in flight: 200 on a compute node, 30 on a login node. The value used is in `num_parallel.txt`.
+`burst_download.bash` runs one `burst2stack` per date, several dates at once (`xargs -P`). A date takes about 30–50 s at ASF's burst extractor, nearly independent of its burst count; only the SAFE creation (one core per date) grows with the bursts. The dates at once are `--parallel / median bursts per date`, capped at `--dates-at-once` (default 20). `--parallel` caps the burst requests in flight: 200 on a compute node, 30 on a login node. The value used is in `num_parallel.txt`.
 
-Measured for GalapagosSenD128 (17 bursts per date) as minutes per 100 dates: 1 date at once ~210, 5 at once 33, 10 at once ~20.
+Before (December 2026) it was `30 / largest bursts per date` everywhere: 15 dates at once with 2 bursts per date, but one date at a time with 17 (Galapagos, ~210 min per 100 dates on a 48-core node), and a single large date slowed a whole run (EtnanewSenD124, mostly 6 bursts, one date with 18). Measured after the change: Galapagos D128 (17 bursts, 11 dates at once) about 20 min per 100 dates, 10× faster; GrahamSenD13 (3 bursts, 20 at once) 5 min instead of 12, 2.4× faster. Memory is no limit (~0.2 GB per burst being processed); the SAFE step slows when many dates write at once (57 s to 82 s per 17-burst date from 5 to 10 dates at once).
+
+Burst download on a compute node vs. `--download-method slc` on a login node (6 scenes at once, ~30 min per 100 scenes):
+
+| Bursts per date | Burst, compute node (min per 100 dates) |
+|---|---|
+| 1–3 | 3–5 |
+| 6 | ~10 (estimate) |
+| 17 | ~20 |
+| ~27 (full frame) | ~35–40 (estimate), about as slow as SLC |
+
+Bursts are faster for every AOI up to about two thirds of a frame and use about 6× less disk; add the queue wait of the job (0–25 min). Use `slc` only for full-frame AOIs, where a burst download fails for the AOI (e.g. AOIs in two frames, issues #75, #76, #88), or to update a stack that was made from SLCs (the stack options include the download directory).
 
 ## burst_download.bash: AOI vs burst footprints
 
