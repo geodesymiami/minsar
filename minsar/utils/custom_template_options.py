@@ -27,7 +27,7 @@ ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapSta
 # run_minsar passes this key to minsarApp as the AOI.
 AOI_KEY = "minsar.aoi"
 LAUNCHER_KEYS = frozenset({"defaults"})
-# keys of an asc/desc pair section such as [CerroAzulSen]; read by horzvert, never written into a template
+# keys of an asc/desc pair section such as [CerroAzulSen] or [CerroAzul]; read by horzvert, never written into a template
 HORZVERT_PREFIX = "horzvert."
 REF_LALO_KEY = "horzvert.refLalo"
 EXCLUDE_KEYS = frozenset({"minsar.excludeDates", "topsStack.excludeDates"})
@@ -43,7 +43,7 @@ SKIP_SAVE_KEYS = frozenset(
 _STEM_RE = re.compile(r"^(?P<project>.+?)Sen(?P<letter>[AD])T?(?P<orbit>\d+)$")
 _TEMPLATE_SUFFIX = ".template"
 _ASSIGN_RE = re.compile(r"^(?P<key>[A-Za-z][\w.]*)\s*=\s*(?P<val>\S+)\s*$")
-_HEADER_RE = re.compile(r"^\[([^\]]+)\]$")
+_HEADER_RE = re.compile(r"^\[([^\]]+)\]\s*(?P<rest>.*)$")
 
 _EXAMPLES = """Examples:
   custom_template_options.py apply $TE/GalapagosSenA106.template
@@ -83,7 +83,10 @@ def resolve_custom_path() -> Path | None:
 
 
 def parse_sections(text: str) -> dict[str, dict[str, str]]:
-    """Parse [section] blocks. Comments and blank lines are ignored."""
+    """Parse [section] blocks. A header may carry one assignment on its line: [Name]  key = value.
+
+    Comments and blank lines are ignored.
+    """
     sections: dict[str, dict[str, str]] = {}
     current: str | None = None
     for lineno, raw in enumerate(text.splitlines(), start=1):
@@ -98,7 +101,9 @@ def parse_sections(text: str) -> dict[str, dict[str, str]]:
                 raise ValueError(f"duplicate section [{name}]")
             current = name
             sections[name] = {}
-            continue
+            code = header.group("rest").strip()
+            if not code:
+                continue
         if current is None:
             raise ValueError(f"line {lineno}: assignment before a [section]")
         if "=" not in code:
@@ -116,9 +121,13 @@ def parse_sections(text: str) -> dict[str, dict[str, str]]:
     return sections
 
 
+def _is_pair_section(section: dict[str, str]) -> bool:
+    return bool(section) and all(key.startswith(HORZVERT_PREFIX) for key in section)
+
+
 def select_section(sections: dict[str, dict[str, str]], stem: str) -> str | None:
-    """Longest header contained in *stem*. Equal-length matches are an error."""
-    matches = [name for name in sections if name in stem]
+    """Longest header contained in *stem*, pair sections (horzvert keys only) left out. Equal-length matches are an error."""
+    matches = [name for name in sections if name in stem and not _is_pair_section(sections[name])]
     if not matches:
         return None
     matches.sort(key=len, reverse=True)
@@ -339,13 +348,17 @@ def _custom_sections() -> tuple[Path, dict[str, dict[str, str]]]:
 
 
 def pair_ref_lalo(project: str) -> tuple[str, str]:
-    """(LAT, LON) from horzvert.refLalo of the section matching <project>Sen, e.g. [CerroAzulSen] for qCerroAzul."""
+    """(LAT, LON) from horzvert.refLalo of the longest section contained in <project>Sen.
+
+    For qCerroAzul: [CerroAzulSen] (Sentinel-1), else [CerroAzul] (any sensor).
+    """
     custom, sections = _custom_sections()
     pair = f"{project}Sen"
-    name = select_section(sections, pair)
-    value = sections[name].get(REF_LALO_KEY, "") if name else ""
-    if not value:
-        raise ValueError(f"no {REF_LALO_KEY} for {pair} in {custom}")
+    candidates = sorted((name for name in sections if name in pair and REF_LALO_KEY in sections[name]), key=len, reverse=True)
+    if not candidates:
+        raise ValueError(f"no {REF_LALO_KEY} for {pair} or {project} in {custom}")
+    name = candidates[0]
+    value = sections[name][REF_LALO_KEY]
     parts = [part.strip() for part in value.split(",")]
     if len(parts) != 2:
         raise ValueError(f"[{name}] {REF_LALO_KEY} must be LAT,LON: {value}")
@@ -401,7 +414,7 @@ def _parser() -> argparse.ArgumentParser:
     apply_p.add_argument("template", type=Path, help="template to update")
     plan_p = sub.add_parser("plan", help="print one minsarApp command per dataset", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] [flags] [STEM[.template] [flags] ...] [-- flags]")
-    ref_p = sub.add_parser("ref-lalo", help="print LAT LON of horzvert.refLalo of the [<PROJECT>Sen] section", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ref_p = sub.add_parser("ref-lalo", help="print LAT LON of horzvert.refLalo of the [<PROJECT>Sen] section, else [<PROJECT>]", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     ref_p.add_argument("project", help="project name without SenA/SenD, e.g. CerroAzul")
     hv_p = sub.add_parser("horzvert-plan", help="print one horzvert_timeseries.bash command per asc/desc pair", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     hv_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... [-- horzvert flags]")

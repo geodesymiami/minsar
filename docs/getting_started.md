@@ -157,6 +157,8 @@ minsar.insarmaps_dataset = DS
 ```
 
 - The section name is matched against the template name. `[GalapagosSenD128]` applies to that track only. `[Galapagos]` applies to every Galapagos track. If several sections match, the longest name wins.
+- A section with one option fits on one line: `[HawaiiPunaSenA124]  minsar.aoi = 19.4:19.54,-155.02:-154.8`.
+- Pair sections hold only `horzvert.*` keys and are read by the horzvert scripts, never written into a template: `[GalapagosSen]` (Sentinel-1), else `[Galapagos]` (any sensor).
 - Template keys are written into the template each time it is created, replacing the defaults.
 - `minsar.aoi` is the area (`S:N,W:E`) that is downloaded and processed, and is required. Add `mintpy.subset.lalo` to limit MintPy to a part of it. `run_minsar.bash` passes it to `minsarApp.bash` as the AOI, so the dataset can be rerun by name alone, with `minsarApp.bash` flags added on the command line when needed: `run_minsar.bash GalapagosSenD128`
 - `run_minsar.bash` takes track and flight direction from the dataset name, so no coverage search is run. A single-burst dataset needs `topsStack.coregistration = geometry` in its section; `save_custom_options.py` writes that line for you.

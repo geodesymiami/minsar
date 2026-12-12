@@ -11,8 +11,8 @@ usage: run_horzvert.bash STEM[.template] ... [-- flags]
 Run horzvert_timeseries.bash --submit for every asc/desc pair of the datasets, in \$SCRATCHDIR.
 
 Takes the dataset names of run_minsar.bash. A SenA and a SenD name with the same project form a pair.
-The reference point is horzvert.refLalo of the [<project>Sen] section of the custom options file
-(e.g. [CerroAzulSen] for CerroAzulSenA106 and qCerroAzulSenD128). Flags after -- go to every horzvert call.
+The reference point is horzvert.refLalo of the [<project>Sen] section of the custom options file, else of [<project>]
+(e.g. [CerroAzulSen] or [CerroAzul] for CerroAzulSenA106 and qCerroAzulSenD128). Flags after -- go to every horzvert call.
 Pairs run one after the other; a failed pair does not stop the others.
 
 A log line for this command and for each horzvert command is appended to \$TE/log.

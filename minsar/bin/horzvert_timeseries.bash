@@ -218,7 +218,7 @@ Options:
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
       --ref-lalo LAT LON              Reference point; also LAT,LON or --ref-lalo=LAT,LON
-                                      (default: horzvert.refLalo of the [<project>Sen] section of \$CUSTOM_OPTIONS_FILE)
+                                      (default: horzvert.refLalo of the [<project>Sen] section (else [<project>]) of \$CUSTOM_OPTIONS_FILE)
       --lat-step FLOAT                Latitude step for geocoding (default: 0.0008; lon from --ref-lalo) (0.0002 for 22.7 m azimuth resolution)
       --lalo-step LAT LON             Lat and lon step for geocoding (default: 0.0008 and lon from --ref-lalo)
       --horz-az-angle FLOAT           Horizontal azimuth angle (default: 90)
@@ -585,7 +585,7 @@ validate_ref_lalo() {
 }
 [[ -z "$save_qgis_mode" ]] && save_qgis_mode="geo"
 
-# Without --ref-lalo: horzvert.refLalo of the [<project>Sen] section of the custom options file
+# Without --ref-lalo: horzvert.refLalo of the [<project>Sen] section (else [<project>]) of the custom options file
 if [[ ${#ref_lalo[@]} -eq 0 && ${#positional[@]} -ge 1 ]]; then
     hv_first_dataset=$(hv_mother_sensor_dir "${positional[0]}")
     if [[ "$hv_first_dataset" =~ ^(.+)Sen[AD]T?[0-9]+$ ]]; then
