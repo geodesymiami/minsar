@@ -89,6 +89,9 @@ def read_logs(root, sensor, since, exclude):
             counts['old format'] += 1
             continue
         run_date = header['Run'].split()[0]
+        if header.get('Chain', 'ISCE2') != 'ISCE2':     # ISCE3 records have other units; job_defaults rows are not fitted from them yet
+            counts['other chain'] += 1
+            continue
         if header['Sensor'] != sensor or (since and run_date < since) or header['Project'] in exclude:
             counts['other sensor or date, excluded'] += 1
             continue
