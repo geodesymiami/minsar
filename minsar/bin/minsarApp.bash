@@ -778,9 +778,10 @@ elif [[ $platform_str =~ COSMO-SKYMED|TERRASAR-X|ENVISAT ]]; then
     [[ $download_method != "remote_data_dir" ]] && download_method="ssara-bash"
 else
     # Sentinel-1: bursts in BURST, full SLCs (slc, ssara, remote) in SLC
-    # download skipped and no --download-method: use what was downloaded (SLC before BURST)
+    # download skipped and no --download-method: use what was downloaded (SLC before BURST);
+    # only SAFE products count, not logs or .zip.part of an aborted download
     if [[ $download_flag == "0" && $download_method_cli_flag == "0" && $download_method != "remote_data_dir" ]]; then
-        if compgen -G "$WORK_DIR/SLC/*" > /dev/null; then
+        if compgen -G "$WORK_DIR/SLC/*.zip" > /dev/null || compgen -G "$WORK_DIR/SLC/*.SAFE" > /dev/null; then
             download_method="slc"
         elif compgen -G "$WORK_DIR/BURST/*" > /dev/null; then
             download_method="burst2stack"
