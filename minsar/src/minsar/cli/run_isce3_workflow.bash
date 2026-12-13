@@ -797,7 +797,32 @@ write_create_cslc_jobfile() {
     "${cmd[@]}" || die "job_submission.py failed for $run_file"
 }
 
+# walltimes_memory.log of the run in <dolphin dir>/pic, which the upload step copies to the data server
+write_resource_record() {
+    local template dolphin_dir config
+    template="$(ls "$work_dir"/*.template 2>/dev/null | head -n 1)"
+    [[ -n "$template" ]] || return 0
+    ls "$run_dir"/*.time_log >/dev/null 2>&1 || return 0
+    dolphin_dir="$(awk '$1 == "upload_data_products.py" {print $2; exit}' "$run_dir"/run_*_upload 2>/dev/null)"
+    config="$(grep -ho -- '--config [^ ]*' "$run_dir"/run_*_dolphin_* 2>/dev/null | awk 'NR == 1 {print $2}')"
+    ( cd "$work_dir" && summarize_resource_usage.py "$template" "$(basename "$run_dir")" --chain ISCE3 --dolphin-config "${config:-dolphin_config.yaml}" --outdir "${dolphin_dir:-dolphin}/pic" ) || true
+}
+
+current_step=""
+record_failed_run() {
+    local status=$?
+    if [[ "$status" -ne 0 && -n "$current_step" && "$dry_run" != "true" ]]; then
+        write_resource_record
+    fi
+    exit "$status"
+}
+trap record_failed_run EXIT
+
 for ((index = start_index; index <= end_index; index++)); do
+    current_step="${stage_names[$index]}"
+    if [[ "$current_step" == "upload" && "$dry_run" != "true" ]]; then
+        write_resource_record
+    fi
     ingest_step_start_epoch=""
     if [[ "${stage_names[$index]}" == "ingest_insarmaps" && "$dry_run" != "true" ]]; then
         ingest_step_start_epoch=$(date +%s)

@@ -290,6 +290,7 @@ def main(argv: list[str]) -> int:
 
     datasets = [Dataset(plan, scratch) for plan in plans]
     os.environ["JOB_SUBMISSION_SCHEME"] = SINGLE_NODE_SCHEME    # job files of the steps are sized for this node
+    os.environ.setdefault("MINSAR_RUN_START_EPOCH", str(int(time.time())))    # Total line of walltimes_memory.log
     node_queue = node["queue"] or None
     if own.queue and node_queue and own.queue != node_queue:
         print(f"--queue {own.queue} ignored on a node of queue {node_queue}")
