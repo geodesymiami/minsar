@@ -20,6 +20,8 @@ multiTask_singleNode           ---> distribute tasks of a batch file into jobs w
 multiTask_multiNode            ---> submit tasks of a batch file in one job with required number of nodes
 launcher_multiTask_singleNode  ---> distribute tasks of a batch file into jobs with one node, submit with launcher
 launcher_multiTask_multiNode   ---> submit tasks of a batch file in one job with required number of nodes using launcher
+singleJob_singleNode           ---> the whole run is one job on one node (--single-node); one job file per step, run on the node
+                                    with LAUNCHER_PPN tasks at once, sized for the cores and memory of the node
 
 """
 
@@ -38,8 +40,11 @@ from minsar.objects.auto_defaults import queue_config_file, supported_platforms
 import warnings
 import minsar.utils.process_utilities as putils
 from minsar.utils import memory_units
+from minsar.utils.node_resources import node_resources
 from datetime import datetime
 import re
+
+SINGLE_NODE_SCHEME = 'singleJob_singleNode'
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
@@ -60,6 +65,7 @@ Environment (JOB_SUBMISSION_SCHEME, QUEUENAME set in ~/accounts/platforms_defaul
     multiTask_multiNode          Submit tasks in one job with required number of nodes
     launcher_multiTask_singleNode  Distribute tasks into jobs with one node, submit with launcher
     launcher_multiTask_multiNode   Submit tasks in one job with required nodes using launcher
+    singleJob_singleNode           Whole run is one job on one node (--single-node); step job files give the tasks at once
 """
     parser = argparse.ArgumentParser(formatter_class=argparse.RawTextHelpFormatter, epilog=job_scheme_help)
 
@@ -134,6 +140,8 @@ class JOB_SUBMIT:
         self.number_of_cores_per_node, self.number_of_threads_per_core, self.max_jobs_pu, \
         self.max_memory_per_node, self.wall_time_factor, self.max_submit, \
         self.max_nodes_per_job = set_job_queue_values(inps)
+        if self.submission_scheme == SINGLE_NODE_SCHEME:
+            self.queue = self.queue_name    # on a node: the node's queue, not the one asked for
         self.number_of_parallel_tasks_per_node = 1
 
         if not 'num_memory_units' in inps or not inps.num_memory_units:
@@ -274,14 +282,18 @@ class JOB_SUBMIT:
 
                 self.write_batch_singletask_jobs(batch_file, number_of_nodes, distribute=distribute)
 
-            elif 'multiTask_multiNode' in self.submission_scheme:
+            elif 'multiTask_multiNode' in self.submission_scheme or self.submission_scheme == SINGLE_NODE_SCHEME:
+
+                if self.submission_scheme == SINGLE_NODE_SCHEME:
+                    number_of_nodes = 1    # one job file per step: the recipe (LAUNCHER_PPN, OMP_NUM_THREADS) of the local runner
 
                 if num_cores_per_task is None:
                     nthreads = int(self.default_num_threads) or 1
                     self.number_of_parallel_tasks_per_node = self.number_of_cores_per_node // nthreads
                     if self.memory_tasks_per_node:
                         self.number_of_parallel_tasks_per_node = max(1, min(self.number_of_parallel_tasks_per_node, self.memory_tasks_per_node))
-                        number_of_nodes = int(np.ceil(number_of_tasks / self.number_of_parallel_tasks_per_node))
+                        if self.submission_scheme != SINGLE_NODE_SCHEME:
+                            number_of_nodes = int(np.ceil(number_of_tasks / self.number_of_parallel_tasks_per_node))
                 self.split_multi_node_jobs(batch_file, tasks, number_of_nodes, distribute=distribute,
                                            num_cores_per_task=num_cores_per_task)
 
@@ -1530,11 +1542,18 @@ def set_job_queue_values(args):
 
     template = auto_template_not_existing_options(args)
     submission_scheme = template['job_submission_scheme']
-    if submission_scheme == 'auto':
+    if submission_scheme == 'auto' or os.getenv('JOB_SUBMISSION_SCHEME') == SINGLE_NODE_SCHEME:   # --single-node wins over the template
         if os.getenv('JOB_SUBMISSION_SCHEME'):
             submission_scheme = os.getenv('JOB_SUBMISSION_SCHEME')
         else:
             submission_scheme = 'launcher_multiTask_singleNode'
+    # the job files of a one-node run are sized for the node the run is on, not for the queue that was asked for
+    node = node_resources() if submission_scheme == SINGLE_NODE_SCHEME else None
+    on_node = bool(node) and node['where'] == 'compute_node'
+    if on_node and node['queue']:
+        if args.queue and args.queue != node['queue']:
+            print(f"--queue {args.queue} ignored on a node of queue {node['queue']}")
+        args.queue = node['queue']
     hostname = subprocess.Popen("hostname -f", shell=True, stdout=subprocess.PIPE).stdout.read().decode("utf-8")
 
     # for platform in supported_platforms:  # FA 8/24 : no need as we only work on known platforms
@@ -1609,6 +1628,10 @@ def set_job_queue_values(args):
     # scheduler = 'SLURM'
     # platform_name = 'stampede3'
 
+
+    if on_node:
+        check_auto['number_of_cores_per_node'] = int(node['cores'])
+        check_auto['max_memory_per_node'] = int(node['memory_mb'])
 
     def_auto = [None, 16, 1, 1, 16000, 1, 999, 999]
     i = 0
