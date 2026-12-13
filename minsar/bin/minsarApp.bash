@@ -28,6 +28,7 @@ helptext="                                                                      
       minsarApp.bash  \$TE/GalapagosSenDT128.template --delta-lat 0.1       \n\
       minsarApp.bash  \$TE/GalapagosSenDT128.template --miaplpy --suffix    \n\
       minsarApp.bash  \$TE/GalapagosSenDT128.template --clean-start       \n\
+      minsarApp.bash  \$TE/GalapagosSenDT128.template --queue pvc --single-node --walltime 24:00:00  \n\
                                                                                  \n\
   Processing steps (start/end/dostep): \n\
    Command line options for steps processing with names are chosen from the following list: \n\
@@ -73,6 +74,8 @@ helptext="                                                                      
    --clean-start          rm -rf \$SCRATCHDIR/<project> then recreate work dir   \n\
                           Sentinel-1 without it: existing stack is updated with new dates \n\
    --queue NAME           SLURM queue (sets QUEUENAME. Default:  QUEUENAME from env)\n\
+   --single-node          whole run as one job on one node (JOB_SUBMISSION_SCHEME=singleJob_singleNode)\n\
+   --walltime HH:MM[:SS]  walltime of that job (Default: minsarApp_singleNode in job_defaults.cfg)\n\
    --version              print MinSAR and dependency versions (as first argument) \n\
                                                                                  \n\
 For sarvey:                                                                      \n\
@@ -111,6 +114,8 @@ fi
 if [[ "$1" == "--version" ]]; then
     exec "${MINSAR_HOME}/minsar/scripts/minsar_version.bash"
 fi
+
+minsar_single_node_dispatch minsarApp.bash minsarApp_singleNode "$@"
 
 # AOI + project name: first create templates under $TE, then continue as template mode.
 # Mixed create_template and minsarApp flags are split in minsarapp_aoi_entry.py.
@@ -286,9 +291,15 @@ do
             shift
             ;;
         --queue)
-            export QUEUENAME="$2"
+            export QUEUENAME="${MINSAR_NODE_QUEUE:-$2}"   # on a compute node: the queue of the node
             shift
             shift
+            ;;
+        --single-node)
+            shift
+            ;;
+        --walltime)
+            shift 2
             ;;
         --miaplpy-start)
             miaplpy_flag=1

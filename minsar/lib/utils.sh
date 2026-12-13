@@ -624,6 +624,64 @@ minsar_are_we_on_slurm_system() {
     python3 -c 'from minsar.utils.system_utils import are_we_on_slurm_system; r = are_we_on_slurm_system(); print(r if r else "False")'
 }
 
+# Job scheme singleJob_singleNode (--single-node), for the commands that run a whole workflow.
+# On a compute node the run is local and sized for that node. On a login node with the scheme the
+# command line is submitted as one job (walltime: ROW of job_defaults.cfg or --walltime) and the shell exits.
+# Usage: minsar_single_node_dispatch COMMAND WALLTIME_ROW "$@"
+minsar_single_node_dispatch() {
+    local app="$1"
+    local walltime_row="$2"
+    shift 2
+    local single_node=0
+    local walltime=""
+    local queue=""
+    local name=""
+    local datasets=0
+    local command=("$app")
+    local arg
+    local NODE_WHERE NODE_QUEUE
+
+    if [[ "${JOB_SUBMISSION_SCHEME:-}" == "singleJob_singleNode" ]]; then single_node=1; fi
+    if [[ "${1-}" == *.template ]]; then
+        name="$(basename "$1" .template)"
+    elif [[ "${1-}" == *:*,* || "${1-}" == POLYGON* ]]; then
+        name="${2-}"
+    else
+        name="$(basename "${1-}")"
+    fi
+    while [[ $# -gt 0 ]]; do
+        arg="$1"
+        case "$arg" in
+            --single-node) single_node=1; command+=("$arg") ;;
+            --walltime)    walltime="${2-}"; shift ;;
+            --walltime=*)  walltime="${arg#*=}" ;;
+            --queue)       queue="${2-}"; command+=("$arg" "${2-}"); shift ;;
+            --*)           command+=("$arg") ;;
+            *)             command+=("$arg"); datasets=$((datasets + 1)) ;;
+        esac
+        [[ $# -eq 0 ]] || shift
+    done
+
+    eval "$(node_resources.py --shell | grep -E "^NODE_(WHERE|QUEUE)=")"
+    if [[ "$NODE_WHERE" == "compute_node" ]]; then
+        export JOB_SUBMISSION_SCHEME=singleJob_singleNode
+        if [[ -n "$NODE_QUEUE" ]]; then
+            if [[ -n "$queue" && "$queue" != "$NODE_QUEUE" ]]; then echo "--queue $queue ignored on a node of queue $NODE_QUEUE"; fi
+            export QUEUENAME="$NODE_QUEUE" MINSAR_NODE_QUEUE="$NODE_QUEUE"
+        fi
+        return 0
+    fi
+    if [[ "$single_node" == 0 ]]; then return 0; fi
+    export JOB_SUBMISSION_SCHEME=singleJob_singleNode
+    if [[ "$NODE_WHERE" != "login_node" ]]; then return 0; fi
+
+    local submit=(submit_single_node_job.py "${app%.*}_${name}" --walltime-row "$walltime_row" --queue "${queue:-$QUEUENAME}")
+    if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
+    if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
+    "${submit[@]}" -- "${command[@]}"
+    exit $?
+}
+
 # True when we should wrap a script-style run as one SLURM .job (HPC login, not already in a job).
 minsar_should_use_slurm_jobfile() {
     local status

@@ -306,6 +306,7 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--miaplpy.load.startDate",
         "--miaplpy.load.endDate",
         "--stack",
+        "--walltime",
     ),
     "consume_two": (),
     "flags": (
@@ -323,6 +324,7 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--no-orbit-download",
         "--chunks",
         "--clean-start",
+        "--single-node",
         "--debug",
         "--skip-mintpy",
         "--skip-miaplpy",
@@ -381,6 +383,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--max-parallel",
         "--sleep",
         "--stack",
+        "--walltime",
     ),
     "consume_two": ("--half-window", "--stride"),
     "flags": (
@@ -388,6 +391,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--cslc",
         "--disp-S1",
         "--dry-run",
+        "--single-node",
         "--no-run",
         "--no-dolphin-split",
         "--preset-naming",
