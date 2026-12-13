@@ -482,46 +482,12 @@ def _replace_assignment_value(line: str, value: str) -> str:
 ASSIGNMENT = re.compile(r"^\s*([A-Za-z][\w.]*)\s*=\s*([^#]*?)\s*(?:#.*)?$")
 
 
-def _keep_values_set_after_creation(content: str, existing: str, reset_keys: set[str] = frozenset()) -> str:
-    """Return content with the values that later steps wrote into the existing template.
-
-    minsarApp writes template options (set_template_options.py) after create_template.
-    A key that content sets to auto keeps the
-    existing value, unless it is in reset_keys; a key that content lacks is appended. Values content sets explicitly win.
-    """
-    existing_values = {}
-    for line in existing.splitlines():
-        match = ASSIGNMENT.match(line)
-        if match:
-            existing_values[match.group(1)] = match.group(2)
-    lines = content.splitlines()
-    seen = set()
-    for i, line in enumerate(lines):
-        match = ASSIGNMENT.match(line)
-        if not match:
-            continue
-        key, value = match.group(1), match.group(2)
-        seen.add(key)
-        old = existing_values.get(key)
-        if value == "auto" and old not in (None, "", "auto") and key not in reset_keys:
-            lines[i] = _replace_assignment_value(line, old)
-    lines += [f"{key:<36} = {value}" for key, value in existing_values.items() if key not in seen]
-    return "\n".join(lines) + "\n"
-
-
-def _without_derived_miaplpy_subset(existing: str, new_aoi: str) -> str:
-    """Existing template text for _keep_values_set_after_creation when minsar.aoi changes.
-
-    A miaplpy.subset.lalo that only repeats the old minsar.aoi is dropped, so it follows the new one.
-    """
+def _report_aoi_change(existing: str, new_aoi: str) -> None:
+    """Print the change when an AOI run replaces the minsar.aoi of an existing template."""
     values = {m.group(1): m.group(2) for m in map(ASSIGNMENT.match, existing.splitlines()) if m}
     old_aoi = values.get("minsar.aoi")
-    if old_aoi in (None, new_aoi):
-        return existing
-    print(f"minsar.aoi changed: {old_aoi} -> {new_aoi}", flush=True)
-    if values.get("miaplpy.subset.lalo") != old_aoi:
-        return existing
-    return "\n".join(line for line in existing.splitlines() if not re.match(r"^\s*miaplpy\.subset\.lalo\s*=", line)) + "\n"
+    if old_aoi not in (None, new_aoi):
+        print(f"minsar.aoi changed: {old_aoi} -> {new_aoi}", flush=True)
 
 
 def _substitute_template(
@@ -1008,10 +974,9 @@ def main(
         out_dir = Path.cwd()
 
     out_path = out_dir / f"{out_base}.template"
+    # An AOI run builds the template from the defaults, the custom section and the command line only
     if out_path.is_file():
-        # --end-date auto replaces an end date of an earlier run
-        reset_keys = {"asf.endDate", "miaplpy.load.endDate"} if inps.end_date == "auto" else set()
-        content = _keep_values_set_after_creation(content, _without_derived_miaplpy_subset(out_path.read_text(), subset_lalo), reset_keys)
+        _report_aoi_change(out_path.read_text(), subset_lalo)
     if out_path.is_file() and out_path.read_text() == content:
         print(f"Unchanged {out_path}", flush=True)
     else:
