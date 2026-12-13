@@ -319,6 +319,40 @@ def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
     return None
 
 
+def _plan_datasets(argv: list[str]) -> tuple[list[dict], list[str], list[str]]:
+    """Datasets of a run command, the options for every dataset, and the --sleep flags of the first one.
+
+    Each dataset: stem, project, flight, orbit, aoi, and stack: the --stack PARENT value as given, or the
+    stem of the earlier dataset of the same orbit whose AOI contains this one (None: own stack).
+    """
+    _, sections = _custom_sections()
+    stems, options = _split_run_args(argv)
+    options, seconds = _without_sleep(options)
+    sleep = ["--sleep", seconds] if seconds is not None else []
+    options, stack_parent = _without_stack(options)
+    parent_stem = _dataset_stem(stack_parent) if stack_parent else None
+    datasets: list[dict] = []
+    stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
+    for stem in stems:
+        project, flight, orbit = parse_dataset_name(stem)
+        name = select_section(sections, stem)
+        if name is None:
+            raise ValueError(f"no custom section is contained in {stem}")
+        aoi = sections[name].get(AOI_KEY, "")
+        if not aoi:
+            raise ValueError(f"[{name}] has no {AOI_KEY}")
+        if stack_parent and stem != parent_stem:
+            stack = stack_parent
+        else:
+            snwe = parse_subset_lalo(aoi, f"[{name}] {AOI_KEY}")
+            stack = _covering_stack(stacks, flight, orbit, snwe)
+            if stack is None:
+                letter = "A" if flight == "asc" else "D"
+                stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
+        datasets.append({"stem": stem, "project": project, "flight": flight, "orbit": orbit, "aoi": aoi, "stack": stack})
+    return datasets, options, sleep
+
+
 def plan_commands(argv: list[str]) -> list[str]:
     """Shell-quoted minsarApp commands. Every option goes to every command, except:
 
@@ -327,47 +361,52 @@ def plan_commands(argv: list[str]) -> list[str]:
     AOI of an earlier dataset of the same orbit gets --stack for that dataset (MiaplPy on its stack,
     no own download or ISCE run).
     """
-    _, sections = _custom_sections()
-    stems, options = _split_run_args(argv)
-    options, seconds = _without_sleep(options)
-    sleep = ["--sleep", seconds] if seconds is not None else []
-    options, stack_parent = _without_stack(options)
-    parent_stem = _dataset_stem(stack_parent) if stack_parent else None
+    datasets, options, sleep = _plan_datasets(argv)
     commands: list[str] = []
-    stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
-    for stem in stems:
-        project, flight, orbit = parse_dataset_name(stem)
-        name = select_section(sections, stem)
-        if name is None:
-            raise ValueError(f"no custom section is contained in {stem}")
-        section = sections[name]
-        aoi = section.get(AOI_KEY, "")
-        if not aoi:
-            raise ValueError(f"[{name}] has no {AOI_KEY}")
-        cmd = [
-            "minsarApp.bash",
-            aoi,
-            project,
-            "--flight-dir",
-            flight,
-            "--asf.relativeOrbit",
-            orbit,
-        ]
-        if stack_parent and stem != parent_stem:
-            cmd.extend(["--stack", stack_parent])
-        else:
-            snwe = parse_subset_lalo(aoi, f"[{name}] {AOI_KEY}")
-            stack = _covering_stack(stacks, flight, orbit, snwe)
-            if stack is None:
-                letter = "A" if flight == "asc" else "D"
-                stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
-            else:
-                cmd.extend(["--stack", stack])
+    for dataset in datasets:
+        cmd = ["minsarApp.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
+        if dataset["stack"]:
+            cmd.extend(["--stack", dataset["stack"]])
         cmd.extend(options)
         if not commands:
             cmd.extend(sleep)
         commands.append(shlex.join(cmd))
     return commands
+
+
+_ISCE3_DATA_TYPE_TOKENS = {"safe": "SAFE", "cslc": "CSLC", "disp-s1": "DISPS1"}
+_ISCE3_NAME_TOKEN_RE = re.compile(r"SAFE|CSLC|DISP")
+
+
+def isce3_project_name(stem: str, options: list[str]) -> str:
+    """Project directory minsarIsce3App.bash uses for a dataset stem: NAME<SAFE|CSLC|DISPS1>Sen{A,D}NNN."""
+    project, flight, orbit = parse_dataset_name(stem)
+    token = ""
+    if not _ISCE3_NAME_TOKEN_RE.search(project):
+        data_type = options[options.index("--data-type") + 1] if "--data-type" in options[:-1] else "safe"
+        token = _ISCE3_DATA_TYPE_TOKENS.get(data_type, "SAFE")
+    letter = "A" if flight == "asc" else "D"
+    return f"{project}{token}Sen{letter}{orbit}"
+
+
+def plan_isce3(argv: list[str]) -> list[dict]:
+    """minsarIsce3App.bash commands for run_minsarIsce3.py: stem, project (expected directory), parent, command.
+
+    Options go to every command. --stack as in plan_commands; the parent is given as its ISCE3 project.
+    --sleep is left to the caller.
+    """
+    datasets, options, _ = _plan_datasets(argv)
+    plans: list[dict] = []
+    for dataset in datasets:
+        cmd = ["minsarIsce3App.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
+        parent = None
+        if dataset["stack"]:
+            parent_stem = _dataset_stem(dataset["stack"])
+            parent = isce3_project_name(parent_stem, options) if parent_stem else dataset["stack"]
+            cmd.extend(["--stack", parent])
+        cmd.extend(options)
+        plans.append({"stem": dataset["stem"], "project": isce3_project_name(dataset["stem"], options), "parent": parent, "command": cmd})
+    return plans
 
 
 def _custom_sections() -> tuple[Path, dict[str, dict[str, str]]]:
