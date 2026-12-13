@@ -68,7 +68,7 @@ Dolphin settings are template keys. `create_isce3_runfiles.py` reads them and pu
 
 Precedence: command line (also written into the template), then the dataset's section in `$CUSTOM_TEMPLATE_OPTIONS`, then the template default. A changed key takes effect when the run files are generated again.
 
-The HE5 name is `dolphin` for whirlwind; another unwrapper adds its name (`dolphinSnaphu`). The he5 attribute `unwrap_method` comes from the YAML.
+The HE5 method token is `dolphin` for whirlwind; another unwrapper adds its name (`dolphinSnaphu`). Like `miaplpy_7-24`, it is followed by the full window (2 × half window + 1) and the strides, azimuth-range, from the YAML: `S1_asc_106_dolphin_13-25_3-6_20260507-20260806_...he5`. The he5 attribute `unwrap_method` comes from the YAML too.
 
 ## `--dolphin-dir`
 
