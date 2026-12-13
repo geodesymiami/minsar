@@ -53,7 +53,7 @@ usage: run_workflow.bash [custom_template_file] [OPTIONS]\n\
                          end processing at the named step [default: upload]      \n\
    --dostep STEP         run processing at the named step only                   \n\
    --backend BACKEND     auto, local, or slurm (default: auto)                   \n\
-   --max-parallel N      local parallel tasks for launcher task lists (default: 1) \n\
+   --max-parallel N      local parallel tasks for launcher task lists (default: $RUN_WORKFLOW_MAX_PARALLEL or 1) \n\
                                                                                  \n\
    --miaplpy:  requires template file; the run_files directory is determined by the *template file       \n\
    --dir:      for --miaplpy only (see  miaplpyApp.py --help)                    \n\
@@ -117,7 +117,7 @@ jobfile_flag=0
 check_job_outputs_flag=true
 jobfiles=()
 backend="auto"
-max_parallel=1
+max_parallel="${RUN_WORKFLOW_MAX_PARALLEL:-1}"
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]
