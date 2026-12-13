@@ -5,11 +5,14 @@ Summarize memory, wall time and efficiency of the *.time_log files of a run in w
 The log is self-contained, so that logs of many datasets can be aggregated (aggregate_resource_usage.py)
 to fit c_memory and s_memory of job_defaults.cfg, and checked per run (check_memory_usage.py).
 
-Header: 'key: value' lines (sensor, project, run: date of the newest time log, platform, queue and scheme; bursts, looks, MiaplPy subset).
+Header: 'key: value' lines (sensor, project, run: date of the newest time log, platform, queue and scheme; chain, command, host,
+backend, cores and memory of the node, job, total time, version; bursts, looks, MiaplPy subset; for ISCE3 dates, strides, window, unwrapper).
 One line per step: Row (job_defaults.cfg row), Tasks, Failed, Units (grid the step works on, in Sentinel-1 burst sizes; from memory_units.txt
 and the memory_grid column of job_defaults.cfg), MaxMem, MedMem, MeanMem (MB), MaxWall, MeanWall, MeanCPU%, MinCPU%,
 CPU_ratio, MaxMajorFaults, Efficiency (OK/LOW_CPU/HIGH_MAJOR_FAULTS/CHECK), LAUNCHER_PPN, LAUNCHER_NHOSTS,
 launcher_file_lines, OMP_NUM_THREADS. Unwrap steps also get Unwrapper and Grid (length x width of the unwrapped interferogram).
+Steps run on a node by the local backend (*.node_log) also get Parallel (tasks at once), StepWall (wall time of the step),
+PeakNodeMem (MB used on the node), MeanLoad (load average of the node) and Exit.
 """
 
 import re
@@ -19,15 +22,20 @@ import sys
 import socket
 import argparse
 import subprocess
+import time
 import h5py
 from collections import defaultdict
 from statistics import mean, median
 from datetime import date, timedelta
 from minsar.utils import process_utilities as putils
 from minsar.utils import memory_units
+from minsar.utils.node_resources import node_resources
+from minsar.utils.unwrap_memory import load_queue_row
 from minsar.objects import message_rsmas
 
 OUTPUT_FILE = 'walltimes_memory.log'
+CHAINS = ('ISCE2', 'ISCE3')
+APP_COMMAND = re.compile(r'^\S+ \* ((?:minsarApp\.bash|minsarIsce3App\.bash) .*)$')
 EXIT_STATUS_UNRELIABLE = ('miaplpy_load_data', 'miaplpy_load_ifgram')     # exit status 1 also after a successful run
 
 
@@ -39,12 +47,15 @@ Examples:
   summarize_resource_usage.py $TE/GalapagosSenD128.template run_files
   summarize_resource_usage.py $TE/qburstChilesSenD142.template run_files miaplpy_201411_201703/network_delaunay_4/run_files
   summarize_resource_usage.py $TE/GalapagosSenD128.template run_files --outdir mintpy/pic
+  summarize_resource_usage.py $TE/GalapagosSAFESenD128.template run_files_isce3 --chain ISCE3 --dolphin-config dolphin_config.yaml --outdir dolphin/pic
     """.strip()
 
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument(dest='custom_template_file', help="Template file with option settings (*.template)")
     parser.add_argument(dest="log_dirs", nargs="+", help="One or more dirs containing *.time_log files")
     parser.add_argument('--outdir', dest="outdir", type=str, default=os.getcwd(), help="Output directory for summary file (Default: current directory).")
+    parser.add_argument('--chain', choices=CHAINS, default='ISCE2', help="Processing chain of the run (Default: ISCE2).")
+    parser.add_argument('--dolphin-config', dest="dolphin_config", default='dolphin_config.yaml', help="ISCE3: dolphin config of the run (Default: dolphin_config.yaml).")
 
     inps = parser.parse_args()
     inps = putils.create_or_update_template(inps)
@@ -199,6 +210,110 @@ def get_queue(log_dirs):
     return os.getenv('QUEUENAME')
 
 
+def read_node_logs(log_dirs):
+    """Per step, what the local runner recorded in run_NN_<step>[_N].node_log: tasks at once, wall time, node memory and load."""
+    steps = {}
+    for log_dir in log_dirs:
+        for path in sorted(glob.glob(os.path.join(log_dir, '*.node_log'))):
+            with open(path) as f:
+                lines = [line.split() for line in f if line.strip()]
+            if not lines or lines[0][0] != 'start':
+                continue
+            first = dict(zip(lines[0][2::2], lines[0][3::2]))
+            samples = [line for line in lines[1:] if line[0].isdigit() and len(line) == 3]
+            end = next((line for line in lines if line[0] == 'end'), None)
+            last = int(end[1]) if end else int(samples[-1][0]) if samples else int(lines[0][1])
+            step = steps.setdefault(extract_runfile_name(path.replace('.node_log', '.time_log')), {'wall': 0, 'parallel': 0, 'loads': [], 'mems': [], 'exit': 0})
+            step['wall'] += last - int(lines[0][1])
+            step['parallel'] = max(step['parallel'], int(first.get('parallel', 0)))
+            step['loads'] += [float(sample[1]) for sample in samples]
+            step['mems'] += [int(sample[2]) for sample in samples]
+            step['exit'] = max(step['exit'], int(end[3]) if end else 1)     # no end line: the step was cut off
+            step['host'], step['queue'] = first.get('host'), first.get('queue')
+    return steps
+
+
+def app_command(work_dir):
+    """The last minsarApp.bash or minsarIsce3App.bash command line in the project log."""
+    command = 'n/a'
+    log = os.path.join(work_dir, 'log')
+    if os.path.isfile(log):
+        with open(log, errors='replace') as f:
+            for line in f:
+                match = APP_COMMAND.match(line.rstrip())
+                if match:
+                    command = match.group(1)
+    return command
+
+
+def run_header(chain, work_dir, queue, node_steps):
+    """Header lines on how and where the run was made."""
+    node = node_resources()
+    backend = 'local' if node_steps else 'slurm'
+    if backend == 'local' and node['where'] != 'login_node':
+        cores, memory_mb = node['cores'], node['memory_mb']
+    else:
+        try:
+            row = load_queue_row(queue)
+            cores, memory_mb = row['cpus_per_node'], row['mem_per_node_mb']
+        except Exception:
+            cores, memory_mb = 'n/a', 'n/a'
+    lines = [
+        f"Chain: {chain}",
+        f"Command: {app_command(work_dir)}",
+        f"Host: {next((step['host'] for step in node_steps.values() if step.get('host')), node['host'])}",
+        f"Queue: {queue}",
+        f"Scheme: {os.getenv('JOB_SUBMISSION_SCHEME', 'n/a')}",
+        f"Backend: {backend}",
+        f"Cores: {cores}",
+        f"Node memory: {memory_mb} MB",
+    ]
+    if node.get('job_id'):
+        lines.append(f"Job: {node['job_id']} walltime {node.get('job_walltime') or 'n/a'} left {node.get('job_time_left') or 'n/a'}")
+    start = os.getenv('MINSAR_RUN_START_EPOCH')
+    if start and start.isdigit():
+        stamp = '%Y-%m-%d %H:%M:%S'
+        lines.append(f"Total: {time.strftime(stamp, time.localtime(int(start)))} to {time.strftime(stamp)} {format_seconds(time.time() - int(start))}")
+    version = subprocess.run([os.path.join(os.environ['MINSAR_HOME'], 'minsar/scripts/minsar_version.bash'), '--one-line'], capture_output=True, text=True)
+    lines.append(f"Version: {version.stdout.strip() or 'n/a'}")
+    return lines
+
+
+def isce3_header(work_dir, dolphin_config):
+    """Bursts and header lines of an ISCE3 run from its dolphin config: dates, strides, window, unwrapper, workers."""
+    import yaml
+    path = dolphin_config if os.path.isabs(dolphin_config) else os.path.join(work_dir, dolphin_config)
+    with open(path) as f:
+        config = yaml.safe_load(f)
+
+    def find(key, node=config):
+        if isinstance(node, dict):
+            if key in node:
+                return node[key]
+            for value in node.values():
+                found = find(key, value)
+                if found is not None:
+                    return found
+        return None
+
+    files = [str(name) for name in (find('cslc_file_list') or [])]
+    dates = sorted({match.group(1) for name in files for match in [re.search(r'(?<!\d)(20\d{6})(?!\d)', os.path.basename(name))] if match})
+    bursts = sorted({match.group(0) for name in files for match in [re.search(r't\d+_\d+_iw\d', name)] if match})
+    on_disk = {os.path.basename(path) for path in glob.glob(os.path.join(work_dir, 'gslcs', 't*', '20*'))}
+    left_out = sorted(on_disk - set(dates))
+    yx = lambda value: f"{value.get('y')} {value.get('x')}" if isinstance(value, dict) else 'n/a'
+    lines = [
+        f"Bursts: {len(bursts)}",
+        f"Dates: {len(dates)} {dates[0] if dates else 'n/a'} {dates[-1] if dates else 'n/a'}",
+        f"Dates left out: {len(left_out)} {' '.join(left_out)}".rstrip(),
+        f"Strides (y x): {yx(find('strides'))}",
+        f"Half window (y x): {yx(find('half_window'))}",
+        f"Unwrap method: {find('unwrap_method')}",
+        f"Dolphin workers: n_parallel_bursts {find('n_parallel_bursts')} threads_per_worker {find('threads_per_worker')} n_parallel_jobs {find('n_parallel_jobs')}",
+    ]
+    return len(bursts), lines
+
+
 def _isce_xml_shape(xml_file):
     """Return (length, width) of an ISCE image xml."""
     with open(xml_file) as f:
@@ -280,31 +395,43 @@ def main(iargs=None):
     inps = create_parser()
 
     work_dir = os.getcwd()
-    units = memory_units.read_memory_units(stack_project_dir(work_dir))
-    sensor = units['sensor']
+    isce3 = inps.chain == 'ISCE3'
     config = putils.get_config_defaults(config_file='job_defaults.cfg')
+    node_steps = read_node_logs(inps.log_dirs)
+    queue = next((step['queue'] for step in node_steps.values() if step.get('queue') not in (None, 'none')), None) or get_queue(inps.log_dirs)
 
-    miaplpy_log_files = [f for f in inps.log_files if "miaplpy" in f]
     miaplpy_subset = None
-    if miaplpy_log_files:
-        miaplpy_dir = next(part for part in miaplpy_log_files[0].split("/") if part.startswith("miaplpy"))
-        miaplpy_subset = get_miaplpy_subset(miaplpy_dir)
+    if isce3:
+        sensor = memory_units.SENTINEL1
+        try:
+            bursts, chain_lines = isce3_header(work_dir, inps.dolphin_config)
+        except Exception as error:      # the record is still written
+            bursts, chain_lines = None, [f"Dolphin config: not read ({error})"]
+    else:
+        units = memory_units.read_memory_units(stack_project_dir(work_dir))
+        sensor = units['sensor']
+        miaplpy_log_files = [f for f in inps.log_files if "miaplpy" in f]
+        if miaplpy_log_files:
+            miaplpy_dir = next(part for part in miaplpy_log_files[0].split("/") if part.startswith("miaplpy"))
+            miaplpy_subset = get_miaplpy_subset(miaplpy_dir)
+        chain_lines = [f"Bursts: {units['bursts'] if sensor == memory_units.SENTINEL1 else units['burst equivalents']}"]
+        if sensor == memory_units.ALOS2:
+            chain_lines.append(f"Range looks 1, azimuth looks 1: {units['range looks 1, azimuth looks 1']}")
+        chain_lines.append(f"Range looks, azimuth looks: {units['range looks, azimuth looks']}")
+        if miaplpy_subset:
+            chain_lines.append(f"MiaplPy subset (length x width, burst units): {miaplpy_subset[0]} x {miaplpy_subset[1]} {miaplpy_subset[2]:.3f}")
+        else:
+            chain_lines.append("MiaplPy subset (length x width, burst units): n/a")
 
     run_date = date.fromtimestamp(max(os.path.getmtime(f) for f in inps.log_files)).isoformat()
     header = [
         "# Mem in MB. Units: grid the step works on, in Sentinel-1 burst sizes (23811 x 1505 samples); see docs/README_memory.md.",
         f"Sensor: {sensor}",
         f"Project: {os.path.basename(work_dir)}",
-        f"Run: {run_date} {os.getenv('PLATFORM_NAME') or socket.gethostname()} {get_queue(inps.log_dirs)} {os.getenv('JOB_SUBMISSION_SCHEME', '')}",
-        f"Bursts: {units['bursts'] if sensor == memory_units.SENTINEL1 else units['burst equivalents']}",
+        f"Run: {run_date} {os.getenv('PLATFORM_NAME') or socket.gethostname()} {queue} {os.getenv('JOB_SUBMISSION_SCHEME', '')}",
+        *run_header(inps.chain, work_dir, queue, node_steps),
+        *chain_lines,
     ]
-    if sensor == memory_units.ALOS2:
-        header.append(f"Range looks 1, azimuth looks 1: {units['range looks 1, azimuth looks 1']}")
-    header.append(f"Range looks, azimuth looks: {units['range looks, azimuth looks']}")
-    if miaplpy_subset:
-        header.append(f"MiaplPy subset (length x width, burst units): {miaplpy_subset[0]} x {miaplpy_subset[1]} {miaplpy_subset[2]:.3f}")
-    else:
-        header.append("MiaplPy subset (length x width, burst units): n/a")
 
     data = defaultdict(list)
     unparsed = defaultdict(int)
@@ -329,7 +456,11 @@ def main(iargs=None):
             wall_vals = [r["wall_sec"] for r in rows]
             check_exit_status = not group.endswith(EXIT_STATUS_UNRELIABLE)
             failed = sum(r["signal"] or (check_exit_status and r["exit_status"] not in (None, 0)) for r in rows) + unparsed[group]
-            row_name, unit_value = step_row_and_units(group_dirs[group], group, config, units, miaplpy_subset)
+            if isce3:
+                row_name = re.sub(r'^run_\d+_', '', group)
+                row_name, unit_value = (row_name if row_name in config else 'default'), bursts
+            else:
+                row_name, unit_value = step_row_and_units(group_dirs[group], group, config, units, miaplpy_subset)
             units_str = f"{unit_value:.3f}" if unit_value is not None else "n/a"
             line = f"{group}: Row={row_name}  Tasks={len(rows) + unparsed[group]}  Failed={failed}  Units={units_str}  "
             line += (
@@ -352,14 +483,20 @@ def main(iargs=None):
             if launcher_params:
                 order = ("LAUNCHER_PPN", "LAUNCHER_NHOSTS", "launcher_file_lines", "OMP_NUM_THREADS")
                 line += "  " + "  ".join(f"{k}={launcher_params[k]}" for k in order if k in launcher_params)
-            if "unwrap" in group:
+            node_step = node_steps.get(group)
+            if node_step:
+                line += f"  Parallel={node_step['parallel']}  StepWall={format_seconds(node_step['wall'])}  Exit={node_step['exit']}"
+                if node_step['mems']:
+                    line += f"  PeakNodeMem={max(node_step['mems'])}  MeanLoad={mean(node_step['loads']):.1f}"
+            if "unwrap" in group and not isce3:
                 line += f"  Unwrapper={memory_units.get_unwrapper(group_dirs[group], group) or 'n/a'}"
                 grid = get_unwrap_grid(work_dir, group, sensor, miaplpy_subset)
                 line += f"  Grid={grid[0]}x{grid[1]}" if grid else "  Grid=n/a"
             f.write(line + "\n")
 
     print(output_file)
-    subprocess.run(['check_memory_usage.py', output_file], check=False)
+    if not isce3:
+        subprocess.run(['check_memory_usage.py', output_file], check=False)
 
 
 if __name__ == "__main__":
