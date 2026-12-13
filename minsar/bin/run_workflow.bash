@@ -53,7 +53,7 @@ usage: run_workflow.bash [custom_template_file] [OPTIONS]\n\
                          end processing at the named step [default: upload]      \n\
    --dostep STEP         run processing at the named step only                   \n\
    --backend BACKEND     auto, local, or slurm (default: auto)                   \n\
-   --max-parallel N      local parallel tasks for launcher task lists (default: $RUN_WORKFLOW_MAX_PARALLEL or 1) \n\
+   --max-parallel N      local backend: upper limit of tasks at once (default: $RUN_WORKFLOW_MAX_PARALLEL, else LAUNCHER_PPN of each job file) \n\
                                                                                  \n\
    --miaplpy:  requires template file; the run_files directory is determined by the *template file       \n\
    --dir:      for --miaplpy only (see  miaplpyApp.py --help)                    \n\
@@ -117,7 +117,7 @@ jobfile_flag=0
 check_job_outputs_flag=true
 jobfiles=()
 backend="auto"
-max_parallel="${RUN_WORKFLOW_MAX_PARALLEL:-1}"
+max_parallel="${RUN_WORKFLOW_MAX_PARALLEL:-}"
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]
@@ -207,7 +207,7 @@ if [[ "$backend" != "auto" && "$backend" != "local" && "$backend" != "slurm" ]];
     echo "ERROR: --backend must be auto, local, or slurm"
     exit 1
 fi
-if [[ ! "$max_parallel" =~ ^[1-9][0-9]*$ ]]; then
+if [[ -n "$max_parallel" && ! "$max_parallel" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: --max-parallel must be a positive integer"
     exit 1
 fi
@@ -469,12 +469,30 @@ job_uses_launcher() {
     return 1
 }
 
+job_export_value() {
+    local job_file="$1"
+    local name="$2"
+    sed -n "s/^export ${name}=\([0-9][0-9]*\).*/\1/p" "$job_file" | tail -n 1
+}
+
+# Tasks at once for a job file: its LAUNCHER_PPN (sized by job_submission.py for cores and memory), at most --max-parallel
+local_parallel_tasks() {
+    local job_file="$1"
+    local n
+    n="$(job_export_value "$job_file" LAUNCHER_PPN)"
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] || n="${max_parallel:-1}"
+    if [[ -n "$max_parallel" && "$max_parallel" -lt "$n" ]]; then
+        n="$max_parallel"
+    fi
+    echo "$n"
+}
+
 run_task_list() {
     local run_file="$1"
+    local n_parallel="$2"
     local task
-    local pid
     local failed=0
-    local pids=()
+    local running=0
     local task_index=0
 
     while IFS= read -r task || [[ -n "$task" ]]; do
@@ -485,36 +503,59 @@ run_task_list() {
         export LAUNCHER_JID="$task_index"
         # stdin would otherwise be the run file: tasks could consume its lines, and MintPy's os.path.isfile(False) checks fd 0
         bash -c "$task" < /dev/null &
-        pids+=("$!")
-        if [[ "${#pids[@]}" -ge "$max_parallel" ]]; then
-            if ! wait "${pids[0]}"; then
-                failed=1
-            fi
-            pids=("${pids[@]:1}")
+        running=$((running + 1))
+        if [[ "$running" -ge "$n_parallel" ]]; then
+            wait -n || failed=1
+            running=$((running - 1))
             [[ "$failed" -eq 0 ]] || break
         fi
     done < "$run_file"
 
-    for pid in "${pids[@]}"; do
-        if ! wait "$pid"; then
-            failed=1
-        fi
+    while [[ "$running" -gt 0 ]]; do
+        wait -n || failed=1
+        running=$((running - 1))
     done
     return "$failed"
+}
+
+# Load and used memory of the node every 30 s, for walltimes_memory.log (summarize_resource_usage.py)
+sample_node() {
+    local node_log="$1"
+    while true; do
+        echo "$(date +%s) $(cut -d' ' -f1 /proc/loadavg) $(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "%d", (t-a)/1024}' /proc/meminfo)" >> "$node_log"
+        sleep 30
+    done
 }
 
 run_local_jobfile() {
     local job_file="$1"
     local run_file="${job_file%.job}"
+    local node_log="${run_file}.node_log"
     local status
+    local n_parallel
+    local nthreads
+    local sampler_pid
+
+    n_parallel="$(local_parallel_tasks "$job_file")"
+    nthreads="$(job_export_value "$job_file" OMP_NUM_THREADS)"
+    [[ "$nthreads" =~ ^[1-9][0-9]*$ ]] && export OMP_NUM_THREADS="$nthreads"
 
     echo "######################"
-    echo "Running:    $(basename "$run_file")"
+    echo "Running:    $(basename "$run_file")  (${n_parallel} tasks at once, OMP_NUM_THREADS=${OMP_NUM_THREADS:-unset})"
     echo "######################"
+
+    echo "start $(date +%s) host $(hostname -s) queue ${QUEUENAME:-none} parallel $n_parallel omp ${OMP_NUM_THREADS:-0}" > "$node_log"
+    sample_node "$node_log" &
+    sampler_pid=$!
 
     # .o/.e as SLURM writes them: a job's exit status is that of its last line, so errors are found by check_job_outputs.py
-    run_local_jobfile_body "$job_file" 2> "${run_file}_local.e" | tee "${run_file}_local.o"
+    run_local_jobfile_body "$job_file" "$n_parallel" 2> "${run_file}_local.e" | tee "${run_file}_local.o"
     status=${PIPESTATUS[0]}
+
+    kill "$sampler_pid" 2>/dev/null
+    wait "$sampler_pid" 2>/dev/null
+    echo "end $(date +%s) status $status" >> "$node_log"
+
     if [[ "$status" -ne 0 ]]; then
         tail -n 20 "${run_file}_local.e"
     fi
@@ -524,13 +565,14 @@ run_local_jobfile() {
 run_local_jobfile_body() {
     local job_file="$1"
     local run_file="${job_file%.job}"
+    local n_parallel="$2"
 
     if job_uses_launcher "$job_file"; then
         [[ -f "$run_file" ]] || {
             echo "ERROR: launcher task list not found: $run_file"
             return 1
         }
-        run_task_list "$run_file"
+        run_task_list "$run_file" "$n_parallel"
         return $?
     fi
 
