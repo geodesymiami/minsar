@@ -992,24 +992,22 @@ def _cslc_slc_files_arg(context: dict[str, object]) -> str:
 
 
 def _safe_slc_files_arg(work_dir: Path, context: dict[str, object]) -> str:
-    """COMPASS GSLC HDF5s, or a glob when they are not on disk yet.
+    """COMPASS GSLC HDF5s of the dates that have every burst, listed when the step runs.
 
     With --stack only the GSLCs of the AOI bursts (context["stack_bursts"]) within the run dates.
     """
-    hits = sorted(work_dir.glob("gslcs/t*/*/t*.h5"))
     stack_bursts = context.get("stack_bursts")
-    if stack_bursts:
-        start = str(context.get("start_date") or "00000000")
-        end = str(context.get("end_date") or "99999999")
-        hits = [
-            path for path in hits
-            if path.parent.parent.name in stack_bursts and start <= path.parent.name <= end
-        ]
-        if not hits:
-            raise ValueError(f"--stack: no GSLCs of bursts {' '.join(stack_bursts)} from {start} to {end}")
-    if hits:
-        return " ".join(str(path.relative_to(work_dir)) for path in hits)
-    return "gslcs/*/*/t*.h5"
+    if not stack_bursts:
+        return "$(complete_gslc_files.py gslcs)"
+    start = str(context.get("start_date") or "00000000")
+    end = str(context.get("end_date") or "99999999")
+    hits = [
+        path for path in work_dir.glob("gslcs/t*/*/t*.h5")
+        if path.parent.parent.name in stack_bursts and start <= path.parent.name <= end
+    ]
+    if not hits:
+        raise ValueError(f"--stack: no GSLCs of bursts {' '.join(stack_bursts)} from {start} to {end}")
+    return f"$(complete_gslc_files.py gslcs --bursts {' '.join(stack_bursts)} --start-date {start} --end-date {end})"
 
 
 def _check_stack_parent(parent_dir: Path, context: dict[str, object]) -> list[str]:
