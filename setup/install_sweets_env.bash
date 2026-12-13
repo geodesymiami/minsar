@@ -2,8 +2,8 @@
 set -eo pipefail
 
 REPOS_CFG="setup/isce3_repos.cfg"
-# Files this script patches; restored before checkout so the patches apply to the new version.
-PATCHED_FILES=("tools/sweets/pyproject.toml" "tools/sweets/src/sweets/cli.py" "tools/dolphin/src/dolphin/workflows/config/_yaml_model.py")
+# Files this script patches (and pixi.lock, rewritten by pixi install); restored before checkout.
+PATCHED_FILES=("tools/sweets/pyproject.toml" "tools/sweets/pixi.lock" "tools/sweets/src/sweets/cli.py" "tools/dolphin/src/dolphin/workflows/config/_yaml_model.py")
 
 checkout_repo_version() {
     local dir="$1" url="$2" version="$3" tags_url="$4" file
@@ -17,6 +17,11 @@ checkout_repo_version() {
     git -C "$dir" fetch --quiet --tags --force origin
     if [[ -n "$tags_url" ]]; then
         git -C "$dir" fetch --quiet --tags --force "$tags_url"
+    fi
+    # Already at VERSION: keep this script's patches and the solved pixi.lock (a re-solve is slow).
+    if [[ "$(git -C "$dir" rev-parse HEAD)" == "$(git -C "$dir" rev-parse "${version}^{commit}")" ]]; then
+        echo "$dir: $version ($(git -C "$dir" describe --tags --always))"
+        return 0
     fi
     for file in "${PATCHED_FILES[@]}"; do
         if [[ "$file" == "$dir"/* ]]; then
@@ -253,6 +258,12 @@ asf_line = 'asf_search = ">=13.1.0,<14"'
 text2, n = re.subn(r'^asf_search = .*$', asf_line, text, count=1, flags=re.M)
 if n != 1:
     raise SystemExit("Error: could not pin asf_search >=13.1.0,<14 in sweets pyproject.toml")
+text = text2
+
+# The CUDA environment is not used here; solving it too doubles the solve and deadlocks on the uv cache lock.
+text2, n = re.subn(r'^gpu = \{ features = .*\n', '', text, count=1, flags=re.M)
+if n == 1:
+    print("Removed the sweets pixi gpu environment")
 path.write_text(text2)
 print(f"Restricted sweets pixi platforms to ${host_pixi_platform} for this install")
 print(f"Pinned sweets pixi {hdf5_line} (minsar dolphin2he5 compatibility)")
@@ -291,6 +302,8 @@ fi
 if [[ -d ../opera-utils ]]; then
     "$sweets_python" -m pip install ../opera-utils --no-deps --force-reinstall
 fi
+# sentineleof < 0.12 rejects S1D orbits; Scott's sweets lock has 0.11.1 (same dependencies).
+"$sweets_python" -m pip install "sentineleof==0.13.1" --no-deps
 # asf_search 9.x treats a successful Earthdata login as a bad password (missing asf-urs cookie).
 # pixi install can leave that old package in an existing .pixi env even when the lock wants 13.1.0.
 verify_asf_search() {
