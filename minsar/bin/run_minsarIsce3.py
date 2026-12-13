@@ -8,7 +8,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
@@ -23,16 +22,17 @@ Dataset names, --stack and the options for every dataset work as in run_minsar.b
 Downloads run one after the other, the other steps too, and a download runs while an earlier
 dataset is processed. A dataset inside an earlier one of the same orbit runs dolphin on its GSLCs.
 The same command given again continues an unfinished run at the first step that did not finish.
-Without --queue it runs here (compute node); with --queue it is submitted as one job."""
+On a compute node it runs there. On a login node --single-node submits it as one job on one node."""
 
 EXAMPLES = """Examples:
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --start-date 20230101
   run_minsarIsce3.py GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --start-date 20230101 --max-parallel 32
-  run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 AlcedoSenD128 AlcedoSenA106 --queue pvc
-  run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue skx-dev --wall-time 02:00:00
+  run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 AlcedoSenD128 AlcedoSenA106 --queue pvc --single-node
+  run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue skx-dev --single-node --walltime 02:00:00
   run_minsarIsce3.py AlcedoSenD128 CerroAzulSenD128 --stack GalapagosSenD128
 """
 
+SINGLE_NODE_SCHEME = "singleJob_singleNode"
 STATE_FILE = "run_minsarIsce3_state.json"
 STEP_LOG = "run_minsarIsce3.log"
 RUN_DIR = "run_files_isce3"
@@ -49,35 +49,13 @@ def say(text: str) -> None:
 def create_parser() -> argparse.ArgumentParser:
     usage = "run_minsarIsce3.py STEM[.template] [STEM[.template] ...] [options]"
     parser = argparse.ArgumentParser(usage=usage, description=DESCRIPTION, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    parser.add_argument("--queue", metavar="QUEUE", help="submit as a one-node job on QUEUE (e.g. skx-dev, pvc)")
-    parser.add_argument("--wall-time", metavar="T", help="job walltime HH:MM:SS (Default: maximum of QUEUE)")
-    parser.add_argument("--max-parallel", metavar="N", type=int, help="COMPASS tasks at once (Default: node CPUs / 3)")
+    parser.add_argument("--queue", metavar="QUEUE", help="SLURM queue (Default: $QUEUENAME)")
+    parser.add_argument("--single-node", action="store_true", help="all datasets as one job on one node (JOB_SUBMISSION_SCHEME=singleJob_singleNode)")
+    parser.add_argument("--walltime", metavar="T", help="walltime HH:MM[:SS] of that job (Default: minsarIsce3App_singleNode in job_defaults.cfg for each dataset with an own download)")
+    parser.add_argument("--max-parallel", metavar="N", type=int, help="tasks at once in task-list steps (Default: LAUNCHER_PPN of the step's job file)")
     parser.add_argument("--sleep", metavar="SECS", type=float, help="delay before the first step")
     parser.add_argument("--dry-run", action="store_true", help="print the commands (and the job file) without running")
     return parser
-
-
-def queue_row(queue: str) -> dict:
-    """CPUS_PER_NODE and MAX_WALLTIME of QUEUE from queues.cfg."""
-    cfg = Path(os.environ["MINSAR_HOME"]) / "minsar/defaults/queues.cfg"
-    lines = [line.split() for line in cfg.read_text().splitlines() if line.strip() and not line.startswith("#")]
-    rows = [dict(zip(lines[0], row)) for row in lines[1:]]
-    platform = os.environ.get("PLATFORM_NAME", "")
-    matches = [row for row in rows if row.get("QUEUENAME") == queue]
-    preferred = [row for row in matches if row.get("PLATFORM_NAME") == platform]
-    if not matches:
-        raise ValueError(f"queue {queue} is not in {cfg}")
-    return (preferred or matches)[0]
-
-
-def node_queue_name() -> str | None:
-    """Queue (partition) of the job this node runs, also in a shell that ssh opened on the node."""
-    queue = os.environ.get("SLURM_JOB_PARTITION")
-    if queue or not shutil.which("squeue"):
-        return queue or None
-    cmd = ["squeue", "-h", "-u", os.environ.get("USER", ""), "-w", os.uname().nodename.split(".")[0], "-o", "%P"]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    return (result.stdout.split() or [None])[0]
 
 
 def list_steps(project_dir: Path) -> list[str]:
@@ -178,9 +156,9 @@ def prepare(dataset: Dataset, scratch: Path, queue: str | None) -> bool:
     return True
 
 
-def run_step(dataset: Dataset, step: str, max_parallel: int) -> bool:
+def run_step(dataset: Dataset, step: str, max_parallel: int | None) -> bool:
     runner = Path(os.environ["MINSAR_HOME"]) / "minsar/src/minsar/cli/run_isce3_workflow.bash"
-    cmd = [str(runner), RUN_DIR, "--dostep", step, "--backend", "local", "--max-parallel", str(max_parallel)]
+    cmd = [str(runner), RUN_DIR, "--dostep", step, "--backend", "local"] + (["--max-parallel", str(max_parallel)] if max_parallel else [])
     say(f"{dataset.name}: {step} START")
     start = time.time()
     info = {"start": f"{datetime.now():%Y-%m-%d %H:%M:%S}"}
@@ -195,7 +173,7 @@ def run_step(dataset: Dataset, step: str, max_parallel: int) -> bool:
     return rc == 0
 
 
-def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max_parallel: int) -> None:
+def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max_parallel: int | None) -> None:
     """Run files and download steps of the datasets with an own download, one after the other."""
     for dataset in datasets:
         try:
@@ -217,7 +195,7 @@ def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max
             dataset.downloaded.set()
 
 
-def processing_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max_parallel: int) -> None:
+def processing_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max_parallel: int | None) -> None:
     by_project = {dataset.name: dataset for dataset in datasets}
     for dataset in datasets:
         if dataset.parent:
@@ -252,6 +230,9 @@ def print_summary(datasets: list[Dataset]) -> None:
         total = sum(info.get("seconds", 0) for info in steps.values()) / 60
         status = f"FAILED at {dataset.failed}" if dataset.failed else "ok"
         print(f"{dataset.name}: {status}, total {total:.1f}: " + ", ".join(parts))
+        records = sorted(dataset.project_dir.glob("*/pic/walltimes_memory.log"), key=lambda path: path.stat().st_mtime)
+        with open(Path(os.environ["TE"]) / "log", "a") as log:
+            log.write(f"{datetime.now():%Y%m%d:%H-%M} * {dataset.name}: {status}, {total:.1f} min, {records[-1] if records else 'no walltimes_memory.log'}\n")
     sys.stdout.flush()
 
 
@@ -266,39 +247,15 @@ def stop_children(signum, _frame) -> None:
     os._exit(128 + signum)
 
 
-def submit_job(own: argparse.Namespace, plans: list[dict], argv_without_queue: list[str], scratch: Path) -> int:
-    queue = own.queue
-    row = queue_row(queue)
-    wall_time = own.wall_time or row["MAX_WALLTIME"]
-    if wall_time.count(":") == 1:
-        wall_time += ":00"
-    account = os.environ.get("JOBSCHEDULER_PROJECTNAME", "")
-    if not account:
-        raise ValueError("JOBSCHEDULER_PROJECTNAME is not set")
-    job_name = f"run_minsarIsce3_{plans[0]['stem']}"
-    job_file = scratch / f"{job_name}.job"
-    command = shlex.join(["run_minsarIsce3.py", *argv_without_queue])
-    text = (
-        "#! /bin/bash\n"
-        f"#SBATCH -J {job_name}\n"
-        f"#SBATCH -A {account}\n"
-        "#SBATCH -N 1\n"
-        f"#SBATCH -n {row['CPUS_PER_NODE']}\n"
-        f"#SBATCH -o {scratch}/{job_name}_%J.o\n"
-        f"#SBATCH -e {scratch}/{job_name}_%J.e\n"
-        f"#SBATCH -p {queue}\n"
-        f"#SBATCH -t {wall_time}\n"
-        f"cd {scratch}\n"
-        f"{command}\n"
-    )
-    if own.dry_run:
-        print(f"Would submit {job_file}:\n{text}")
-        return 0
-    job_file.write_text(text)
-    result = subprocess.run(["sbatch", str(job_file)], capture_output=True, text=True)
-    print((result.stdout + result.stderr).strip())
-    print(f"Job file: {job_file}\nAfter a timeout, give the same command again to continue.")
-    return result.returncode
+def submit_job(own: argparse.Namespace, plans: list[dict], in_job: list[str]) -> int:
+    """Submit this command as one job on one node (submit_single_node_job.py)."""
+    parents = sum(1 for plan in plans if not plan.get("parent"))
+    cmd = ["submit_single_node_job.py", f"run_minsarIsce3_{plans[0]['stem']}", "--walltime-row", "minsarIsce3App_singleNode", "--datasets", str(parents)]
+    cmd += (["--queue", own.queue] if own.queue else []) + (["--walltime", own.walltime] if own.walltime else []) + (["--dry-run"] if own.dry_run else [])
+    rc = subprocess.run(cmd + ["--", "run_minsarIsce3.py", *in_job]).returncode
+    if rc == 0 and not own.dry_run:
+        print("After a timeout, give the same command again to continue.")
+    return rc
 
 
 def main(argv: list[str]) -> int:
@@ -310,36 +267,38 @@ def main(argv: list[str]) -> int:
     sys.path.insert(0, os.environ["MINSAR_HOME"])
     from minsar.utils.custom_template_options import plan_isce3
 
+    from minsar.utils.node_resources import node_resources
+
     scratch = Path(os.environ["SCRATCHDIR"])
+    node = node_resources()
     try:
         plans = plan_isce3(rest)
         with open(Path(os.environ["TE"]) / "log", "a") as log:
             log.write("#" * 93 + f"\n{datetime.now():%Y%m%d:%H-%M} * run_minsarIsce3.py {shlex.join(argv)}\n")
-        if own.queue:
-            in_job = list(rest)
+        if node["where"] == "login_node":
+            if not (own.single_node or os.environ.get("JOB_SUBMISSION_SCHEME") == SINGLE_NODE_SCHEME):
+                raise ValueError("on a login node: use --single-node")
+            in_job = [*rest, "--single-node"] + (["--queue", own.queue] if own.queue else [])
             if own.max_parallel:
                 in_job += ["--max-parallel", str(own.max_parallel)]
             if own.sleep:
                 in_job += ["--sleep", str(own.sleep)]
-            return submit_job(own, plans, in_job, scratch)
+            return submit_job(own, plans, in_job)
     except (OSError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
     datasets = [Dataset(plan, scratch) for plan in plans]
-    from minsar.utils.system_utils import are_we_on_slurm_system
-
-    node_queue = node_queue_name()
-    max_parallel = own.max_parallel or max(1, (os.cpu_count() or 3) // 3)
+    os.environ["JOB_SUBMISSION_SCHEME"] = SINGLE_NODE_SCHEME    # job files of the steps are sized for this node
+    node_queue = node["queue"] or None
+    if own.queue and node_queue and own.queue != node_queue:
+        print(f"--queue {own.queue} ignored on a node of queue {node_queue}")
+    max_parallel = own.max_parallel
     if own.dry_run:
         for dataset in datasets:
             lane = f"dolphin on {dataset.parent}" if dataset.parent else "download, then processing"
             print(f"{dataset.name} ({lane}):\n  {shlex.join(dataset.command + (['--queue', node_queue] if node_queue else []))}")
-        print(f"COMPASS tasks at once: {max_parallel}")
         return 0
-    if are_we_on_slurm_system() == "login_node":
-        print("Error: not on a compute node; give --queue QUEUE to submit a job", file=sys.stderr)
-        return 1
 
     signal.signal(signal.SIGTERM, stop_children)
     signal.signal(signal.SIGINT, stop_children)
