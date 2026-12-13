@@ -55,8 +55,9 @@ It inspects each `SLC/*.SAFE` against the **original** AOI bbox (`extent_orig`):
 
 **Repair:**
 
-1. **Lon-only extension** — widen W and E only (lat unchanged) in steps of `0.02` deg up to `0.15` deg; re-fetch ASF listing; remove and re-run `burst2stack` for affected dates. Log: `SLC/burst2stack_lon_extension.log`. Final stacking extent: `SLC/extent_stack.txt`.
-2. **Azimuth trim / homogenize** — re-run `burst2stack` with `extent_final` for dates with inconsistent burst counts, and, only when the extent was extended in this run, for dates with extra azimuth bursts. Without an extension, dates listed in `SLC/dates_extra_azimuth_bursts.txt` are left as downloaded.
+0. **ASF data gaps** — one listing with the widest box (`SLC/asf_burst_listing_widest.txt`). A date whose missing subswath has no burst there is a data gap that widening cannot fix: it is written to `SLC/dates_no_burst_at_asf.txt`, removed from `SLC/` and added to `SLC/dates_unfixable_partial_swath.txt`, without widening or download rounds (e.g. HawaiiSenD87 20260418: one IW1 burst at ASF, no IW2).
+1. **Lon-only extension** — for the remaining dates, widen W and E only (lat unchanged) in steps of `0.02` deg up to `0.15` deg; re-fetch ASF listing; remove and re-run `burst2stack` for affected dates. Log: `SLC/burst2stack_lon_extension.log`. Final stacking extent: `SLC/extent_stack.txt`; when the widening fixed no date, it stays the extent from before the widening.
+2. **Azimuth trim / homogenize** — re-run `burst2stack` with `extent_final` for dates with inconsistent burst counts, and, only when the extent was extended in this run, for dates with extra azimuth bursts. Without an extension, dates listed in `SLC/dates_extra_azimuth_bursts.txt` are left as downloaded. A widening that fixed no date does not count as an extension, so one dropped date does not re-stack every other date.
 3. **Drop unfixable burst-count dates** — if a date is still listed in **`SLC/dates_inconsistent_burst_count.txt`** after homogenization (ASF has no additional bursts in the AOI), it is appended to **`SLC/dates_unfixable_partial_swath.txt`**, removed from **`SLC/`**, and logged in **`SLC/removed_bursts_missing.txt`** (e.g. `20260601 missing=inconsistent_burst_count`).
 4. **`check_file_size.py SLC`** — report any remaining burst-count outliers (warning only).
 

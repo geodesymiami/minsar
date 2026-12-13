@@ -514,13 +514,14 @@ print(polygon)
 # Re-fetch ASF burst listing with extended AOI polygon
 _refetch_listing_with_extended_aoi() {
     local polygon="$1"
+    local listing="${2:-$slc_dir/asf_burst_listing.txt}"
     echo "Re-fetching burst listing with extended AOI ..."
     if [[ $standalone_mode -eq 1 ]]; then
         asf_download.sh --processingLevel=BURST --relativeOrbit="$relative_orbit" \
             --intersectsWith="$polygon" --platform=SENTINEL-1A,SENTINEL-1B,SENTINEL-1C,SENTINEL-1D \
             --start="$start_date" --end="$end_date" --parallel="$parallel" --dir="$slc_dir" \
             "${exclude_season_opt[@]}" --print \
-            > "$slc_dir/asf_burst_listing.txt"
+            > "$listing"
     else
         first_line=$(grep 'asf_download' download_burst2safe.sh | head -1)
         mod_cmd=$(python3 -c "
@@ -531,7 +532,7 @@ out_path = sys.argv[3]
 new_line = re.sub(r\"--intersectsWith='[^']*'\", \"--intersectsWith='\" + poly + \"'\", line)
 new_line = re.sub(r'>[^\\s]+asf_burst_listing\\.txt', '>' + out_path, new_line)
 print(new_line)
-" "$first_line" "$polygon" "$slc_dir/asf_burst_listing.txt")
+" "$first_line" "$polygon" "$listing")
         if [[ -n "$exclude_season" ]]; then
             mod_cmd="$mod_cmd --exclude-season=$exclude_season"
         fi
@@ -678,6 +679,24 @@ _remove_dates_from_coverage_file() {
     done < "$file"
 }
 
+# Lines of the missing-subswath file whose missing IW has no burst of that date in LISTING
+_dates_without_asf_bursts() {
+    local missing_file="$1"
+    local listing="$2"
+    python3 -c "
+import re, sys
+listed = {}
+for line in open(sys.argv[2]):
+    m = re.match(r'(\d{4})-(\d{2})-(\d{2})T.*_IW([123])_', line)
+    if m:
+        listed.setdefault(''.join(m.group(1, 2, 3)), set()).add('IW' + m.group(4))
+for line in open(sys.argv[1]):
+    m = re.match(r'(\d{8})\s+missing=(\S+)', line)
+    if m and not set(m.group(2).split(',')) & listed.get(m.group(1), set()):
+        print(line.strip())
+" "$missing_file" "$listing"
+}
+
 _extract_coverage_dates() {
     local file="$1"
     [[ -f "$file" ]] || return 0
@@ -768,6 +787,23 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
         fi
     }
 
+    # A missing subswath that ASF does not have even in the widest box is a data gap: drop the
+    # date now, without widening or download rounds
+    asf_gap_lines=""
+    if [[ -s "$missing_subswath_file" && $skip_listing -eq 0 ]]; then
+        wide_polygon=$(_extend_extent_lon_only "$extent_orig" "$LON_EXTENSION_MAX" | tail -1)
+        wide_listing="$slc_dir/asf_burst_listing_widest.txt"
+        _refetch_listing_with_extended_aoi "$wide_polygon" "$wide_listing"
+        asf_gap_lines=$(_dates_without_asf_bursts "$missing_subswath_file" "$wide_listing")
+        if [[ -n "$asf_gap_lines" ]]; then
+            gap_file="$slc_dir/dates_no_burst_at_asf.txt"
+            echo "$asf_gap_lines" > "$gap_file"
+            _remove_dates_from_coverage_file "$gap_file" "no burst of the missing subswath at ASF; excluding from stack"
+            _run_coverage_check
+        fi
+    fi
+    mapfile -t widened_ymds < <(_extract_coverage_dates "$missing_subswath_file")
+
     total_lon_extension=0
     lon_iteration=0
     subswath_rerun="$slc_dir/run_burst2stack_subswath_rerun"
@@ -806,6 +842,7 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
         _run_coverage_check
     done
 
+    mapfile -t unfixed_ymds < <(_extract_coverage_dates "$missing_subswath_file")
     if [[ -s "$missing_subswath_file" ]]; then
         cp "$missing_subswath_file" "$unfixable_subswath_file"
         echo "Warning: partial subswath coverage remains after $lon_iteration lon extension(s). See $unfixable_subswath_file." >&2
@@ -813,6 +850,11 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
         _run_coverage_check
     elif [[ -f "$unfixable_subswath_file" ]]; then
         : > "$unfixable_subswath_file"
+    fi
+    [[ -n "$asf_gap_lines" ]] && echo "$asf_gap_lines" >> "$unfixable_subswath_file"
+    # Widening that fixed no date leaves the other dates as downloaded
+    if [[ ${#unfixed_ymds[@]} -eq ${#widened_ymds[@]} ]]; then
+        extent_stack="$extent"
     fi
 
     echo "$extent_stack" > "$slc_dir/extent_stack.txt"
