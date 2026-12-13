@@ -75,6 +75,40 @@ Not covered:
 - Projects without `memory_units.txt` (other sensors): bursts for topsStack, 8 for stripmap stacks, tasks per node from `num_threads` only.
 - MiaplPy job files (run files in `miaplpy*/network*/run_files`, rows with `memory_grid = subset` and `miaplpy_load_data`): units are the bursts of the stack and tasks per node come from the cores. The unwrap job is resized by `resize_miaplpy_unwrap_jobfiles.py` (420 bytes per pixel for snaphu, 120 for whirlwind, read from the run file).
 
+## Runs on one node
+
+Job scheme `singleJob_singleNode`: the whole run is one job on one node. `--single-node` selects it for `minsarApp.bash`, `minsarIsce3App.bash`, `run_minsar.bash` and `run_minsarIsce3.py` (it sets `JOB_SUBMISSION_SCHEME`); `--queue` keeps its meaning, the SLURM queue.
+
+| Where the command is given | What happens |
+|---|---|
+| login node, `--single-node` | the command line is submitted as one job (`submit_single_node_job.py`); the job file is `$SCRATCHDIR/<command>_<dataset>.job` |
+| login node, other scheme | step jobs, as before (`run_minsarIsce3.py` stops: it only runs on one node) |
+| compute node (ssh, idev, inside the one job) | runs on that node, never submits; the scheme is set whatever was asked for |
+
+```bash
+minsarApp.bash $TE/GalapagosSenD128.template --queue pvc --single-node
+minsarIsce3App.bash -1.03:0.15,-91.65:-90.9 Galapagos --flight-dir desc --queue pvc --single-node --walltime 24:00:00
+run_minsar.bash GalapagosSenD128 AlcedoSenD128 GalapagosSenA106 --queue pvc --single-node
+run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue pvc --single-node
+```
+
+**Walltime of the job.** `c_walltime` of the rows `minsarApp_singleNode` and `minsarIsce3App_singleNode` in `job_defaults.cfg`; for the two launchers times the number of datasets with an own stack (children on a parent's stack do not count). `--walltime HH:MM[:SS]` replaces it. Both are cut to `MAX_WALLTIME` of the queue.
+
+**Sizing.** A run inside the submitted job and a run after ssh to a node use the same code, so they are equally fast. On a compute node the cores, the memory and the queue are read from the node (`node_resources.py`: `scontrol show node`, the queue from the job on the node), not from `queues.cfg` or `--queue`. Each step still gets a job file, which is not submitted: it holds `LAUNCHER_PPN` and `OMP_NUM_THREADS` of the step. The local runner (`run_workflow.bash`, `run_isce3_workflow.bash`) runs that many tasks at once and starts the next task as soon as one ends. `--max-parallel` (`RUN_WORKFLOW_MAX_PARALLEL`) is an upper limit for ISCE2 and replaces the value for ISCE3.
+
+| | Unit of the memory | Depends on |
+|---|---|---|
+| ISCE2 steps on SLCs (`memory_grid = full`) | bursts | number of bursts |
+| ISCE2 steps on the final grid (`looks`: `filter_coherence`, `unwrap_*`) | bursts / (range looks x azimuth looks) | bursts and looks |
+| MiaplPy (`subset`) | MiaplPy subset in burst sizes | subset size |
+| COMPASS (`create_cslc`) | one burst per task: 7 GB, 3 threads | constant per task; tasks = bursts x dates |
+| dolphin phase linking | one burst per worker | bursts at once = min(bursts, cores / 4); strides and window change the time |
+| dolphin unwrap | stitched interferogram pixels x 420 bytes | AOI size and strides; whirlwind at most cores / 2 jobs (96 at once on 96 cores failed) |
+
+Tasks at once = `min(cores // num_threads, floor(0.9 * node memory / memory per task))`, with the memory per task of the section above.
+
+**Record.** Every run writes `walltimes_memory.log` into the `pic` directory that is uploaded (`mintpy_*/pic`, `miaplpy_*/network_*/pic`, `<dolphin dir>/pic`), also after a failed step (ISCE2: in the project directory). Header: `Chain` (ISCE2 or ISCE3), `Command`, `Host`, `Queue`, `Scheme`, `Backend` (local or slurm), `Cores`, `Node memory`, `Job`, `Total`, `Version`; ISCE3 also dates used and left out, strides, half window, unwrap method and dolphin workers. Steps run by the local runner get `Parallel` (tasks at once), `StepWall`, `Exit`, `PeakNodeMem` (MB) and `MeanLoad` of the node, sampled every 30 s into `run_NN_<step>.node_log`. A `MeanLoad` far below `Cores` shows a step that does not use the node. The launchers add one line per dataset with the path of its record to `$TE/log`.
+
 ## After a run: was the memory well used?
 
 ```

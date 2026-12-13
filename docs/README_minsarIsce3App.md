@@ -26,6 +26,16 @@ create_isce3_runfiles.py 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir d
 create_isce3_runfiles.py 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --start-date 20170101 --end-date 20211231
 ```
 
+## One job on one node
+
+```bash
+minsarIsce3App.bash 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --start-date 20220101 --end-date 20241212 --queue pvc --single-node
+minsarIsce3App.bash 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --start-date 20220101 --end-date 20241212 --queue pvc --single-node --walltime 24:00:00
+run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 AlcedoSenD128 --queue pvc --single-node
+```
+
+`--single-node` on a login node submits the command as one job; on a compute node the run is local and sized for that node (COMPASS tasks, dolphin workers, unwrap jobs). The resource record is `<dolphin dir>/pic/walltimes_memory.log`. Details: `README_memory.md`, "Runs on one node". `run_minsarIsce3.py --wall-time` is now `--walltime`, and `--queue` alone no longer submits a job.
+
 ## What the app passes to the generator
 
 | App command | Generator step args | Run files written | Then `run_isce3_workflow.bash run_files_isce3` |
