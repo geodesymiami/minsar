@@ -424,9 +424,9 @@ run_task_list() {
     local run_file="$1"
     local job_file="${2:-${run_file}.job}"
     local task
-    local pid
     local failed=0
-    local pids=()
+    local running=0
+    local task_index=0
     local n_parallel nthreads
 
     n_parallel="$(local_launcher_parallel "$job_file")"
@@ -442,6 +442,8 @@ run_task_list() {
             echo "$task"
             continue
         fi
+        task_index=$((task_index + 1))
+        export LAUNCHER_JID="$task_index"    # in the tasks' time_log names
         if [[ "$(basename "$run_file")" == *create_cslc* ]]; then
             (
                 export_sweets_pixi_gdal_proj
@@ -450,27 +452,53 @@ run_task_list() {
         else
             bash -c "$task" &
         fi
-        pids+=("$!")
-        if [[ "${#pids[@]}" -ge "$n_parallel" ]]; then
-            if ! wait "${pids[0]}"; then
-                failed=1
-            fi
-            pids=("${pids[@]:1}")
+        running=$((running + 1))
+        if [[ "$running" -ge "$n_parallel" ]]; then
+            wait -n || failed=1
+            running=$((running - 1))
             [[ "$failed" -eq 0 ]] || break
         fi
     done < "$run_file"
 
-    for pid in "${pids[@]}"; do
-        if ! wait "$pid"; then
-            failed=1
-        fi
+    while [[ "$running" -gt 0 ]]; do
+        wait -n || failed=1
+        running=$((running - 1))
     done
     return "$failed"
 }
 
 run_isce3_runfile() {
     unset GDAL_DRIVER_PATH GDAL_DATA PROJ_LIB PROJ_DATA
-    bash "$1"
+    /usr/bin/time -v -o "$1.time_log" bash "$1"
+}
+
+# Load and used memory of the node every 30 s, for walltimes_memory.log (summarize_resource_usage.py)
+sample_node() {
+    local node_log="$1"
+    while true; do
+        echo "$(date +%s) $(cut -d' ' -f1 /proc/loadavg) $(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf "%d", (t-a)/1024}' /proc/meminfo)" >> "$node_log"
+        sleep 30
+    done
+}
+
+# Runs "$@" with the node sampled into RUN_FILE.node_log
+with_node_log() {
+    local run_file="$1"
+    local parallel="$2"
+    local omp="$3"
+    shift 3
+    local node_log="${run_file}.node_log"
+    local sampler_pid status
+
+    echo "start $(date +%s) host $(hostname -s) queue ${QUEUENAME:-none} parallel $parallel omp ${omp:-0}" > "$node_log"
+    sample_node "$node_log" &
+    sampler_pid=$!
+    status=0
+    ( "$@" ) || status=$?
+    kill "$sampler_pid" 2>/dev/null || true
+    wait "$sampler_pid" 2>/dev/null || true
+    echo "end $(date +%s) status $status" >> "$node_log"
+    return "$status"
 }
 
 job_path_for_display() {
@@ -554,7 +582,7 @@ run_runfile_only_stage() {
     cd "$work_dir" || die "cannot cd to $work_dir"
     print_step_banner "Running:    $(basename "$run_file")"
     if [[ "$dry_run" != "true" ]]; then
-        run_isce3_runfile "$run_file" || die "step failed: ${stage_names[$index]}"
+        with_node_log "$run_file" 1 "${OMP_NUM_THREADS:-0}" run_isce3_runfile "$run_file" || die "step failed: ${stage_names[$index]}"
     fi
 }
 
@@ -571,12 +599,12 @@ run_local_stage() {
         run_file="${job_file%.job}"
         [[ -f "$run_file" ]] || die "run file not found: $run_file"
         print_step_banner "Running:    $(basename "$run_file")"
-        if job_uses_launcher "$job_file"; then
-            run_task_list "$run_file" "$job_file" || die "task list failed: $run_file"
+        if [[ "$dry_run" == "true" ]]; then
+            if job_uses_launcher "$job_file"; then run_task_list "$run_file" "$job_file"; fi
+        elif job_uses_launcher "$job_file"; then
+            with_node_log "$run_file" "$(local_launcher_parallel "$job_file")" "$(job_export_value "$job_file" OMP_NUM_THREADS || true)" run_task_list "$run_file" "$job_file" || die "task list failed: $run_file"
         else
-            if [[ "$dry_run" != "true" ]]; then
-                run_isce3_runfile "$run_file" || die "step failed: ${stage_names[$index]}"
-            fi
+            with_node_log "$run_file" 1 "${OMP_NUM_THREADS:-0}" run_isce3_runfile "$run_file" || die "step failed: ${stage_names[$index]}"
         fi
     done < <(jobs_for_step "$index")
     if [[ "$job_count" -eq 0 ]]; then
