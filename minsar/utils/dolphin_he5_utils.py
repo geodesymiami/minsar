@@ -1291,6 +1291,33 @@ def read_dolphin_unwrap_method(dataset_dir: Path, dolphin_dir: Path) -> str | No
     return None
 
 
+def _config_yx(text: str, key: str) -> tuple[int, int] | None:
+    """(y, x) integers of a dolphin config block such as strides: or half_window:."""
+    match = re.search(rf"^\s*{key}:\s*$", text, re.MULTILINE)
+    if not match:
+        return None
+    block = text[match.end():]
+    y_val = re.search(r"^\s*y:\s*(\d+)", block, re.MULTILINE)
+    x_val = re.search(r"^\s*x:\s*(\d+)", block, re.MULTILINE)
+    if not (y_val and x_val):
+        return None
+    return int(y_val.group(1)), int(x_val.group(1))
+
+
+def read_dolphin_window_strides(dataset_dir: Path, dolphin_dir: Path) -> str | None:
+    """<window az>-<window rg>_<stride az>-<stride rg> from the dolphin config YAML (full window = 2 * half + 1)."""
+    name = "dolphin_config.yaml" if dolphin_dir.name == "dolphin" else f"{dolphin_dir.name}_config.yaml"
+    for cfg in (dataset_dir / name, dolphin_dir / "dolphin_config.yaml"):
+        if not cfg.is_file():
+            continue
+        text = cfg.read_text(errors="replace")
+        half_window = _config_yx(text, "half_window")
+        strides = _config_yx(text, "strides")
+        if half_window and strides:
+            return f"{2 * half_window[0] + 1}-{2 * half_window[1] + 1}_{strides[0]}-{strides[1]}"
+    return None
+
+
 def populate_insarmaps_metadata(metadata, date_list, latitude, longitude, ref_row, ref_col):
     """Fill insarmaps-essential UNAVCO attributes without overwriting existing values."""
     dates_str = [
@@ -1579,6 +1606,9 @@ def build_metadata(
     metadata["mission"] = mission
     metadata["relative_orbit"] = int(relative_orbit)
     metadata["post_processing_method"] = method_name
+    window_strides = read_dolphin_window_strides(dataset_dir, dolphin_dir)
+    if window_strides:
+        metadata["post_processing_looks"] = window_strides
     metadata["PROCESSOR"] = processor
     metadata["ORBIT_DIRECTION"] = orbit_direction
     metadata["flight_direction"] = metadata.get("flight_direction") or flight
