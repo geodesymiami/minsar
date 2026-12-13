@@ -42,7 +42,13 @@ ROOT_CLOSE_TAG = "</Earth_Explorer_File>"
 ROOT_CLOSE_BYTES = b"</Earth_Explorer_File>"
 READ_CHUNK = 1 << 20  # 1 MiB
 
-ASF_BASE_URL = "https://s1qc.asf.alaska.edu"
+# Same source switch as run_download_orbits_asf.bash: SENTINEL_ORBIT_SOURCE = s3 (default) or s1qc.
+ORBIT_SOURCE_URLS = {
+    "s3": ("https://s1-orbits.s3.us-west-2.amazonaws.com/AUX_POEORB",
+           "https://s1-orbits.s3.us-west-2.amazonaws.com/AUX_RESORB"),
+    "s1qc": ("https://s1qc.asf.alaska.edu/aux_poeorb",
+             "https://s1qc.asf.alaska.edu/aux_resorb"),
+}
 DOWNLOAD_TIMEOUT = 180  # seconds
 
 
@@ -71,11 +77,15 @@ def classify_orbit(basename):
 
 
 def asf_url_for(basename):
-    """Return the ASF download URL for an orbit filename, or None if type unknown."""
+    """Return the download URL for an orbit filename, or None if type unknown."""
+    source = os.environ.get("SENTINEL_ORBIT_SOURCE", "s3")
+    if source not in ORBIT_SOURCE_URLS:
+        raise SystemExit("SENTINEL_ORBIT_SOURCE must be s3 or s1qc, got '{}'".format(source))
+    poe_url, res_url = ORBIT_SOURCE_URLS[source]
     if "POEORB" in basename:
-        return "{}/aux_poeorb/{}".format(ASF_BASE_URL, basename)
+        return "{}/{}".format(poe_url, basename)
     if "RESORB" in basename:
-        return "{}/aux_resorb/{}".format(ASF_BASE_URL, basename)
+        return "{}/{}".format(res_url, basename)
     return None
 
 
