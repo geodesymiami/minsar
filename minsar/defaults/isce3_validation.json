@@ -28,7 +28,7 @@
         "{DIR}/timeseries/*.he5"
       ],
       "ingest_insarmaps": [
-        "{DIR}/timeseries/JSON*/*.mbtiles"
+        "{DIR}/timeseries/JSON*/points.json"
       ],
       "disp_s1_process": [
         "disp_s1_produce/output_*/OPERA*.nc"
@@ -59,7 +59,7 @@
         "{DIR}/timeseries/*.he5"
       ],
       "ingest_insarmaps": [
-        "{DIR}/timeseries/JSON*/*.mbtiles"
+        "{DIR}/timeseries/JSON*/points.json"
       ],
       "disp_s1_process": [
         "disp_s1_produce/output_*/OPERA*.nc"
@@ -79,7 +79,7 @@
         "*.he5"
       ],
       "ingest_insarmaps": [
-        "JSON*/*.mbtiles"
+        "JSON*/points.json"
       ]
     }
   }
