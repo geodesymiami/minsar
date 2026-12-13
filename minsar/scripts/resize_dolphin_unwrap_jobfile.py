@@ -27,6 +27,8 @@ from minsar.utils.unwrap_memory import (
     mem_per_task_mib,
 )
 
+from minsar.utils.node_resources import node_resources
+
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -222,6 +224,9 @@ def compute_n_parallel_jobs(
         queue_info["cpus_per_node"],
         num_tiles=cpu_tile_parallelism,
     )
+    if method == "whirlwind":
+        # 96 jobs on 96 cores segfaulted, 37 ran; cause not known
+        n_jobs = min(n_jobs, max(1, queue_info["cpus_per_node"] // 2))
     return n_jobs, mem_mib
 
 
@@ -253,6 +258,11 @@ def main(iargs: list[str] | None = None) -> int:
         or "skx-dev"
     )
     queue_info = load_queue_row(queue_name)
+    node = node_resources()
+    if node["where"] == "compute_node":    # the step runs here: size for this node, not for the queue's row
+        queue_name = node["queue"] or queue_name
+        queue_info["cpus_per_node"] = int(node["cores"])
+        queue_info["mem_per_node_mb"] = int(node["memory_mb"])
     queue_info["queue"] = queue_name
 
     n_jobs, mem_mib = compute_n_parallel_jobs(

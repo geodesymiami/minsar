@@ -57,6 +57,8 @@ options:
                         disp-s1-reformat reference: NONE, POINT, MEDIAN, BORDER, HIGH_COHERENCE (Default: HIGH_COHERENCE)
   --backend BACKEND     auto, local, or slurm (Default: auto)
   --max-parallel N      override local launcher PPN (default: LAUNCHER_PPN from the job file)
+  --single-node         whole run as one job on one node (JOB_SUBMISSION_SCHEME=singleJob_singleNode)
+  --walltime HH:MM[:SS] walltime of that job (Default: minsarIsce3App_singleNode in job_defaults.cfg)
   --sleep SECS          sleep seconds before running
   --dry-run             print the generator plan without writing run files or submitting (an AOI run still writes the template)
   --no-run              write run/job files without starting run_isce3_workflow.bash
@@ -586,6 +588,10 @@ unset MINSAR_CLI_COMMAND_AOI
 invoke_dir="$(pwd -P)"
 export MINSAR_RUN_START_EPOCH="${MINSAR_RUN_START_EPOCH:-$(date +%s)}"
 
+if [[ "${1-}" != "-h" && "${1-}" != "--help" ]]; then
+    minsar_single_node_dispatch minsarIsce3App.bash minsarIsce3App_singleNode "$@"
+fi
+
 # AOI and NAME: minsarapp_aoi_entry.py writes the template in $TE, then reruns this script on it.
 if [[ -n "${1-}" && -n "${2-}" && "$1" != --* && "$1" != -h && ! -f "$1" && "$1" != *.template && "$2" != -* ]]; then
     export MINSAR_APP_BASH="${BASH_SOURCE[0]}"
@@ -633,6 +639,13 @@ while [[ $# -gt 0 ]]; do
             has_science=true
             cli_dolphin_dir="$2"
             gen_args+=("$1" "$2")
+            shift 2
+            ;;
+        --single-node)
+            shift
+            ;;
+        --walltime)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
             shift 2
             ;;
         --sleep)

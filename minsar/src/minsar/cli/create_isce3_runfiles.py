@@ -682,7 +682,7 @@ def _make_job_submit(project_dir: Path, run_dir: Path, queue: str, profile: Reso
         max(1, int(job.max_memory_per_node) // max(1, profile.memory_mb)),
     )
     job.email_notif = bool(os.getenv("NOTIFICATIONEMAIL"))
-    job.queue = queue
+    job.queue = job.queue_name    # the given queue; on a compute node in a one-node run, the node's queue
     return job
 
 

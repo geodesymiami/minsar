@@ -639,7 +639,7 @@ minsar_single_node_dispatch() {
     local datasets=0
     local command=("$app")
     local arg
-    local NODE_WHERE NODE_QUEUE
+    local NODE_WHERE="" NODE_QUEUE=""
 
     if [[ "${JOB_SUBMISSION_SCHEME:-}" == "singleJob_singleNode" ]]; then single_node=1; fi
     if [[ "${1-}" == *.template ]]; then
@@ -675,7 +675,7 @@ minsar_single_node_dispatch() {
     export JOB_SUBMISSION_SCHEME=singleJob_singleNode
     if [[ "$NODE_WHERE" != "login_node" ]]; then return 0; fi
 
-    local submit=(submit_single_node_job.py "${app%.*}_${name}" --walltime-row "$walltime_row" --queue "${queue:-$QUEUENAME}")
+    local submit=(submit_single_node_job.py "${app%.*}_${name}" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
     if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
     if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
     "${submit[@]}" -- "${command[@]}"
