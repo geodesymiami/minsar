@@ -1,0 +1,474 @@
+ISCE3 repositories: last 20 commits of upstream main, scottstanie develop-scott and mgovorcin ops; latest upstream tags.
+No develop-sara or similar: Sara Mirzaee (mirzaees) has feature branches and merges them into upstream main; Marin Govorcin (mgovorcin) has an 'ops' branch (2026-09-15) in opera-utils, dolphin, s1-reader and COMPASS.
+Rule used below, a split:
+- Front end (SAFE download, burst reading, COMPASS GSLCs): Scott's versions, as his sweets pins them (scottstanie/sweets main, s1-reader and COMPASS develop-scott). They carry the S1C/S1D fixes needed for 2026 data, and no OPERA release covers sweets.
+- Dolphin and opera-utils: the release tags OPERA production uses (dolphin v0.43.1, opera-utils v0.25.9, pinned by opera-adt/disp-s1 and opera-adt/disp-nisar main), so our results are comparable with OPERA DISP-S1 and DISP-NI.
+- Risk: Scott's sweets may need opera-utils or dolphin functions that exist only on develop-scott; then fall back to Scott's full set (develop-scott branches, dolphin 15d38c9).
+DISP-NI (NISAR displacement) is made by opera-adt/disp-nisar (tools/disp-nisar, local clone v0.3.1+10 from July; upstream main 2026-12-09, releases up to v0.3.1). NISAR GUNW interferograms come ready-made from ASF (JPL NISAR ISCE3 processing).
+Status 2026-12-12.
+
+################################################################################
+# opera-utils
+################################################################################
+RECOMMENDATION opera-utils: release v0.25.9 (opera-adt, 2026-10-07)
+- OPERA production pins this tag: opera-adt/disp-nisar main (DISP-NI, 2026-12-09) and opera-adt/disp-s1 main (DISP-S1) both install opera-utils v0.25.9 with dolphin v0.43.1. Using the same versions keeps our dolphin results comparable with OPERA's (B3, and NISAR with dolphin in B5).
+- A release tag is reproducible and can be recorded in setup/tested_versions.cfg; develop-scott moves with every commit and has no tags of its own.
+- Risk: Scott's sweets pins scottstanie develop-scott (v0.25.9 + 34 commits: high-level CSLC/NISAR/tropo functions). If sweets calls one of those, the pixi install or the first sweets run fails; then fall back to develop-scott.
+- Marin's ops (2026-09-15) is 18 commits behind main: no reason to use it.
+
+=== opera-adt/opera-utils main  (head 2026-10-21)
+2026-10-21 bcddad9 Marin Govorcin: Merge pull request #230 from mgovorcin:fix/cmr-umm-dropped-granules
+2026-10-21 bbe5383 mgovorcin: fix(nisar): verify CMR UMM-JSON results against atom-JSON
+2026-10-07 4125484 Sara Mirzaee: Merge pull request #225 from s-sasaki-earthsea-wizard/feature/nisar-gslc-wavelength
+2026-10-07 cd04786 Sara Mirzaee: Merge pull request #226 from opera-adt/dependabot/github_actions/actions/setup-python-7
+2026-10-07 306b7c3 Sara Mirzaee: Merge pull request #227 from opera-adt/fix/import-osr
+2026-10-07 af0f416 Sara Mirzaee: Merge pull request #228 from mirzaees/fix/lazy-rich-import
+2026-10-06 39c97d0 pre-commit-ci[bot]: [pre-commit.ci] auto fixes from pre-commit.com hooks
+2026-10-06 af52f13 Sara Mirzaee: Merge branch 'main' into fix/lazy-rich-import
+2026-10-06 9949b33 Sara Mirzaee: Merge pull request #203 from scottstanie/add-nisar-temp-creds
+2026-10-06 4043cd3 mirzaees: Fix warnings-as-errors breaks from aiohttp and affine deprecations
+2026-10-06 5414da9 mirzaees: Make rich an optional/lazy import in missing_data.py
+2026-07-29 1206dfd Scott Staniewicz: fix missing real import
+2026-07-29 a1405e1 Scott Staniewicz: Shadow `osr` import behind `HAS_GDAL` check for `_cslc.py`
+2026-07-20 fffd589 dependabot[bot]: Bump actions/setup-python from 6 to 7
+2026-07-17 ed7c19c pre-commit-ci[bot]: [pre-commit.ci] auto fixes from pre-commit.com hooks
+2026-07-18 720bca9 s-sasaki-earthsea-wizard: Add unit tests for NISAR GSLC wavelength readers
+2026-07-17 5365471 s-sasaki-earthsea-wizard: Add radar wavelength readers for NISAR GSLC products
+2026-06-04 97f77d9 Sara Mirzaee: Merge pull request #222 from mirzaees/dependencies
+2026-06-04 faf173a mirzaees: add aiohttp and s3fs to opera_utils dependancies
+2026-06-04 3c3c379 Sara Mirzaee: Merge pull request #221 from mirzaees/remote_urls
+
+=== scottstanie/opera-utils develop-scott  (head 2026-10-08)
+2026-10-08 97e3f15 Scott Staniewicz: Merge main into develop-scott, preserving NISAR orbit exports
+2026-10-08 2ba3439 Scott Staniewicz: Merge upstream/main, retaining shared NISAR metadata and wavelength reader
+2026-10-07 4125484 Sara Mirzaee: Merge pull request #225 from s-sasaki-earthsea-wizard/feature/nisar-gslc-wavelength
+2026-10-07 cd04786 Sara Mirzaee: Merge pull request #226 from opera-adt/dependabot/github_actions/actions/setup-python-7
+2026-10-07 306b7c3 Sara Mirzaee: Merge pull request #227 from opera-adt/fix/import-osr
+2026-10-07 af0f416 Sara Mirzaee: Merge pull request #228 from mirzaees/fix/lazy-rich-import
+2026-10-06 39c97d0 pre-commit-ci[bot]: [pre-commit.ci] auto fixes from pre-commit.com hooks
+2026-10-06 af52f13 Sara Mirzaee: Merge branch 'main' into fix/lazy-rich-import
+2026-10-06 9949b33 Sara Mirzaee: Merge pull request #203 from scottstanie/add-nisar-temp-creds
+2026-10-06 4043cd3 mirzaees: Fix warnings-as-errors breaks from aiohttp and affine deprecations
+2026-10-06 5414da9 mirzaees: Make rich an optional/lazy import in missing_data.py
+2026-09-12 f8dfd2f Scott Staniewicz: Merge pull request #5 from scottstanie/codex/nisar-wavelength
+2026-09-12 d964e13 pre-commit-ci[bot]: [pre-commit.ci] auto fixes from pre-commit.com hooks
+2026-09-12 06c2155 s-sasaki-earthsea-wizard: Add unit tests for NISAR GSLC wavelength readers
+2026-09-12 6ac6054 s-sasaki-earthsea-wizard: Add radar wavelength readers for NISAR GSLC products
+2026-08-04 8d3bd85 Scott Staniewicz: Merge branch 'no-mask-action' into develop-scott
+2026-08-04 be9fff8 Scott Staniewicz: limit mintpy fitting to chunks at a time
+2026-08-03 d19306a Scott Staniewicz: Add rich and fsspec, update mintpy LOS naming, fix `nan_policy`
+2026-07-29 1206dfd Scott Staniewicz: fix missing real import
+2026-07-29 a1405e1 Scott Staniewicz: Shadow `osr` import behind `HAS_GDAL` check for `_cslc.py`
+
+=== mgovorcin/opera-utils ops  (head 2026-09-15)
+2026-09-15 dff4b45 mgovorcin: nisar/_datasets: download from raw.githubusercontent, not the HTML page
+2026-09-15 51d5f7b mgovorcin: Whirlwind working-tree changes: NISAR datasets module and docs, 2026-09-15
+2026-06-04 97f77d9 Sara Mirzaee: Merge pull request #222 from mirzaees/dependencies
+2026-06-04 faf173a mirzaees: add aiohttp and s3fs to opera_utils dependancies
+2026-06-04 3c3c379 Sara Mirzaee: Merge pull request #221 from mirzaees/remote_urls
+2026-06-03 e89e593 Sara Mirzaee: add unit tests for missing functions
+2026-06-02 00ec89b mirzaees: Merge branch 'main' of https://github.com/opera-adt/opera-utils into remote_urls
+2026-06-02 70b044e Sara Mirzaee: Merge pull request #220 from mgovorcin/reapply-nisar-utilities
+2026-06-02 50d2793 mirzaees: fix grabbing geotransform and grid info for nisar
+2026-06-01 b66654c Sara Mirzaee: add a function to check for remote urls
+2026-05-29 b7b7cdb mirzaees: fix pre-commit
+2026-05-29 5192344 Sara Mirzaee: Merge pull request #219 from mgovorcin/main
+2026-05-28 a43ca48 pre-commit-ci[bot]: [pre-commit.ci] auto fixes from pre-commit.com hooks
+2026-05-28 63d0346 mgovorcin: Add NISAR geometry, mask, and tropo match utilities
+2026-05-28 759e363 pre-commit-ci[bot]: [pre-commit.ci] auto fixes from pre-commit.com hooks
+2026-05-28 2c9a3a5 mgovorcin: improve runtime of mask_nodata
+2026-04-23 19d2701 Sara Mirzaee: Revert "Add NISAR geometry, mask, and tropo match utilities"
+2026-04-20 5a60b44 mgovorcin: Add NISAR geometry, mask, and tropo match utilities
+2026-04-14 a6b90b5 Sara Mirzaee: Merge pull request #217 from mirzaees/rebase_multiprocessing
+2026-04-08 16410f4 Sara Mirzaee: Merge pull request #216 from opera-adt/dependabot/github_actions/mamba-org/setup-micromamba-3
+
+=== opera-adt/opera-utils latest tags: v0.25.5 v0.25.6 v0.25.7 v0.25.8 v0.25.9 
+
+################################################################################
+# dolphin
+################################################################################
+RECOMMENDATION dolphin: release v0.43.1 (isce-framework, 2026-12-08)
+- OPERA production pins this tag: disp-nisar main (DISP-NI) and disp-s1 main (DISP-S1) both install dolphin v0.43.1. Same dolphin as OPERA means comparable products (B3, B5).
+- Latest release; requires opera-utils>=0.25.9, which the recommended opera-utils tag satisfies.
+- A tag is reproducible; scottstanie develop-scott is isce-framework main plus ~104 unreleased commits and lacks the last 10 commits of main (v0.43.x).
+- Scott's sweets main locks dolphin to develop-scott commit 15d38c9, the combination he tested. Fallback if v0.43.1 does not work with sweets.
+- Marin's ops (similarity, Zarr reads) is 18 commits behind main and unreleased.
+
+=== isce-framework/dolphin main  (head 2026-12-08)
+2026-12-08 ff61570 Sara Mirzaee: Fix correlation files misaligned with ifgs when resuming unwrap.run (#758)
+2026-12-08 d60ec14 Sara Mirzaee: Fix ionosphere/geometry grid mismatch for frames crossing UTM zones (#757)
+2026-11-16 66f4f6c Marin Govorcin: Compressed SLCs in manual-index (forward) networks (#744)
+2026-11-12 27cf768 Marin Govorcin: Fix NaN and bias in perpendicular baseline near zero (#754)
+2026-11-12 cefc2dc Scott Staniewicz: Mask phase estimates without covariance support (#751)
+2026-10-27 6edd7e1 Sara Mirzaee: Fix phase linking reference (#750)
+2026-10-27 57de9f2 Sara Mirzaee: Revert "Compressed slc forward (#745)" (#749)
+2026-10-24 fa19d0a Sara Mirzaee: Compressed slc forward (#745)
+2026-10-13 83d3077 dependabot[bot]: Bump actions/setup-python (#737)
+2026-10-08 0323ce9 Sara Mirzaee: Update opera-utils version to 0.25.9 (#746)
+2026-10-08 8632d9f Scott Staniewicz: Add opt-in integer LAD inversion with shared-threshold rounding (#743)
+2026-10-08 7a87490 Scott Staniewicz: unwrap(whirlwind): expose the options added since the backend landed (#742)
+2026-10-08 0e54ab8 Scott Staniewicz: Add Gaussian multilooking option for phase linking (#734)
+2026-10-08 93526b1 Scott Staniewicz: fix(utils): correct nomask check in take_looks (#733)
+2026-10-08 6eb6283 Scott Staniewicz: fix(yaml_model): robust anyOf/oneOf handling in schema comments (#732)
+2026-10-08 7187cfe Scott Staniewicz: fix(io): use multiprocessing for repack_rasters (#731)
+2026-10-08 fb4270b Scott Staniewicz: Add regression tests for goldstein edge handling (#730)
+2026-10-08 c1ef8e2 Scott Staniewicz: Fix/propagate cslc date fmt to ministack (#710)
+2026-06-30 c2f7c24 dependabot[bot]: Bump the actions group across 1 directory with 3 updates (#728)
+2026-06-30 0d4cc93 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#726)
+
+=== scottstanie/dolphin develop-scott  (head 2026-10-08)
+2026-10-08 15d38c9 Scott Staniewicz: Merge upstream/main into develop-scott
+2026-10-08 8632d9f Scott Staniewicz: Add opt-in integer LAD inversion with shared-threshold rounding (#743)
+2026-10-08 7a87490 Scott Staniewicz: unwrap(whirlwind): expose the options added since the backend landed (#742)
+2026-10-08 0e54ab8 Scott Staniewicz: Add Gaussian multilooking option for phase linking (#734)
+2026-10-08 93526b1 Scott Staniewicz: fix(utils): correct nomask check in take_looks (#733)
+2026-10-08 6eb6283 Scott Staniewicz: fix(yaml_model): robust anyOf/oneOf handling in schema comments (#732)
+2026-10-08 7187cfe Scott Staniewicz: fix(io): use multiprocessing for repack_rasters (#731)
+2026-10-08 fb4270b Scott Staniewicz: Add regression tests for goldstein edge handling (#730)
+2026-10-08 c1ef8e2 Scott Staniewicz: Fix/propagate cslc date fmt to ministack (#710)
+2026-10-05 c1eaa99 Scott Staniewicz: Merge pull request #10 from scottstanie/ww-connect-gaps
+2026-09-11 3f456b4 Scott Staniewicz: unwrap(whirlwind): expose connect_gaps
+2026-08-18 293728c Scott Staniewicz: Merge pull request #9 from scottstanie/codex/fix-jax-crlb-solve-warning
+2026-08-07 b5e4908 Scott Staniewicz: test(phase_link): compare equivalent large CRLB solves
+2026-08-07 b2a17d3 Scott Staniewicz: fix(phase_link): avoid deprecated batched CRLB solves
+2026-07-24 c9f6c10 Scott Staniewicz: unwrap(whirlwind): match ww 0.8.0 conncomp defaults
+2026-07-15 d663c79 Scott Staniewicz: unwrap(whirlwind): use ww's internal goldstein/interp, not dolphin's
+2026-07-15 d65659f Scott Staniewicz: unwrap(whirlwind): expose bridge + solve_min_coherence
+2026-07-15 b631d40 Scott Staniewicz: unwrap: remove spurs unwrapper (superseded by whirlwind)
+2026-07-15 6de1ca2 Scott Staniewicz: Merge upstream/main into develop-scott
+2026-06-30 c2f7c24 dependabot[bot]: Bump the actions group across 1 directory with 3 updates (#728)
+
+=== mgovorcin/dolphin ops  (head 2026-09-15)
+2026-09-15 2bd04ed mgovorcin: Merge branch 'feature/similarity-radius' into ops
+2026-09-15 290b46c mgovorcin: Test the per-epoch similarity outputs
+2026-09-15 f188322 mgovorcin: Merge branch 'fix/cusolver-skip-if-exists' into ops
+2026-09-15 ac590f9 mgovorcin: Drop the similarity_search_radius passthrough from this branch
+2026-09-15 e86bf37 mgovorcin: Merge branch 'feature/zarr-stack' into ops
+2026-09-15 882bf8a mgovorcin: Use ZarrStackSlice for ministack reads when available
+2026-09-15 9c2696c mgovorcin: single: actually apply similarity_search_radius per ministack
+2026-09-15 afca419 mgovorcin: Add per-date phase similarity and configurable search radius
+2026-09-15 1a3596c mgovorcin: Catch ValueError from JAX cuSolver in phase linking; add skip_if_exists to create_ps
+2026-06-30 c2f7c24 dependabot[bot]: Bump the actions group across 1 directory with 3 updates (#728)
+2026-06-30 0d4cc93 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#726)
+2026-06-15 2cbe461 Sara Mirzaee: skip stitching compressed slc if already done (#725)
+2026-06-09 a9ad57c Sara Mirzaee: Stitch compressed slcs (#723)
+2026-06-09 053f3ec Sara Mirzaee: Update whirlwind for latest changes (#722)
+2026-06-09 2806449 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#714)
+2026-06-04 b4ff5f2 Sara Mirzaee: Remote urls (#720)
+2026-06-04 1ee2ee0 Scott Staniewicz: Remove outdated `single-reference` doc from `InterferogramNetwork` (#719)
+2026-06-01 7a59f71 Marin Govorcin: Add NISAR azimuth-block splitting for parallel full-frame processing (#717)
+2026-04-30 5edd4e7 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#711)
+2026-04-22 f95a22b pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#709)
+
+=== isce-framework/dolphin latest tags: v0.42.7 v0.42.8 v0.42.9 v0.43.0 v0.43.1 
+
+################################################################################
+# s1-reader
+################################################################################
+RECOMMENDATION s1-reader: scottstanie/s1-reader develop-scott, updated to its head (2026-11-03)
+- sweets pins this branch; it is the most recently maintained of all (S1C/S1D orbit handling, June 2026 S1C/S1D orbit alignment).
+- Galapagos 2026 data are S1A and S1D, so the S1D handling matters.
+- Our clone is at 2026-02-26: pull it before installing.
+- opera-adt main (last commit 2026-07-08) has little that develop-scott lacks; Marin's ops adds stripmap/EOPF-zarr readers we don't need.
+
+=== opera-adt/s1-reader main  (head 2026-07-08)
+2026-07-08 5a78c32 Jungkyo Jung: update version for s1d (#154)
+2026-07-07 5c093a5 Marin Govorcin: Add Sentinel-1D (S1D) support (#151)
+2025-05-01 f1c8aa3 Seongsu Jeong: bump version from `0.2.4->0.2.5` (#147)
+2025-04-29 3c8b8bb Scott Staniewicz: Fix .git-blame-ignore-revs for squashed commit hash (#145)
+2025-04-11 0cc6551 Scott Staniewicz: Set S1C relative orbit offset to 172 (#144)
+2025-04-11 deb0eb8 Scott Staniewicz: Fix `s1_orbit` to use ASF S3 orbit source (#142)
+2025-03-26 a6d775f Scott Staniewicz: Add `black` formatter to `pre-commit` (#143)
+2024-03-13 bb585c7 Gustavo H. X. Shiroma: Read average azimuth pixel spacing from S1 annotation files (#140)
+2024-01-09 30c42c6 Scott Staniewicz: remove cgi from _download_orbit_file (#139)
+2023-09-21 1b25c05 Seongsu Jeong: Patch for "no polynomial" case for azimuth FM rate mitigation & handling the burst without burst polygon (
+2023-09-08 b5e20e0 Seongsu Jeong: Option to concatenate RESORB file (#133)
+2023-08-23 3287584 Scott Staniewicz: bump version to 0.2.1 (#129)
+2023-08-23 3e0931d Scott Staniewicz: remove importlib_resources from `install_requires` (#126)
+2023-08-18 6a08ba4 Scott Staniewicz: try/except the RFI loading (#128)
+2023-07-27 559f026 Scott Staniewicz: Release updates (#125)
+2023-07-25 752c711 Seongsu Jeong: Correction of ascending node crossing time  (ANX time) (#121)
+2023-07-23 4a3a023 Scott Staniewicz: Make the RFI data loading optional (#119)
+2023-05-10 ed16185 Seongsu Jeong: 0.1.6 -> 0.1.7 (#116)
+2023-05-10 1aea1bf Scott Staniewicz: support python 3.8 by using future.__annotations__ (#111)
+2023-05-10 3065cc8 Seongsu Jeong: RFI reader and miscellaneous metadata reader for CARD-NRB compliance (#97)
+
+=== scottstanie/s1-reader develop-scott  (head 2026-11-03)
+2026-11-03 7bf3758 Scott Staniewicz: Merge branch 'main' into develop-scott
+2026-07-08 5a78c32 Jungkyo Jung: update version for s1d (#154)
+2026-07-07 5c093a5 Marin Govorcin: Add Sentinel-1D (S1D) support (#151)
+2026-02-26 b3fb4a9 Scott Staniewicz: Merge branch 'fix/numpy2-polyfit-scalar' into develop-scott
+2026-02-26 71764ef Scott Staniewicz: Fix numpy >= 2.0 TypeError in polyfit chi-squared print
+2026-01-28 f4b04ac Scott Staniewicz: Add exception for `burst2safe` outputs
+2025-09-30 2eebbe4 Scott Staniewicz: First pass at adding stripmap mode reader
+2025-05-01 f1c8aa3 Seongsu Jeong: bump version from `0.2.4->0.2.5` (#147)
+2025-04-29 3c8b8bb Scott Staniewicz: Fix .git-blame-ignore-revs for squashed commit hash (#145)
+2025-04-11 0cc6551 Scott Staniewicz: Set S1C relative orbit offset to 172 (#144)
+2025-04-11 deb0eb8 Scott Staniewicz: Fix `s1_orbit` to use ASF S3 orbit source (#142)
+2025-03-26 a6d775f Scott Staniewicz: Add `black` formatter to `pre-commit` (#143)
+2024-03-13 bb585c7 Gustavo H. X. Shiroma: Read average azimuth pixel spacing from S1 annotation files (#140)
+2024-01-09 30c42c6 Scott Staniewicz: remove cgi from _download_orbit_file (#139)
+2023-09-21 1b25c05 Seongsu Jeong: Patch for "no polynomial" case for azimuth FM rate mitigation & handling the burst without burst polygon (
+2023-09-08 b5e20e0 Seongsu Jeong: Option to concatenate RESORB file (#133)
+2023-08-23 3287584 Scott Staniewicz: bump version to 0.2.1 (#129)
+2023-08-23 3e0931d Scott Staniewicz: remove importlib_resources from `install_requires` (#126)
+2023-08-18 6a08ba4 Scott Staniewicz: try/except the RFI loading (#128)
+2023-07-27 559f026 Scott Staniewicz: Release updates (#125)
+
+=== mgovorcin/s1-reader ops  (head 2026-09-15)
+2026-09-15 d15ae3f mgovorcin: Merge branches 'feature/stripmap' and 'feature/eopf-zarr' into ops
+2026-07-27 9f6d193 mgovorcin: add import check for zarr
+2026-07-27 651a12e mgovorcin: Export load_bursts_from_zarr from s1reader package
+2026-07-27 183e7fd mgovorcin: Add standalone SAFE vs EOPF zarr field comparison script
+2026-07-27 e86e3f6 mgovorcin: add fixes to sentinel1_zarr reader
+2026-07-27 fa40fac mgovorcin: Add EOPF-CPM zarr reader (s1_reader_zarr) and S1D fixes
+2026-07-27 aeafc9d mgovorcin: add stripmap support
+2026-07-08 5a78c32 Jungkyo Jung: update version for s1d (#154)
+2026-07-07 5c093a5 Marin Govorcin: Add Sentinel-1D (S1D) support (#151)
+2025-05-01 f1c8aa3 Seongsu Jeong: bump version from `0.2.4->0.2.5` (#147)
+2025-04-29 3c8b8bb Scott Staniewicz: Fix .git-blame-ignore-revs for squashed commit hash (#145)
+2025-04-11 0cc6551 Scott Staniewicz: Set S1C relative orbit offset to 172 (#144)
+2025-04-11 deb0eb8 Scott Staniewicz: Fix `s1_orbit` to use ASF S3 orbit source (#142)
+2025-03-26 a6d775f Scott Staniewicz: Add `black` formatter to `pre-commit` (#143)
+2024-03-13 bb585c7 Gustavo H. X. Shiroma: Read average azimuth pixel spacing from S1 annotation files (#140)
+2024-01-09 30c42c6 Scott Staniewicz: remove cgi from _download_orbit_file (#139)
+2023-09-21 1b25c05 Seongsu Jeong: Patch for "no polynomial" case for azimuth FM rate mitigation & handling the burst without burst polygon (
+2023-09-08 b5e20e0 Seongsu Jeong: Option to concatenate RESORB file (#133)
+2023-08-23 3287584 Scott Staniewicz: bump version to 0.2.1 (#129)
+2023-08-23 3e0931d Scott Staniewicz: remove importlib_resources from `install_requires` (#126)
+
+=== opera-adt/s1-reader latest tags: v0.2.2 v0.2.3 v0.2.4 v0.2.5 v0.2.6 
+
+################################################################################
+# COMPASS
+################################################################################
+RECOMMENDATION COMPASS: scottstanie/COMPASS develop-scott for now (head 2026-04-10)
+- sweets pins this branch; its 3 own commits are the numpy 2 fixes (np.string_/np.unicode_) that opera-adt COMPASS lacked.
+- It is stale: opera-adt main (v0.5.7, 2026-11-05) has 5 commits not in it, incl. S1C/S1D support in the CSLC staging scripts (#242) and searching beyond S1A/B in s1_geocode_stack (#240).
+- Risk for 2026 data (S1A + S1D): if create_cslc fails or skips S1D dates, switch to opera-adt main (check that it has the numpy 2 fixes) or merge main into develop-scott locally.
+- Marin's ops adds the azimuth_time_offset correction and OPERA DEM v1.1 default; interesting for accuracy, not needed for B1.
+
+=== opera-adt/COMPASS main  (head 2026-11-05)
+2026-11-05 20c1829 Marin Govorcin: feat(scripts): stage the OPERA DEM v1.1 by default in stage_cslc_inputs.py (#247)
+2026-10-30 b2a917f Marin Govorcin: chore: exclude tests from Codacy's Bandit analysis (#248)
+2026-07-23 5bdef5e Marin Govorcin: Add CSLC-S1 staging/run scripts, S1C/S1D support, 0.5.7 (#242)
+2026-07-22 dd99dca Scott Staniewicz: Search for more than S1 A/B in `s1_geocode_stack` (#240)
+2026-07-08 d9f5a5c pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#235)
+2025-08-29 8217bab Seongsu Jeong: Tec ionex downloader update (#236)
+2025-05-02 487c7eb Seongsu Jeong: Let `iono.download_ionex` to download the IONEX file with new file name format (#220)
+2025-04-10 4b18207 Seongsu Jeong: Fix intermediate raster format (#230)
+2025-01-28 ad3929c Scott Staniewicz: Add `libgdal-netcdf` and `libgdal-hdf5` to `environment.yml` (#231)
+2024-12-16 a9c88b5 Scott Staniewicz: Remove pre-alpha from README.md (#225)
+2024-12-16 d586f0b pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#221)
+2024-12-16 743fe6d mfangaritav: Fixing typos for `s1_cslc_radar` and `s1_resample` (#224)
+2024-03-15 16a3c1d Seongsu Jeong: Patch release 240315 (#219)
+2023-10-13 c9ca4ef Seongsu Jeong: Additional fix for 3rd final point release (#215)
+2023-10-13 f879b2a Seongsu Jeong: Add azimuth FM rate into azimuth timing correction LUT (#214)
+2023-10-05 bacf177 Seongsu Jeong: Missing polygon, fake jpeg, and turning off azimuth FM rate (#212)
+2023-10-05 3f2e9d8 Seongsu Jeong: bump the version for the final point 2nd delivery (#213)
+2023-09-21 99fcd7c Seongsu Jeong: install s1-reader from source code when building Docker; specfile adjustment (#211)
+2023-09-11 5bc1a53 Seongsu Jeong: Docker image preparation for final point release (#209)
+2023-08-30 1428feb Seongsu Jeong: Preparation for final delivery (#205)
+
+=== scottstanie/COMPASS develop-scott  (head 2026-04-10)
+2026-04-10 18297ff Scott Staniewicz: Merge branch 'patch-S1AB' into develop-scott
+2026-04-10 99d907f Scott Staniewicz: Search for more than S1 A/B in `s1_geocode_stack`
+2026-04-10 a91a9aa Scott Staniewicz: Replace np.string_/np.unicode_ with np.bytes_/np.str_ for numpy 2
+2025-08-29 8217bab Seongsu Jeong: Tec ionex downloader update (#236)
+2025-05-02 487c7eb Seongsu Jeong: Let `iono.download_ionex` to download the IONEX file with new file name format (#220)
+2025-04-10 4b18207 Seongsu Jeong: Fix intermediate raster format (#230)
+2025-01-28 ad3929c Scott Staniewicz: Add `libgdal-netcdf` and `libgdal-hdf5` to `environment.yml` (#231)
+2024-12-16 a9c88b5 Scott Staniewicz: Remove pre-alpha from README.md (#225)
+2024-12-16 d586f0b pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#221)
+2024-12-16 743fe6d mfangaritav: Fixing typos for `s1_cslc_radar` and `s1_resample` (#224)
+2024-03-15 16a3c1d Seongsu Jeong: Patch release 240315 (#219)
+2023-10-13 c9ca4ef Seongsu Jeong: Additional fix for 3rd final point release (#215)
+2023-10-13 f879b2a Seongsu Jeong: Add azimuth FM rate into azimuth timing correction LUT (#214)
+2023-10-05 bacf177 Seongsu Jeong: Missing polygon, fake jpeg, and turning off azimuth FM rate (#212)
+2023-10-05 3f2e9d8 Seongsu Jeong: bump the version for the final point 2nd delivery (#213)
+2023-09-21 99fcd7c Seongsu Jeong: install s1-reader from source code when building Docker; specfile adjustment (#211)
+2023-09-11 5bc1a53 Seongsu Jeong: Docker image preparation for final point release (#209)
+2023-08-30 1428feb Seongsu Jeong: Preparation for final delivery (#205)
+2023-08-25 998e203 Seongsu Jeong: pixel count for the pixel classification in QA (#204)
+2023-08-24 2471107 vbrancat: Fix inconsistencies between generated product and product specifications (#200)
+
+=== mgovorcin/COMPASS ops  (head 2026-09-15)
+2026-09-15 77dbd85 mgovorcin: Test the constant azimuth-time offset
+2026-09-15 058bd35 mgovorcin: Honour azimuth_time_offset when the model correction LUTs are disabled
+2026-08-19 4dcdc8c mgovorcin: Default stage_cslc_inputs.py's DEM to OPERA DEM v1.1
+2026-08-18 771bc4a mgovorcin: Add azimuth_time_offset correction and scripts to apply it
+2026-07-23 5bdef5e Marin Govorcin: Add CSLC-S1 staging/run scripts, S1C/S1D support, 0.5.7 (#242)
+2026-07-22 dd99dca Scott Staniewicz: Search for more than S1 A/B in `s1_geocode_stack` (#240)
+2026-07-08 d9f5a5c pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#235)
+2025-08-29 8217bab Seongsu Jeong: Tec ionex downloader update (#236)
+2025-05-02 487c7eb Seongsu Jeong: Let `iono.download_ionex` to download the IONEX file with new file name format (#220)
+2025-04-10 4b18207 Seongsu Jeong: Fix intermediate raster format (#230)
+2025-01-28 ad3929c Scott Staniewicz: Add `libgdal-netcdf` and `libgdal-hdf5` to `environment.yml` (#231)
+2024-12-16 a9c88b5 Scott Staniewicz: Remove pre-alpha from README.md (#225)
+2024-12-16 d586f0b pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#221)
+2024-12-16 743fe6d mfangaritav: Fixing typos for `s1_cslc_radar` and `s1_resample` (#224)
+2024-03-15 16a3c1d Seongsu Jeong: Patch release 240315 (#219)
+2023-10-13 c9ca4ef Seongsu Jeong: Additional fix for 3rd final point release (#215)
+2023-10-13 f879b2a Seongsu Jeong: Add azimuth FM rate into azimuth timing correction LUT (#214)
+2023-10-05 bacf177 Seongsu Jeong: Missing polygon, fake jpeg, and turning off azimuth FM rate (#212)
+2023-10-05 3f2e9d8 Seongsu Jeong: bump the version for the final point 2nd delivery (#213)
+2023-09-21 99fcd7c Seongsu Jeong: install s1-reader from source code when building Docker; specfile adjustment (#211)
+
+=== opera-adt/COMPASS latest tags: v0.5.3 v0.5.4 v0.5.5 v0.5.6 v0.5.7 
+
+################################################################################
+# spurt
+################################################################################
+RECOMMENDATION spurt: scottstanie/spurt develop-scott (head 2026-04-29)
+- sweets pins it; the pin comment says it is significantly ahead of isce-framework/spurt in performance.
+- Only used when the unwrapping method is spurt (temporal unwrapping); the B1 default is snaphu, so it barely matters now.
+- No newer commits on either branch since April.
+
+=== isce-framework/spurt main  (head 2026-04-24)
+2026-04-24 4be99de Scott Staniewicz: Merge pull request #96 from isce-framework/dependabot/github_actions/actions-76468cb07f
+2026-04-24 ce8ccbc Scott Staniewicz: Merge pull request #95 from isce-framework/pre-commit-ci-update-config
+2026-04-20 a994e94 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2025-11-21 c82a6d6 dependabot[bot]: Bump actions/checkout from 5 to 6 in the actions group
+2025-09-22 fc52234 Scott Staniewicz: Merge pull request #94 from isce-framework/pre-commit-ci-update-config
+2025-09-22 d370e65 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2025-09-08 b0eebe1 Scott Staniewicz: Merge pull request #93 from isce-framework/pre-commit-ci-update-config
+2025-09-08 bfd82d7 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2025-09-04 fb854cb Scott Staniewicz: Merge pull request #92 from isce-framework/dependabot/github_actions/actions-1cc54e3a68
+2025-09-04 0acc988 dependabot[bot]: Bump actions/setup-python from 5 to 6 in the actions group
+2025-09-01 e4e8aeb Scott Staniewicz: Merge pull request #91 from isce-framework/pre-commit-ci-update-config
+2025-09-01 9adb523 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2025-08-25 b4481de Scott Staniewicz: Merge pull request #90 from isce-framework/pre-commit-ci-update-config
+2025-08-25 5fe0f7e pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2025-08-19 9bbab66 Scott Staniewicz: Merge pull request #88 from isce-framework/dependabot/github_actions/actions-a331d3ec2d
+2025-08-19 b632a36 dependabot[bot]: Bump actions/checkout from 4 to 5 in the actions group
+2025-08-18 828c769 Scott Staniewicz: Merge pull request #89 from isce-framework/pre-commit-ci-update-config
+2025-08-18 81dedb9 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2025-08-11 cb5efaf Scott Staniewicz: Merge pull request #87 from isce-framework/pre-commit-ci-update-config
+2025-08-11 e04b1bf pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+
+=== scottstanie/spurt develop-scott  (head 2026-04-29)
+2026-04-29 e0531bc Scott Staniewicz: Add --date-fmt CLI flag for time-of-day in SLC filenames
+2026-03-12 5adae52 Scott Staniewicz: Skip link param raster writing when outputs already exist
+2026-03-12 69efdf9 Scott Staniewicz: fix loading for other formats
+2026-02-23 a8b29fa Scott Staniewicz: Fix multiprocessing memory explosion on macOS
+2026-02-20 3bc8211 Scott Staniewicz: clarify logging
+2026-02-20 ff1dd36 Scott Staniewicz: First round of performance improve
+2026-02-20 85c84b2 Scott Staniewicz: Merge branch 'claude/review-dem-error-formula-31Ted' into add-dem-error
+2026-02-20 b48ca72 Scott Staniewicz: Allow other check, add tests
+2026-02-20 7370e0b Scott Staniewicz: redo baseline CSV read for flexibility
+2026-02-20 702f0ef Claude: Replace scipy.optimize.brute with vectorized grid search
+2026-02-20 42486ad Claude: Fix DEM error sensitivity: use sin(theta) instead of cos(theta)
+2026-02-19 2510cb8 Scott Staniewicz: Rename incidence angle to look angle, remove unnecessary properties
+2026-02-19 3900992 Scott Staniewicz: Add DEM error theory page, tutorial notebook, and fix pre-commit issues
+2026-02-19 e1894cc Scott Staniewicz: Refactor to better test link param integration, refactor baseline warning
+2026-02-17 d2214a9 Scott Staniewicz: Force lsqr float64
+2026-02-17 4d8ab19 Scott Staniewicz: restore model after flattening
+2026-02-17 930abb7 Scott Staniewicz: more attempts to bound search and make demo work
+2026-02-17 d950d54 Scott Staniewicz: More work setting up DEM error estimation as a default feature
+2026-01-20 8a68903 Scott Staniewicz: clarify comments and add failing test
+2026-01-19 9dc899b Scott Staniewicz: First pass at adding dem error/velocity estimation per link
+
+=== isce-framework/spurt latest tags: v0.1.0 v0.1.1 
+
+################################################################################
+# sweets
+################################################################################
+RECOMMENDATION sweets: scottstanie/sweets main (2026-10-09), not isce-framework/sweets
+- Scott's fork main is 18 commits ahead of isce-framework/sweets main (last commit 2026-06-08), behind 0.
+- Those commits matter for 2026 Galapagos data (S1A + S1D): LocalSafeSearch includes S1C/S1D, an S1C/D fix, dropping bad S1 dates of May 2025, more burst2safe retries, whirlwind unwrapping as default, option to skip water masking.
+- Its pyproject pins all forks to develop-scott and its pixi.lock locks dolphin to develop-scott 15d38c9; with the split, dolphin and opera-utils are overridden to the OPERA release tags (as the MinSAR install script already overrides them with local path pins).
+- Keep MinSAR's install-time patches (local path pins, --burst-ids); check they still apply to this version.
+
+=== isce-framework/sweets main  (head 2026-06-08)
+2026-06-08 8e51d7c Scott Staniewicz: Merge pull request #153 from isce-framework/pre-commit-ci-update-config
+2026-06-08 401f44f pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2026-06-03 418b705 Scott Staniewicz: Merge pull request #150 from isce-framework/pre-commit-ci-update-config
+2026-06-01 3a24acb pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2026-05-20 bff9a50 Scott Staniewicz: Merge pull request #148 from isce-framework/fix/dolphin-defaults
+2026-05-20 f438854 Scott Staniewicz: Update default parameters in _dolphin.py
+2026-05-20 b8445b8 Scott Staniewicz: Merge pull request #147 from scottstanie/main
+2026-05-20 0595cbf Scott Staniewicz: Merge pull request #144 from scottstanie/fix-notebook-asyncio-run
+2026-05-20 8c3514d Scott Staniewicz: Merge pull request #145 from scottstanie/feat-gpu-availability-fallback
+2026-05-20 9023d83 Scott Staniewicz: Merge pull request #1 from scottstanie/claude/fix-sweets-window-params-U6KPT
+2026-05-20 1520568 Claude: fix(dolphin): swap default half_window to (5, 11) for (y, x) order
+2026-05-19 3b5d6a9 Scott Staniewicz: feat(geocode): downgrade gpu_enabled to CPU when isce3 has no CUDA
+2026-05-19 1b7fe58 Scott Staniewicz: fix(download): run burst2stack off a running event loop
+2026-05-18 3d1f717 Scott Staniewicz: Merge pull request #143 from isce-framework/pre-commit-ci-update-config
+2026-05-18 b2b25b5 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2026-05-11 a9a4846 Scott Staniewicz: Merge pull request #141 from isce-framework/pre-commit-ci-update-config
+2026-05-11 8e6f2f2 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2026-04-27 eeb3315 Scott Staniewicz: Merge pull request #139 from isce-framework/pre-commit-ci-update-config
+2026-04-27 8e99327 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2026-04-20 8da26d1 Scott Staniewicz: Merge pull request #137 from isce-framework/pre-commit-ci-update-config
+
+=== isce-framework/sweets latest tags: v0.2.0 v0.2.1 v0.2.2 v0.3.0 v0.3.1 
+
+################################################################################
+# disp-s1
+################################################################################
+RECOMMENDATION disp-s1: opera-adt/disp-s1 release v0.5.20 (2026-12-08), but only when needed (B3, OPERA mode)
+- Not used by the sweets + dolphin chain in B1.
+- Latest release; our clone is at v0.5.15 (17 commits behind main).
+- No develop-scott; Sara's and Marin's forks have feature branches only.
+
+=== opera-adt/disp-s1 main  (head 2026-12-08)
+2026-12-08 001494a Sara Mirzaee: update dolphin version to fix ionosphere dimension mismatch (#395)
+2026-12-08 535e61d pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#394)
+2026-12-02 abd741b Sara Mirzaee: Fix parse_cslc_date for compressed CSLC filenames (#393)
+2026-12-01 7fd2871 Sara Mirzaee: Antimeridian footprint utm hull (#392)
+2026-11-30 8fd717d mirzaees: Merge branch 'main' of github.com:opera-adt/disp-s1
+2026-11-30 00e18a2 Sara Mirzaee: Antimeridian bounds (#391)
+2026-11-24 4668cf5 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#384)
+2026-11-17 bfade22 mirzaees: Merge branch 'main' of github.com:opera-adt/disp-s1
+2026-11-16 6e6f25a Sara Mirzaee: Add forward_redo_reference to algorithm parameters
+2026-11-16 d27e4d7 Sara Mirzaee: Update dolphin version (#390)
+2026-11-16 6fe7844 mirzaees: update dolphin version
+2026-11-16 6837e54 Marin Govorcin: Forward-mode fixes: compressed-SLC reference and reference-pixel nodata (#382)
+2026-11-12 d8c4a8f Sara Mirzaee: Expose chunk size to recompute bperp, remove hardcoded value and use from algorithm parameters file (#389)
+2026-10-29 c880030 Sara Mirzaee: promoting the array to float32 (#388)
+2026-10-26 66ac7b8 Sara Mirzaee: Pin dolphin v0.42.9 (not yet on conda-forge) in Docker and conda-env (#387)
+2026-10-23 0c7cd90 Sara Mirzaee: correct second_to_last buffer in forward to account for 1 day baseline S1C and S1D (#386)
+2026-10-21 3fddfe0 Sara Mirzaee: Bump pinned HDF5 to fix segfault in recompute_bperp_bbounds.py repack (#385)
+2026-10-12 10387d6 Sara Mirzaee: Upgrade dolphin (#383)
+2026-10-07 d81d9cf pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate (#381)
+2026-10-02 8b708d0 Marin Govorcin: Merge pull request #380 from mirzaees/truncated_recomputed_polygon
+
+=== opera-adt/disp-s1 latest tags: v0.5.16 v0.5.17 v0.5.18 v0.5.19 v0.5.20 
+
+
+################################################################################
+# Venti (vertical land motion)
+################################################################################
+RECOMMENDATION Venti: opera-adt/Venti main, pinned by commit, only when needed (after B3: VLM from DISP-S1-style products)
+- OPERA's VLM toolkit: GNSS calibration of OPERA DISP line-of-sight displacement, projection to vertical, asc/desc decomposition.
+- Mainly Marin Govorcin (175 commits), with Talib Oliver and Sara Mirzaee; BSD-3; created 2025-07.
+- No release tags, so pin a commit. main last changed 2026-10-27 (merge of venti-dev); feature branches (staging, models, cleanup) are 2-6 commits ahead and from late 2025.
+- Dependencies: opera-utils[disp,asf] from PyPI (not develop-scott) and geepers (opera-adt/geepers, GNSS) from git main.
+- No develop-scott: scottstanie and mgovorcin forks have only main.
+- Not in tools/ yet. MinSAR's horzvert (run_horzvert.bash) does the asc/desc decomposition without GNSS calibration on MintPy/MiaplPy time series; Venti could calibrate or check it once we produce DISP-S1-style products.
+
+=== opera-adt/Venti main  (head 2026-10-27)
+2026-10-27 3012e1f Talib Oliver: Merge pull request #20 from opera-adt/pre-commit-ci-update-config
+2026-10-27 0ccd6e7 Talib Oliver: Merge pull request #21 from opera-adt/sync/venti-dev
+2026-10-27 0eaef82 taliboliver: Merge remote-tracking branch 'venti-dev/main' into sync/venti-dev
+2026-10-26 e6652e7 pre-commit-ci[bot]: [pre-commit.ci] pre-commit autoupdate
+2026-10-24 f2db0cb Marin Govorcin: feat(surface): accept a caller-supplied fit mask without a packaged name (#49)
+2026-10-24 d0e7d9a Marin Govorcin: fix(research): replace deprecated shapely.ops.transform with shapely.transform (#50)
+2026-10-21 1fa4436 Marin Govorcin: feat(frames): Hawaii F23211 stratified tropo (table 0.8-draft; decision 0004) (#48)
+2026-10-21 16ee11c Marin Govorcin: feat(surface): region_model='plane' for large islands (opt-in; default offset unchanged) (#47)
+2026-10-20 50689b6 Marin Govorcin: fix(tropo): evaluate the stratified model wherever DEM and delay exist, not only on the fit mask (#45)
+2026-10-20 c596a93 taliboliver: build: geepers from opera-adt/geepers main, not the mgovorcin fork (ADR-0022)
+2026-10-20 c655fca taliboliver: fix(research): use shapely.transform; shapely.ops.transform is deprecated in shapely 2.2
+2026-10-20 7fd306f taliboliver: Merge opera-adt/Venti main into sync/venti-dev
+2026-10-20 ca58158 Marin Govorcin: feat(frames): F18904 mirrors LA - regions + stratified tropo (table 0.7-draft) (#44)
+2026-10-16 a468c9b Marin Govorcin: docs(plan): T57 done — opera_vlm v0.1.0 tagged (#43)
+2026-10-16 b95575c Marin Govorcin: docs(plan): T57.3 report and v0.1 docs merged; tag pending (#42)
+2026-10-16 2aaa093 Marin Govorcin: Merge pull request #41 from mgovorcin/docs/plan-status-2026-10-16
+2026-10-16 c0c309e mgovorcin: docs(plan): status 2026-10-16 (v0.5.0 tagged); add T63 MGRS tile database + tiled VLM SAS
+2026-10-15 c3a00b0 Marin Govorcin: Merge pull request #40 from mgovorcin/docs/todo-hawaii-tropo-bias
+2026-10-15 9c132ef mgovorcin: docs(todo): Hawaii tropo helps but trips the bias rule - revise in the edge-case pass
+2026-10-15 35ec67e Marin Govorcin: Merge pull request #39 from mgovorcin/fix/reinterp-few-nodes
+
+=== opera-adt/Venti branches: cleanup gh-pages io_module main models pre-commit-ci-update-config staging unwrap_error_correction workflow_design 
+=== forks: scottstanie: main   mgovorcin: main  
+=== opera-adt/Venti latest tags: none
