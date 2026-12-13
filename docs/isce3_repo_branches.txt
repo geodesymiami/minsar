@@ -5,7 +5,7 @@ Rule used below, a split:
 - Dolphin and opera-utils: the release tags OPERA production uses (dolphin v0.43.1, opera-utils v0.25.9, pinned by opera-adt/disp-s1 and opera-adt/disp-nisar main), so our results are comparable with OPERA DISP-S1 and DISP-NI.
 - Risk: Scott's sweets may need opera-utils or dolphin functions that exist only on develop-scott; then fall back to Scott's full set (develop-scott branches, dolphin 15d38c9).
 DISP-NI (NISAR displacement) is made by opera-adt/disp-nisar (tools/disp-nisar, local clone v0.3.1+10 from July; upstream main 2026-12-09, releases up to v0.3.1). NISAR GUNW interferograms come ready-made from ASF (JPL NISAR ISCE3 processing).
-Status 2026-12-12.
+Status 2026-12-12. Installed by setup/install_sweets_env.bash from setup/isce3_repos.cfg (one tag or commit per repo).
 
 ################################################################################
 # opera-utils

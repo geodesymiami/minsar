@@ -1,40 +1,41 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-clone_repo() {
-    [[ -e "$2" ]] && echo "skip clone (exists): $2" && return 0
-    git clone "$1" "$2"
-}
+REPOS_CFG="setup/isce3_repos.cfg"
+# Files this script patches; restored before checkout so the patches apply to the new version.
+PATCHED_FILES=("tools/sweets/pyproject.toml" "tools/sweets/src/sweets/cli.py" "tools/dolphin/src/dolphin/workflows/config/_yaml_model.py")
 
-clone_branch() {
-    local url="$1" dest="$2" branch="$3"
-    if [[ -e "$dest" ]]; then
-        echo "skip clone (exists): $dest"
-        # Ensure tags exist so setuptools_scm reports a real version for path pins.
-        git -C "$dest" fetch --tags --quiet 2>/dev/null || true
-        return 0
+checkout_repo_version() {
+    local dir="$1" url="$2" version="$3" tags_url="$4" file
+    if [[ ! -d "$dir/.git" ]]; then
+        # Full history (not --depth 1): setuptools_scm derives package versions from tags.
+        git clone --quiet "$url" "$dir"
     fi
-    # Full branch history (not --depth 1): shallow clones break setuptools_scm versions
-    # (opera-utils becomes 0.0.post1, which conflicts with dolphin's opera-utils>=0.25.7).
-    git clone --branch "$branch" --single-branch "$url" "$dest"
-    git -C "$dest" fetch --tags --quiet 2>/dev/null || true
+    [[ "$(git -C "$dir" remote get-url origin)" == "$url" ]] || git -C "$dir" remote set-url origin "$url"
+    # Earlier installs cloned single branches (e.g. develop-scott) that the new URL may not have.
+    git -C "$dir" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+    git -C "$dir" fetch --quiet --tags --force origin
+    if [[ -n "$tags_url" ]]; then
+        git -C "$dir" fetch --quiet --tags --force "$tags_url"
+    fi
+    for file in "${PATCHED_FILES[@]}"; do
+        if [[ "$file" == "$dir"/* ]]; then
+            git -C "$dir" checkout --quiet -- "${file#"$dir"/}"
+        fi
+    done
+    if [[ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]]; then
+        echo "Error: $dir has local changes; commit or discard them first" >&2
+        exit 1
+    fi
+    git -C "$dir" -c advice.detachedHead=false checkout --quiet "$version"
+    echo "$dir: $version ($(git -C "$dir" describe --tags --always))"
 }
 
 ### Install #########################
-clone_repo git@github.com:opera-adt/COMPASS.git tools/COMPASS
-clone_repo git@github.com:opera-adt/disp-s1.git tools/disp-s1
-clone_repo git@github.com:opera-adt/bowser.git tools/bowser
-clone_repo git@github.com:opera-adt/tropo.git tools/tropo
-clone_repo git@github.com:opera-adt/disp-nisar.git tools/disp-nisar
-clone_repo git@github.com:OPERA-Cal-Val/OPERA_Applications.git tools/OPERA_Applications
-clone_repo git@github.com:isce-framework/dolphin.git tools/dolphin
-clone_repo https://github.com/isce-framework/sweets.git tools/sweets
-
-# scottstanie forks used by sweets pyproject (path pins avoid git fetches inside pixi/uv).
-clone_branch https://github.com/scottstanie/s1-reader.git tools/s1-reader develop-scott
-clone_branch https://github.com/scottstanie/COMPASS.git tools/COMPASS_scott develop-scott
-clone_branch https://github.com/scottstanie/opera-utils.git tools/opera-utils develop-scott
-clone_branch https://github.com/scottstanie/spurt.git tools/spurt develop-scott
+while read -r dir url version tags_url; do
+    [[ -z "$dir" || "$dir" == \#* ]] && continue
+    checkout_repo_version "$dir" "$url" "$version" "$tags_url"
+done < "$REPOS_CFG"
 
 (
 cd tools/sweets
@@ -275,8 +276,6 @@ export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"
 export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-2}"
 export UV_CONCURRENCY="${UV_CONCURRENCY:-1}"
 export PIXI_NO_PROGRESS=true
-# Fallback when path clones still lack reachable tags for setuptools_scm.
-export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_OPERA_UTILS="${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_OPERA_UTILS:-0.25.8}"
 pixi install --no-progress --concurrent-solves "${PIXI_CONCURRENT_SOLVES:-1}" --concurrent-downloads "${PIXI_CONCURRENT_DOWNLOADS:-4}"
 
 sweets_python=".pixi/envs/default/bin/python"
@@ -290,7 +289,7 @@ if [[ -d ../dolphin ]]; then
     "$sweets_python" -m pip install ../dolphin --no-deps --force-reinstall
 fi
 if [[ -d ../opera-utils ]]; then
-    SETUPTOOLS_SCM_PRETEND_VERSION=0.25.8 "$sweets_python" -m pip install ../opera-utils --no-deps --force-reinstall
+    "$sweets_python" -m pip install ../opera-utils --no-deps --force-reinstall
 fi
 # asf_search 9.x treats a successful Earthdata login as a bad password (missing asf-urs cookie).
 # pixi install can leave that old package in an existing .pixi env even when the lock wants 13.1.0.
