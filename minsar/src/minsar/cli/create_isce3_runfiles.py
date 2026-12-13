@@ -1208,10 +1208,12 @@ def _cslc_dolphin_wrapped_commands(
     )
 
 
-def _cslc_dolphin_unwrap_commands(yaml_name: str = "dolphin_config.yaml", dolphin_dir: str = DEFAULT_DOLPHIN_DIR) -> list[str]:
-    """CSLC dolphin_unwrap: stitch burst ifgs, size n_parallel_jobs, then unwrap."""
+def _cslc_dolphin_unwrap_commands(
+    yaml_name: str = "dolphin_config.yaml", dolphin_dir: str = DEFAULT_DOLPHIN_DIR, stitch: bool = True
+) -> list[str]:
+    """CSLC dolphin_unwrap: stitch burst ifgs (unless linked from another dolphin dir), size n_parallel_jobs, then unwrap."""
     return [
-        f"run_dolphin_stitch.py --config {yaml_name}",
+        *([f"run_dolphin_stitch.py --config {yaml_name}"] if stitch else []),
         f'N_UNWRAP=$(resize_dolphin_unwrap_jobfile.py . --dolphin-config {yaml_name} --dolphin-dir {dolphin_dir})',
         f'run_dolphin_unwrap.py --config {yaml_name} --n-parallel-jobs "$N_UNWRAP"',
     ]
@@ -2341,7 +2343,9 @@ def _sweets_stage_bodies(
             dolphin_dir=dolphin_dir,
         )
         _run_in_sweets(work_dir, ["bash", "-c", yaml_cmd])
-    unwrap_cmds = "\n".join(_cslc_dolphin_unwrap_commands(yaml_name, dolphin_dir)) + "\n"
+    # Interferograms linked from another dolphin dir (--from-dolphin-dir) are already stitched.
+    stitched_inputs_linked = (work_dir / dolphin_dir / "interferograms").is_symlink()
+    unwrap_cmds = "\n".join(_cslc_dolphin_unwrap_commands(yaml_name, dolphin_dir, stitch=not stitched_inputs_linked)) + "\n"
     ts_cmds = "\n".join(_cslc_dolphin_timeseries_commands(yaml_name)) + "\n"
     if workflow == "safe":
         bodies: dict[str, str] = {
@@ -2843,7 +2847,7 @@ def main(iargs: list[str] | None = None) -> int:
         parse_passthrough_pairs(extras)
         passthrough = list(extras)
         if getattr(args, "unwrap_method", None):
-            passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method, *passthrough]
+            passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method.upper(), *passthrough]
         if getattr(args, "ministack_size", None):
             passthrough = ["--phase-linking.ministack-size", str(args.ministack_size), *passthrough]
         workflow = _workflow_name(args)
