@@ -58,7 +58,10 @@ Examples:
     parser.add_argument('--dolphin-config', dest="dolphin_config", default='dolphin_config.yaml', help="ISCE3: dolphin config of the run (Default: dolphin_config.yaml).")
 
     inps = parser.parse_args()
-    inps = putils.create_or_update_template(inps)
+    if inps.chain == 'ISCE3':
+        inps.template_file = os.path.abspath(inps.custom_template_file)    # ISCE3 projects hold their template already
+    else:
+        inps = putils.create_or_update_template(inps)
 
     if not os.path.isfile(inps.template_file) or not inps.template_file.endswith(".template"):
         parser.error(f"Template file not found: {inps.template_file}")
@@ -141,8 +144,8 @@ def extract_runfile_name(filename):
 
     group_parts = parts[:2]  # 'run' and step number
 
-    for part in parts[2:]:
-        if part.isdigit() and (len(part) == 8 or int(part) < 1000):
+    for i, part in enumerate(parts[2:], start=2):
+        if part.isdigit() and (len(part) == 8 or int(part) < 1000) and parts[i + 1:i + 2] != ['he5']:    # dolphin_2_he5 is a step name
             break
         group_parts.append(part)
 
