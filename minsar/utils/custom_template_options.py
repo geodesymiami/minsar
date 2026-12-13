@@ -23,7 +23,7 @@ from minsar.utils.process_utilities import parse_subset_lalo
 from minsar.utils.set_template_options import FAMILIES, check_keys, family_of
 from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 
-ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapStack.", "alos2Stack.", "asf.", "ssaraopt.")
+ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapStack.", "alos2Stack.", "asf.", "ssaraopt.", "dolphin.")
 # run_minsar passes this key to minsarApp as the AOI.
 AOI_KEY = "minsar.aoi"
 LAUNCHER_KEYS = frozenset({"defaults"})

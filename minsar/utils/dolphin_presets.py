@@ -11,6 +11,10 @@ DEFAULT_HALF_WINDOW: tuple[int, int] = (6, 12)
 DEFAULT_STRIDES: tuple[int, int] = (3, 6)
 DEFAULT_PRESET = "standard"
 
+# dolphin.unwrap.method / --unwrap-method. Dolphin's own default is snaphu.
+DEFAULT_UNWRAP_METHOD = "whirlwind"
+UNWRAP_METHODS = ("whirlwind", "snaphu", "spurt", "icu", "phass")
+
 # Single-run science presets (--dolphin-config). pydantic: no extra flags (Dolphin CLI defaults).
 DEFAULT_DOLPHIN_CONFIG = "disp-s1"
 DOLPHIN_CONFIG_CHOICES = ("disp-s1", "disp-s1-downloaded", "disp-s1-process", "pydantic")
@@ -188,17 +192,43 @@ def dolphin_method_string(
     dolphin_config: str | None = None,
     *,
     preset_naming: bool = True,
+    unwrap_method: str | None = None,
 ) -> str:
     """HE5 post_processing_method for single-run Dolphin.
 
     Combines --dolphin-config and --half-window-preset: disp-s1 + standard → dolphin;
     disp-s1-downloaded → dolphinDispS1Downloaded; disp-s1-process → dolphinDispS1Process;
     wet → …Wet. preset_naming=False skips the half-window token only.
+    A non-default unwrap method adds its name (dolphinSnaphu).
     """
     config_token = dolphin_config_name_token(dolphin_config)
     window_key = normalize_dolphin_preset(preset) if preset_naming else DEFAULT_PRESET
     window_token = "" if window_key == DEFAULT_PRESET else window_key.capitalize()
-    return "dolphin" + config_token + window_token
+    unwrap_token = ""
+    if unwrap_method and unwrap_method.lower() != DEFAULT_UNWRAP_METHOD:
+        unwrap_token = normalize_unwrap_method(unwrap_method).capitalize()
+    return "dolphin" + config_token + window_token + unwrap_token
+
+
+def normalize_unwrap_method(value: str) -> str:
+    """Lower-case unwrap method; auto is the default."""
+    token = str(value).strip().strip("'\"").lower()
+    if token in {"", "auto"}:
+        return DEFAULT_UNWRAP_METHOD
+    if token not in UNWRAP_METHODS:
+        raise ValueError(f"unknown unwrap method {value!r} (choices: {', '.join(UNWRAP_METHODS)})")
+    return token
+
+
+def parse_strides(value: object) -> tuple[int, int] | None:
+    """(y, x) from a dolphin.strides value Y,X. None for auto."""
+    token = str(value if value is not None else "").strip().strip("'\"")
+    if token.lower() in {"", "auto"}:
+        return None
+    parts = token.replace(",", " ").split()
+    if len(parts) != 2 or not all(part.isdigit() and int(part) >= 1 for part in parts):
+        raise ValueError(f"dolphin.strides must be two positive integers Y,X, got {value!r}")
+    return int(parts[0]), int(parts[1])
 
 
 def normalize_method_string(value: str) -> str:

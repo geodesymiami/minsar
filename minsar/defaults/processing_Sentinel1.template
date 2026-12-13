@@ -50,6 +50,10 @@ mintpy.geocode.laloStep              = 0.0008,0.0008
 miaplpy.timeseries.minTempCoh        = 0.75      # auto for 0.5
 mintpy.networkInversion.minTempCoh   = 0.75
 ######################################################
+dolphin.unwrap.method                = whirlwind  #[whirlwind / snaphu / spurt / icu / phass], auto for whirlwind
+dolphin.strides                      = 3,6        #[Y,X], auto for 3,6 (30 m pixels); 1,4 for 10 x 20 m
+dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
+######################################################
 minsar.insarmaps_flag                = True
 minsar.upload_flag                   = True
 minsar.insarmaps_dataset             = DS

@@ -20,16 +20,20 @@ mintpy.unwrapError.method = bridging+phase_closure
 [AlcedoSenA106]
 minsar.aoi = -0.464:-0.381,-91.165:-91.081
 mintpy.networkInversion.minTempCoh = 0.80
+dolphin.strides = 1,4
 
 [AlcedoSenD128]
 minsar.aoi = -0.464:-0.381,-91.165:-91.081
 mintpy.networkInversion.minTempCoh = 0.80
+dolphin.strides = 1,4
 
 [CerroAzulSenA106]
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
+dolphin.strides = 1,4
 
 [CerroAzulSenD128]
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
+dolphin.strides = 1,4
 
 ###########################
 [HawaiiSenA124]
@@ -44,10 +48,21 @@ topsStack.azimuthLooks = 6
 topsStack.rangeLooks = 21
 mintpy.networkInversion.minTempCoh = 0.6
 
-[HawaiiPunaSenA124]     minsar.aoi = 19.4:19.54,-155.02:-154.8
-[HawaiiPunaSenD87]      minsar.aoi = 19.4:19.54,-155.02:-154.8
-[HawaiiKilaueaSenA124]  minsar.aoi = 19.28:19.42,-155.355:-155.2
-[HawaiiKilaueaSenD87]   minsar.aoi = 19.28:19.42,-155.355:-155.2
+[HawaiiPunaSenA124]
+minsar.aoi = 19.4:19.54,-155.02:-154.8
+dolphin.strides = 1,4
+
+[HawaiiPunaSenD87]
+minsar.aoi = 19.4:19.54,-155.02:-154.8
+dolphin.strides = 1,4
+
+[HawaiiKilaueaSenA124]
+minsar.aoi = 19.28:19.42,-155.355:-155.2
+dolphin.strides = 1,4
+
+[HawaiiKilaueaSenD87]
+minsar.aoi = 19.28:19.42,-155.355:-155.2
+dolphin.strides = 1,4
 
 [TamboraSenD134]        minsar.aoi = -8.326:-8.194,117.942:118.069
 [TamboraSenA83]         minsar.aoi = -8.326:-8.194,117.942:118.069

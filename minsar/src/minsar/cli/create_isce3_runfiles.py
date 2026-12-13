@@ -24,6 +24,7 @@ from minsar.utils.dolphin_presets import (
     DEFAULT_HALF_WINDOW,
     DEFAULT_PRESET,
     DEFAULT_STRIDES,
+    DEFAULT_UNWRAP_METHOD,
     DOLPHIN_CONFIG_CHOICES,
     DOLPHIN_CONFIG_HELP,
     DOLPHIN_PRESET_CHOICES,
@@ -38,6 +39,8 @@ from minsar.utils.dolphin_presets import (
     dolphin_worker_cli_flags,
     normalize_dolphin_config,
     normalize_dolphin_preset,
+    normalize_unwrap_method,
+    parse_strides,
     resolve_half_window_strides,
     single_run_science_passthrough,
 )
@@ -927,9 +930,10 @@ def _he5_method_string(
     preset: str,
     preset_naming: bool = True,
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
+    unwrap_method: str | None = None,
 ) -> str:
     """HE5 post_processing_method label for dolphin2he5."""
-    return dolphin_method_string(preset, dolphin_config, preset_naming=preset_naming)
+    return dolphin_method_string(preset, dolphin_config, preset_naming=preset_naming, unwrap_method=unwrap_method)
 
 
 def _he5_command(
@@ -937,9 +941,10 @@ def _he5_command(
     preset_naming: bool = True,
     dolphin_dir: str = DEFAULT_DOLPHIN_DIR,
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
+    unwrap_method: str | None = None,
 ) -> str:
     """dolphin2he5 run-file line with explicit HE5 method label."""
-    method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config)
+    method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method)
     watermask = f"{dolphin_dir}/unwrapped/warped_watermask.tif"
     return f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}"
 
@@ -1381,7 +1386,7 @@ def create_parser() -> argparse.ArgumentParser:
         nargs=2,
         metavar=("Y", "X"),
         default=None,
-        help=f"output strides (Default: {DEFAULT_STRIDES[0]} {DEFAULT_STRIDES[1]})",
+        help=f"output strides (Default: dolphin.strides, auto for {DEFAULT_STRIDES[0]} {DEFAULT_STRIDES[1]})",
     )
     parser.add_argument(
         "--half-window",
@@ -1484,7 +1489,7 @@ def create_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="source DIR for YAML comparison and interferogram/unwrapped inputs (default: dolphin)",
     )
-    parser.add_argument("--unwrap-method", metavar="NAME", help="shortcut for --unwrap-options.unwrap-method")
+    parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
     parser.add_argument(
         "--reference-method",
@@ -1693,6 +1698,8 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "template": str(template_file.resolve()),
         "aoi": aoi,
         "crop": crop,
+        "unwrap_method": normalize_unwrap_method(options.get("dolphin.unwrap.method", "auto")),
+        "strides": parse_strides(options.get("dolphin.strides", "auto")),
         "start_date": start_date or "",
         "end_date": end_date or "",
         "track": _resolve_track_for_context(args, options),
@@ -1928,6 +1935,7 @@ def _create_files(
             dolphin_mode=dolphin_mode,
             reference_method=args.reference_method,
             dolphin_config=getattr(args, "dolphin_config_preset", DEFAULT_DOLPHIN_CONFIG),
+            unwrap_method=getattr(args, "unwrap_method", None),
         )
     else:
         bodies = None
@@ -2061,7 +2069,7 @@ def _print_plan(
     Under ``minsarIsce3App.bash`` the generator runs with ``2>&1 | tee`` and
     ``PYTHONUNBUFFERED=1``, so one stdout stream stays live and ordered.
     """
-    del stages, specs, queue, long_queue, phase, layer, platform, unwrap_method
+    del stages, specs, queue, long_queue, phase, layer, platform
 
     def _out(msg: str) -> None:
         # One write avoids stdout/stderr mid-line interleaving under tee.
@@ -2083,6 +2091,8 @@ def _print_plan(
         _out(f"Half-window: {half_window[0]} {half_window[1]}")
     if workflow in {"cslc", "safe"} and strides is not None:
         _out(f"Stride: {strides[0]} {strides[1]}")
+    if workflow in {"cslc", "safe"} and dolphin_mode == "single-run" and unwrap_method:
+        _out(f"Unwrap method: {unwrap_method}")
     if dolphin_config and workflow in {"cslc", "safe"} and dolphin_mode == "single-run":
         _out(f"Dolphin config preset: {dolphin_config}")
     if workflow == "disp" or (workflow in {"cslc", "safe"} and preset is not None):
@@ -2095,6 +2105,7 @@ def _print_plan(
                 preset,
                 preset_naming,
                 dolphin_config=dolphin_config or DEFAULT_DOLPHIN_CONFIG,
+                unwrap_method=unwrap_method,
             )
             note = " (--no-preset-naming)" if not preset_naming else ""
             _out(f"HE5 name: {method}{note}")
@@ -2234,6 +2245,7 @@ def _sweets_stage_bodies(
     dolphin_mode: str = DEFAULT_DOLPHIN_MODE,
     reference_method: str = DEFAULT_REFERENCE_METHOD,
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
+    unwrap_method: str | None = None,
 ) -> dict[str, str]:
     """Resolve concrete SAFE or CSLC run-file bodies at generate time."""
     selected = selected_stages or frozenset(
@@ -2249,6 +2261,7 @@ def _sweets_stage_bodies(
             preset_naming,
             dolphin_dir=dolphin_dir,
             dolphin_config=dolphin_config,
+            unwrap_method=unwrap_method,
         ),
         isce3_steps.dolphin_he5_plot_commands(dolphin_dir),
     )
@@ -2846,11 +2859,14 @@ def main(iargs: list[str] | None = None) -> int:
         )
         parse_passthrough_pairs(extras)
         passthrough = list(extras)
-        if getattr(args, "unwrap_method", None):
-            passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method.upper(), *passthrough]
         if getattr(args, "ministack_size", None):
             passthrough = ["--phase-linking.ministack-size", str(args.ministack_size), *passthrough]
         workflow = _workflow_name(args)
+        single_run = workflow in {"safe", "cslc"} and args.dolphin_mode != "opera"
+        if getattr(args, "unwrap_method", None):
+            args.unwrap_method = normalize_unwrap_method(args.unwrap_method)
+            if not single_run:
+                passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method.upper(), *passthrough]
         if _dolphin_config_in_argv(argv):
             if args.dolphin_mode == "opera":
                 raise ValueError("--dolphin-config applies only to --dolphin-mode single-run")
@@ -2905,6 +2921,18 @@ def main(iargs: list[str] | None = None) -> int:
             context = _template_context(_create_template_from_aoi(args).resolve(), args)
             sys.stdout.flush()
             sys.stderr.flush()
+        if single_run:
+            # dolphin.unwrap.method and dolphin.strides apply unless given on the command line
+            passed = dict(parse_passthrough_pairs(passthrough)).get("unwrap-options.unwrap-method")
+            if passed:
+                args.unwrap_method = normalize_unwrap_method(passed)
+            else:
+                args.unwrap_method = args.unwrap_method or context.get("unwrap_method") or DEFAULT_UNWRAP_METHOD
+                passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method.upper(), *passthrough]
+                extra_flags = passthrough_cli_flags(passthrough)
+            if strides_cli is None and context.get("strides"):
+                strides_cli = context["strides"]
+                args.strides_yx = strides_cli
         scratch_dir = Path(os.environ["SCRATCHDIR"]).expanduser().resolve()
         work_dir = scratch_dir / str(context["project"])
         workflow = _apply_dataset_inference(

@@ -1279,6 +1279,18 @@ def read_dolphin_wavelength(dataset_dir: Path, dolphin_dir: Path, ts_dir: Path) 
     return None
 
 
+def read_dolphin_unwrap_method(dataset_dir: Path, dolphin_dir: Path) -> str | None:
+    """unwrap_method (lower case) from the dolphin config YAML of this dolphin directory."""
+    name = "dolphin_config.yaml" if dolphin_dir.name == "dolphin" else f"{dolphin_dir.name}_config.yaml"
+    for cfg in (dataset_dir / name, dolphin_dir / "dolphin_config.yaml"):
+        if not cfg.is_file():
+            continue
+        match = re.search(r"^\s*unwrap_method:\s*(\w+)", cfg.read_text(errors="replace"), re.MULTILINE)
+        if match:
+            return match.group(1).lower()
+    return None
+
+
 def populate_insarmaps_metadata(metadata, date_list, latitude, longitude, ref_row, ref_col):
     """Fill insarmaps-essential UNAVCO attributes without overwriting existing values."""
     dates_str = [
@@ -1555,7 +1567,7 @@ def build_metadata(
         "scene_footprint": footprint,
         "history": date.today().isoformat(),
         "atmos_correct_method": "None",
-        "unwrap_method": "snaphu",
+        "unwrap_method": read_dolphin_unwrap_method(dataset_dir, dolphin_dir) or "unknown",
         "first_frame": 0,
         "last_frame": 0,
         "prf": 0,

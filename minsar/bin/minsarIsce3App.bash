@@ -42,9 +42,9 @@ options:
   --<key> VALUE         write a mintpy.*, miaplpy.*, minsar.*, topsStack.*, asf.* or dolphin.* option into the template
   --flight-dir DIR      asc or desc
   --dolphin-dir DIR     work directory (Default: dolphin)
-  --unwrap-method NAME  shortcut for --unwrap-options.unwrap-method (Default: snaphu)
+  --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
-  --stride Y X          output strides (Default: 3 6)
+  --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
   --half-window-preset {standard,dry,wet,arctic}
                         phase-linking half-window: standard 6x12, dry 5x11, wet 9x18, arctic 9x19 (Default: standard)
   --dolphin-mode MODE   {single-run,opera} (one Dolphin stack or local DISP-S1; not for disp-s1) (Default: single-run)
@@ -679,6 +679,20 @@ while [[ $# -gt 0 ]]; do
             ;;
         --work-directory|--work-dir)
             die "use --dolphin-dir, not --work-directory"
+            ;;
+        --unwrap-method)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
+            has_science=true
+            cli_template_options+=("dolphin.unwrap.method" "$2")
+            gen_args+=("$1" "$2")
+            shift 2
+            ;;
+        --stride)
+            [[ $# -ge 3 ]] || die "$1 requires Y X"
+            has_science=true
+            cli_template_options+=("dolphin.strides" "$2,$3")
+            gen_args+=("$1" "$2" "$3")
+            shift 3
             ;;
         -[0-9]*:*,*)
             # AOI with a southern latitude

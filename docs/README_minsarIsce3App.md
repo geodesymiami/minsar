@@ -56,31 +56,25 @@ DISP: `--phase download` is download plus reformat; `--phase post` is he5 plus i
 
 SAFE Dolphin uses `dolphin config --slc-files` plus `dolphin run` on GSLC HDF5s (not `sweets run --starting-step 3`).
 
-## Auto `--dolphin-dir`
+## Dolphin template options
 
-Compare forwarded science flags to the source YAML (`--from-dolphin-dir`, default `dolphin/` + `dolphin_config.yaml`). Worker keys (`n_parallel_jobs`, `threads_per_worker`, `n_parallel_bursts`, `num_parallel_blocks`, `block_shape`) do not create a new dir.
+Dolphin settings are template keys. `create_isce3_runfiles.py` reads them and puts them into the `dolphin config` command of `run_03_dolphin_wrapped`, which writes `{DIR}_config.yaml`; the unwrap, timeseries and he5 steps read that YAML.
 
-| Situation | Directory |
-|---|---|
-| No science overrides | `dolphin` |
-| Overrides equal source YAML | stay on source dir |
-| Overrides differ, no `--dolphin-dir` | auto-name from the diff |
-| `--dolphin-dir` given | that name always wins |
+| Key | Values | auto | Command-line shortcut |
+|---|---|---|---|
+| `dolphin.unwrap.method` | whirlwind, snaphu, spurt, icu, phass | whirlwind | `--unwrap-method NAME` |
+| `dolphin.strides` | `Y,X` | `3,6` (30 m pixels; GSLC posting is 10 m in y, 5 m in x) | `--stride Y X` |
+| `dolphin.subset.lalo` | `S:N,W:E` | `minsar.aoi` | |
 
-Auto-name: `dolphin_` + short tokens joined by `_`, order wrapped, unwrap, timeseries.
+Precedence: command line (also written into the template), then the dataset's section in `$CUSTOM_TEMPLATE_OPTIONS`, then the template default. A changed key takes effect when the run files are generated again.
 
-- `unwrap-options.unwrap-method whirlwind` → `whirlwind`
-- `unwrap-options.run-interpolation true` → `interp`
-- `unwrap-options.run-goldstein true` → `goldstein`
-- `phase-linking.ministack-size 50` → `ms50`
-- `timeseries-options.correlation-threshold 0.3` → `corr0p3`
-- `timeseries-options.apply-mask-to-timeseries false` → `nomaskts`
-- `ps-options.amp-dispersion-threshold 0.2` → `ampdisp0p2`
-- unknown key → last dotted component + compacted value (`true` omitted for boolean-on, `.` → `p`)
+The HE5 name is `dolphin` for whirlwind; another unwrapper adds its name (`dolphinSnaphu`). The he5 attribute `unwrap_method` comes from the YAML.
 
-`$TE/HawaiiPunaSenD87.template --unwrap-options.run-interpolation true` → `$SCRATCHDIR/HawaiiPunaSenD87`, dir `dolphin_interp`. Same template with `--unwrap-method whirlwind` → `dolphin_whirlwind`. Both flags → `dolphin_whirlwind_interp`.
+## `--dolphin-dir`
 
-If the auto dir exists, reuse it. The app prints the project path and `DIR` before submit. Use `--dolphin-dir`, not `--work-directory`. Leftover `--section.option` tokens go to `dolphin config`.
+Compare forwarded science flags to the source YAML (`--from-dolphin-dir`, default `dolphin/` + `dolphin_config.yaml`) to find the layer to start from. Only `--dolphin-dir` changes the work directory; without it the source directory is reused and its results are overwritten. Worker keys (`n_parallel_jobs`, `threads_per_worker`, `n_parallel_bursts`, `num_parallel_blocks`, `block_shape`) do not count as a difference.
+
+`... --unwrap-method snaphu --dolphin-dir dolphin_snaphu --from-dolphin-dir dolphin --start dolphin_unwrap` unwraps the interferograms of `dolphin/` again into `dolphin_snaphu/`. Use `--dolphin-dir`, not `--work-directory`. Leftover `--section.option` tokens go to `dolphin config`.
 
 ## Layer-aware reruns
 
