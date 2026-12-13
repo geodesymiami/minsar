@@ -647,7 +647,7 @@ minsar_single_node_dispatch() {
     elif [[ "${1-}" == *:*,* || "${1-}" == POLYGON* ]]; then
         name="${2-}"
     else
-        name="$(basename "${1-}")"
+        name="$(basename "${1-}" .template)"
     fi
     while [[ $# -gt 0 ]]; do
         arg="$1"
