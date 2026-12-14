@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
 import os
 import re
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ EXAMPLE = """Examples:
 GUNW_DIR = "interferograms"
 REMOTE_BLOCK_SIZE = 4 * 1024 * 1024
 REMOTE_CACHE_BLOCKS = 128
+EARTHDATA_HOST = "urs.earthdata.nasa.gov"
 RADAR_GRID_CUBES = ("incidenceAngle", "losUnitVectorX", "losUnitVectorY")
 RADAR_GRID_MARGIN = 3
 
@@ -33,7 +35,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, default=Path("sweets_config.yaml"), help="sweets config YAML (default: sweets_config.yaml)")
     parser.add_argument("--extent", choices=("aoi", "frame"), default="aoi", help="download the AOI rows and columns only, or the whole frame (default: aoi)")
     parser.add_argument("--gunw", action="store_true", help="also download the GUNW pairs of these dates (ionosphere phase screens)")
-    parser.add_argument("--num-workers", type=int, default=4, metavar="N", help="parallel downloads (default: 4)")
+    parser.add_argument("--num-workers", type=int, default=8, metavar="N", help="parallel downloads (default: 8)")
     return parser
 
 
@@ -167,20 +169,24 @@ def _copy_subset(src, dst, bbox: tuple[float, float, float, float]) -> None:
     dst.attrs["subset_cols"] = f"{cols.start}:{cols.stop}"
 
 
-def download_subset(product, out_dir: Path, bbox: tuple[float, float, float, float]) -> Path:
+def download_subset(url: str, out_dir: Path, bbox: tuple[float, float, float, float]) -> Path:
     """Read the AOI window from the file at the ASF unless a readable GSLC (subset or whole) is there."""
+    import netrc
+
     import aiohttp
     import fsspec
     import h5py
-    from opera_utils._remote import get_earthdata_username_password
 
-    path = out_dir / product.properties["fileName"]
+    path = out_dir / url.rsplit("/", 1)[-1]
     if path.is_file() and _opens(path, f"{nisar_gslc.GRIDS}/frequency{nisar_gslc.FREQUENCY}/{nisar_gslc.POLARIZATION}"):
         return path
-    username, password = get_earthdata_username_password(None, None, host="urs.earthdata.nasa.gov")
+    login = netrc.netrc().authenticators(EARTHDATA_HOST)
+    if not login:
+        raise RuntimeError(f"No {EARTHDATA_HOST} login in ~/.netrc")
+    username, _, password = login
     fs = fsspec.filesystem("https", client_kwargs={"auth": aiohttp.BasicAuth(username, password)})
     partial = path.with_suffix(".h5.partial")
-    with fs.open(product.properties["url"], "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
+    with fs.open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
         _copy_subset(src, dst, bbox)
     partial.replace(path)
     return path
@@ -227,9 +233,14 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, num_workers:
     if len(frames) > 1:
         raise RuntimeError(f"The AOI touches frames {' '.join(map(str, frames))} of track {search.track}; asf.frame must name one")
     print(f"NISAR GSLC: {len(products)} dates, frame {frames[0]}, --extent {extent}")
-    fetch = (lambda product: download_whole(product, data_dir)) if extent == "frame" else (lambda product: download_subset(product, data_dir, bbox))
-    with ThreadPoolExecutor(max_workers=num_workers) as pool:
-        paths = list(pool.map(fetch, products))
+    if extent == "frame":
+        with ThreadPoolExecutor(max_workers=num_workers) as pool:
+            paths = list(pool.map(lambda product: download_whole(product, data_dir), products))
+    else:
+        # processes: h5py lets one thread at a time read, so threads would wait on each other's requests
+        urls = [product.properties["url"] for product in products]
+        with ProcessPoolExecutor(max_workers=num_workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            paths = list(pool.map(download_subset, urls, [data_dir] * len(urls), [bbox] * len(urls)))
     for path in paths:
         nisar_gslc.write_vrt(path, bbox)
     gslc_dates = sorted(nisar_gslc.gslc_date(path) for path in paths)
