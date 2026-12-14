@@ -260,6 +260,15 @@ if n != 1:
     raise SystemExit("Error: could not pin asf_search >=13.1.0,<14 in sweets pyproject.toml")
 text = text2
 
+# opera-utils v0.25.9 applies transforms as `Affine @ tuple` (affine 3) but leaves affine unpinned.
+affine_line = 'affine = ">=3"'
+text2, n = re.subn(r'^affine = .*$', affine_line, text, count=1, flags=re.M)
+if n == 0:
+    text2, n = re.subn(r'^(asf_search = .*)$', rf'\1\n{affine_line}', text, count=1, flags=re.M)
+if n != 1:
+    raise SystemExit("Error: could not pin affine >=3 in sweets pyproject.toml")
+text = text2
+
 # The CUDA environment is not used here; solving it too doubles the solve and deadlocks on the uv cache lock.
 text2, n = re.subn(r'^gpu = \{ features = .*\n', '', text, count=1, flags=re.M)
 if n == 1:
@@ -268,6 +277,7 @@ path.write_text(text2)
 print(f"Restricted sweets pixi platforms to ${host_pixi_platform} for this install")
 print(f"Pinned sweets pixi {hdf5_line} (minsar dolphin2he5 compatibility)")
 print(f"Pinned sweets pixi {asf_line} (Earthdata login cookie)")
+print(f"Pinned sweets pixi {affine_line} (opera-utils Affine @ tuple)")
 PY
 
 # Prefer local disk for rattler/pixi cache when HOME cache is on Lustre/NFS.
