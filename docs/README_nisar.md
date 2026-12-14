@@ -1,13 +1,13 @@
 # NISAR processing
 
-NISAR products come ready-made from the ASF. What is implemented: GUNW interferograms with MintPy in `minsarApp.bash`. The other data types are planned as listed below.
+NISAR products come ready-made from the ASF. What is implemented: GUNW interferograms with MintPy in `minsarApp.bash`, and GSLCs with dolphin in `minsarIsce3App.bash`. The other data types are planned as listed below.
 
 ## Products and where each is processed
 
 | Product | What it is | Time-series software | App | Status |
 |---|---|---|---|---|
 | GUNW (L2) | geocoded unwrapped interferograms with coherence, connected components, ionosphere and troposphere layers | MintPy | `minsarApp.bash` | implemented |
-| GSLC (L2) | SLCs geocoded on a fixed grid, so co-registered by construction | dolphin | `minsarIsce3App.bash --data-type gslc` | planned |
+| GSLC (L2) | SLCs geocoded on a fixed grid, so co-registered by construction | dolphin | `minsarIsce3App.bash --platform nisar` | implemented |
 | GSLC (L2) | same | MiaplPy | `minsarApp.bash --miaplpy` | planned, needs a MiaplPy reader |
 | RSLC (L1) | radar-geometry SLCs, not co-registered | ISCE3, then as GSLC | `minsarIsce3App.bash --data-type rslc` | planned |
 | RIFG / RUNW (L1) | radar-geometry interferograms | - | - | not used, GUNW covers it |
@@ -29,7 +29,7 @@ Template (`minsar/defaults/processing_Nisar.template`):
 | Key | Meaning |
 |---|---|
 | `asf.platform = NISAR` | selects the NISAR path |
-| `asf.processingLevel = GUNW` | product to download; the key that will select GSLC or RSLC |
+| `asf.processingLevel = GUNW` | product `minsarApp.bash` downloads |
 | `asf.relativeOrbit` | track |
 | `asf.frame` | frame or comma list; omit for every frame that touches the AOI |
 | `mintpy.load.processor = nisar` | MintPy reads the GUNW files with `prep_nisar.py` |
@@ -42,7 +42,7 @@ Where the code is:
 - `minsar/lib/minsarApp_specifics.sh`: `platform_is_nisar`, `set_nisar_gunw_steps`, `get_nisar_mintpy_dir_name`
 - `minsar/scripts/generate_download_command.py`: `download_gunw.sh`
 - `minsar/scripts/generate_makedem_command.py`: `sardem --data-source NISAR`
-- `minsar/src/minsar/cli/asf_search_args.py`: one GUNW version per date pair
+- `minsar/src/minsar/cli/asf_search_args.py`: one version per date pair (GUNW) or date (GSLC)
 
 Open items:
 
@@ -56,9 +56,40 @@ What to know about the GUNW archive:
 - The pairs are nearest neighbours (12 days, longer over gaps), so the network is a chain without redundancy. `mintpy.network.coherenceBased = no` keeps it in one piece; unwrapping-error correction by phase closure is not possible.
 - A GUNW file is about 1.6 GB.
 
-## Planned data types
+## GSLC + dolphin
 
-**GSLC + dolphin.** `minsarIsce3App.bash --data-type gslc` with the steps `download_gslc` (sweets `--source nisar-gslc`), `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries`, `dolphin_2_he5`, insarmaps, upload. Add the step list to `minsar/utils/isce3_steps.py` and replace the NISAR error in `minsar/src/minsar/cli/create_isce3_runfiles.py`. dolphin reads NISAR HDF5. Needs the sweets pixi environment (`setup/install_sweets_env.bash`). `tools/disp-nisar` is the alternative for `--dolphin-mode opera`.
+```bash
+minsarIsce3App.bash 19.28:19.4,-155.355:-155.200 HawaiiKilauea --flight-dir asc --platform nisar --start-date 20260601 --end-date 20260930
+minsarIsce3App.bash $TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
+```
+
+`gslc` is the default data type of NISAR and adds no token to the name: the template and project are `HawaiiKilaueaNisarA151`. The same template serves `minsarApp.bash` (GUNW + MintPy).
+
+Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries`, `dolphin_2_he5`, `ingest_insarmaps`, `upload`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `minsar.aoi` | from the AOI | area downloaded and processed |
+| `minsar.download` | `aoi` | `aoi`: only the rows and columns of the AOI are read from the file at the ASF (57 MB per date for Kilauea); `frame`: the whole GSLC (12 GB) |
+| `asf.frame` | not set | needed only when the AOI touches more than one frame |
+| `dolphin.strides` | `6,6` | 30 m pixels from the 5 x 5 m posting of 40 MHz data; the run stops when the strides do not give square pixels |
+| `dolphin.halfWindow` | `12,12` | phase-linking half-window, 120 m |
+| `dolphin.troposphericDelay.method` | `opera` | as Sentinel-1 |
+| `dolphin.ionosphericDelay.method` | `gunw` | `gunw` or `no` (`--iono-method`) |
+
+- Frequency A, HH. The wavelength is read from the GSLC.
+- `download_gslc` searches with `asf_search` and keeps one GSLC per date (validated before provisional before beta). It also downloads the GUNW pairs between the GSLC dates into `interferograms/`, whole (1.4 GB each).
+- An AOI subset has the layout of the product, but of `metadata/radarGrid` only the incidence-angle and line-of-sight cubes over the AOI.
+- Ionosphere: `dolphin_iono.py` inverts the `ionospherePhaseScreen` layers of the GUNW pairs to one screen per date (`tools/disp-nisar`) and writes `dolphin/iono_gunw/iono_correction_<date>.tif`; `dolphin2he5.py --iono-dir` subtracts them. The file with correction is named `..._dolphin_...he5`, the one without `..._dolphinNoIono_...he5`. A GSLC date that no GUNW pair connects stops the download.
+- Geometry: `prepare_nisar_geometry.py` writes `dolphin/geometry/` from the radarGrid cubes and `dem.tif`. The incidence angle is not corrected for the terrain slope.
+
+Where the code is:
+
+- `minsar/utils/nisar_download.py`, `nisar_gslc.py`, `nisar_gslc_files.py`: download, AOI subset, VRTs for dolphin
+- `minsar/utils/prepare_nisar_geometry.py`, `dolphin_iono.py`: geometry and ionosphere at the `dolphin_2_he5` step
+- `minsar/src/minsar/cli/create_isce3_runfiles.py`: `_gslc_stage_bodies`
+
+## Planned data types
 
 **GSLC + MiaplPy.** MiaplPy reads ISCE2 radar-geometry stacks only (`prep_slc_isce.py`). It needs a `prep_slc_nisar.py` and geometry loading for geocoded HDF5 SLCs in `additions/miaplpy/`. Then `minsarApp.bash --miaplpy` with `asf.processingLevel = GSLC`.
 
