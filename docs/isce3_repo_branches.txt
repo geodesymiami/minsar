@@ -472,3 +472,13 @@ RECOMMENDATION Venti: opera-adt/Venti main, pinned by commit, only when needed (
 === opera-adt/Venti branches: cleanup gh-pages io_module main models pre-commit-ci-update-config staging unwrap_error_correction workflow_design 
 === forks: scottstanie: main   mgovorcin: main  
 === opera-adt/Venti latest tags: none
+
+
+######################################################################################################
+RAiDER (dbekaert/RAiDER)
+
+RECOMMENDATION: dbekaert/RAiDER at the release tag v0.6.0 (2025-09-09), in its own conda environment (setup/install_raider_env.bash).
+- Used for ERA5 delays in the dolphin tropospheric correction. OPERA TROPO needs no local RAiDER.
+- dbekaert/RAiDER is the main repository; the default branch dev had its last commit 2026-12-09, 15 months after the tag.
+- Own environment: compiled parts and about 30 conda dependencies (isce3, cdsapi, cfgrib, dem_stitcher, herbie) that the sweets environment does not have.
+- opera-adt/tropo pins raider-base 0.5.3 for the production of OPERA TROPO.

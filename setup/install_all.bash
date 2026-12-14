@@ -27,6 +27,7 @@ run_step ./setup/install_minsar_env.bash
 run_step ./setup/install_additions.bash
 run_step ./setup/install_sweets_env.bash
 run_step ./setup/install_disp-s1_env.bash
+run_step ./setup/install_raider_env.bash
 run_step ./setup/install_credential_files.bash
 run_step ./setup/setup_orbit_dirs.bash
 echo
