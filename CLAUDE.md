@@ -82,6 +82,15 @@ Commit after each code change, in the same turn, without being asked. Skip for q
 bash tests/run_bash_tests.bash test_run_workflow.bash
 ```
 
+## Processing reports
+
+When famelung (user `tg851601`) asks for a processing report:
+
+- Create it in the `processing_reports` repo (`tools/processing_reports`), under `famelung/<Project>_<topic>/`, and add a row to the repo's `README.md` index.
+- Make the images with insarmaps (`bin/insarmaps_screenshot.py`). Put each image and its insarmaps URL into the report.
+- Start with a `Summary` section (1-3 sentences), followed by a `Conclusion` section.
+- Show the commands that were run, with no comments between them; the differences in the arguments speak for themselves. Put a one-sentence summary of how the commands differ right before them.
+
 ## Code style
 
 - Keep comments and output messages short. Comments explain why, not what; drop obvious ones. No progress chatter (`"Cleaning up..."`, `"Removed"`) and no advice in messages:
