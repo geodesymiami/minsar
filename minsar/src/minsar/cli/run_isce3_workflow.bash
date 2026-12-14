@@ -43,7 +43,7 @@ options:
 
 STEP may be a step number, step name, run-file basename, or a coarse alias:
   download, download_create_cslc, dolphin, he5, ingest.
-  download ends at create_cslc (SAFE), download_cslc (CSLC), or reformat_disp (DISP-S1 only).
+  download ends at create_cslc (SAFE), download_cslc (CSLC), download_gslc (NISAR GSLC), or reformat_disp (DISP-S1 only).
 
 SAFE steps:    download_safe, create_cslc, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps
 SAFE steps (opera): download_safe, create_cslc, disp_s1_process, reformat_disp, dolphin_2_he5, ingest_insarmaps
@@ -51,6 +51,7 @@ CSLC steps (single-run): download_cslc, dolphin_wrapped, dolphin_unwrap, dolphin
 CSLC steps (opera):    download_cslc, disp_s1_process, reformat_disp, dolphin_2_he5, ingest_insarmaps
 SAFE/CSLC monolithic: dolphin instead of dolphin_wrapped/unwrap/timeseries (create_isce3_runfiles.py --no-dolphin-split)
 DISP-S1 steps: download_disp, reformat_disp, dolphin_2_he5, ingest_insarmaps
+NISAR GSLC steps: download_gslc, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps
 Legacy sidecar run files (run_disp_s1_process, run_reformat_disp) remain supported for older projects.
 
 Examples:
@@ -335,10 +336,10 @@ expand_step_alias() {
                 if stage_exists download_disp; then
                     first_existing_stage reformat_disp download_disp || echo "$value"
                 else
-                    first_existing_stage create_cslc download_safe download_cslc || echo "$value"
+                    first_existing_stage create_cslc download_safe download_cslc download_gslc || echo "$value"
                 fi
             else
-                first_existing_stage download_safe download_cslc download_disp || echo "$value"
+                first_existing_stage download_safe download_cslc download_gslc download_disp || echo "$value"
             fi
             ;;
         dolphin)

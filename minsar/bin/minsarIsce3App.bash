@@ -17,10 +17,11 @@ print_help() {
 usage: ${SCRIPT_NAME} TEMPLATE [OPTIONS]
        ${SCRIPT_NAME} AOI NAME --flight-dir {asc,desc} [create_template and OPTIONS]
 
-Run an ISCE3 SAFE/CSLC/DISP workflow. Use --start --end --dostep for processing steps.
+Run an ISCE3 SAFE/CSLC/DISP workflow (Sentinel-1) or a NISAR GSLC workflow. Use --start --end --dostep for processing steps.
 single-run steps: [download, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
 opera steps: [download, disp_s1_process, reformat_disp, dolphin_2_he5, ingest_insarmaps, upload]
 Additional step for data-type safe: create_cslc. For disp-s1: reformat_disp
+NISAR (--platform NISAR with an AOI, or asf.platform = NISAR in the template): data-type gslc, no token in the name (HawaiiKilaueaNisarA151).
 Template or project names that contain SAFE, CSLC, or DISPS1/DISP (and Opera) set --data-type and --dolphin-mode when those flags are omitted.
 Aliases: download, dolphin, he5, ingest, dolphin2he5. Hyphens and run_NN_ prefixes are accepted (dolphin-2-he5, run_04_dolphin_2_he5).
 upload is the last workflow step (run file only, no SLURM job). A full run ends at upload.
@@ -32,7 +33,7 @@ minsar.aoi selects the bursts; dolphin.subset.lalo (default minsar.aoi) crops th
 
 options:
   -h, --help            show this help
-  --data-type TYPE      safe, cslc, or disp-s1 (Default: safe)
+  --data-type TYPE      safe, cslc, or disp-s1 (Default: safe); NISAR: gslc
   --start STEP          first step
   --end STEP, --stop STEP
                         last step, inclusive
@@ -44,6 +45,8 @@ options:
   --dolphin-dir DIR     work directory (Default: dolphin)
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
+  --iono-method NAME    NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)
+  --download EXTENT     NISAR GSLC download: aoi (AOI rows and columns only) or frame (Default: minsar.download, auto for aoi)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
   --half-window-preset {standard,dry,wet,arctic}
@@ -76,6 +79,8 @@ Examples:
   ${SCRIPT_NAME} 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type cslc --half-window-preset dry --start-date 20220101 --end-date 20241212
   ${SCRIPT_NAME} 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type cslc --dolphin-mode opera --reference-method BORDER --start-date 20220101 --end-date 20241212
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --start-date 20170101 --end-date 20211231
+  ${SCRIPT_NAME} 19.28:19.4,-155.355:-155.200 HawaiiKilauea --flight-dir asc --platform NISAR --start-date 20260601 --end-date 20260930
+  ${SCRIPT_NAME} \$TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --data-type cslc --start-date 20170101 --end-date 20211231
 EOF
 }
@@ -135,7 +140,9 @@ infer_dataset_from_name() {
     inferred_data_type=""
     inferred_dolphin_mode=""
     inferred_dolphin_config=""
+    local sensor=""
     if [[ "$lower" =~ ^(.+)(sen|s1|tsx|alos2|csk|rs2|env|nisar)[ad][0-9]+$ ]]; then
+        sensor="${BASH_REMATCH[2]}"
         prefix_len="${#BASH_REMATCH[1]}"
         name="${name:0:prefix_len}"
         lower="${name,,}"
@@ -175,6 +182,9 @@ infer_dataset_from_name() {
         inferred_data_type="disp-s1"
         inferred_dolphin_mode=""
         inferred_dolphin_config=""
+    elif [[ "$sensor" == "nisar" ]]; then
+        inferred_data_type="gslc"
+        inferred_dolphin_mode=""
     else
         inferred_data_type=""
         inferred_dolphin_mode=""
@@ -223,6 +233,8 @@ resolve_dataset() {
             inferred_data_type="safe"
         elif [[ -f "$run_dir/run_01_download_disp" ]] || compgen -G "$run_dir/run_*_download_disp" >/dev/null; then
             inferred_data_type="disp-s1"
+        elif compgen -G "$run_dir/run_*_download_gslc" >/dev/null; then
+            inferred_data_type="gslc"
         fi
     fi
     if [[ -z "$inferred_dolphin_mode" && "$inferred_data_type" != "disp-s1" && -d "$run_dir" ]] \
@@ -252,6 +264,9 @@ steps_for_dataset() {
     case "$final_data_type" in
         disp-s1)
             printf '%s\n' "download download_disp reformat_disp dolphin_2_he5 ingest_insarmaps upload he5 ingest"
+            ;;
+        gslc)
+            printf '%s\n' "download download_gslc dolphin dolphin_wrapped dolphin_unwrap dolphin_timeseries dolphin_2_he5 ingest_insarmaps upload he5 ingest"
             ;;
         cslc)
             if [[ "$mode" == "opera" ]]; then
@@ -689,6 +704,18 @@ while [[ $# -gt 0 ]]; do
         --tropo-method)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
             cli_template_options+=("dolphin.troposphericDelay.method" "$2")
+            gen_args+=("$1" "$2")
+            shift 2
+            ;;
+        --iono-method)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
+            cli_template_options+=("dolphin.ionosphericDelay.method" "$2")
+            gen_args+=("$1" "$2")
+            shift 2
+            ;;
+        --download)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
+            cli_template_options+=("minsar.download" "$2")
             gen_args+=("$1" "$2")
             shift 2
             ;;

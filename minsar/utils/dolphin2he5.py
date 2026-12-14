@@ -45,8 +45,8 @@ try:
         resolve_run_paths,
         same_shape,
         stack_nc_output_path,
-        subtract_tropo_corrections,
-        read_tropo_log,
+        subtract_corrections,
+        read_correction_log,
         write_opera_stack_nc,
     )
 except ImportError:
@@ -74,8 +74,8 @@ except ImportError:
         resolve_run_paths,
         same_shape,
         stack_nc_output_path,
-        subtract_tropo_corrections,
-        read_tropo_log,
+        subtract_corrections,
+        read_correction_log,
         write_opera_stack_nc,
     )
 
@@ -123,6 +123,7 @@ def create_parser() -> argparse.ArgumentParser:
         help=METHOD_STRING_HELP,
     )
     parser.add_argument("--tropo-dir", type=Path, default=None, metavar="DIR", help="subtract the corrections of dolphin_tropo.py in DIR (dolphin input only)")
+    parser.add_argument("--iono-dir", type=Path, default=None, metavar="DIR", help="subtract the corrections of dolphin_iono.py in DIR (dolphin input only)")
     parser.add_argument(
         "--watermask",
         default=None,
@@ -221,11 +222,19 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
     if inps.tropo_dir:
         tropo_dir = Path(inps.tropo_dir).expanduser().resolve()
         tropo_ref = read_reference_point(ts_dir, shape) or (ref_y, ref_x)
-        stack, uncorrected = subtract_tropo_corrections(stack, date_list, tropo_dir, tropo_ref)
+        stack, uncorrected = subtract_corrections(stack, date_list, tropo_dir, tropo_ref, "tropo")
         mask = mask & ~uncorrected
-        tropo_info = read_tropo_log(tropo_dir)
+        tropo_info = read_correction_log(tropo_dir, "tropo")
         tropo_method, weather_model = tropo_info.get("method", "unknown"), tropo_info.get("weather_model")
         print(f"Tropo:      {tropo_method} ({weather_model}) from {tropo_dir}, referenced at row={tropo_ref[0]} col={tropo_ref[1]}, {int(uncorrected.sum())} pixels without correction masked")
+    iono_method = "no"
+    if inps.iono_dir:
+        iono_dir = Path(inps.iono_dir).expanduser().resolve()
+        iono_ref = read_reference_point(ts_dir, shape) or (ref_y, ref_x)
+        stack, uncorrected = subtract_corrections(stack, date_list, iono_dir, iono_ref, "iono")
+        mask = mask & ~uncorrected
+        iono_method = read_correction_log(iono_dir, "iono").get("method", "unknown")
+        print(f"Iono:       {iono_method} from {iono_dir}, referenced at row={iono_ref[0]} col={iono_ref[1]}, {int(uncorrected.sum())} pixels without correction masked")
     method_name = inps.method_string or "dolphin"
     print(f"HE5 name:   {method_name}")
     metadata = build_metadata(
@@ -241,6 +250,7 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
         post_processing_method=method_name,
     )
     metadata["mintpy.troposphericDelay.method"] = tropo_method
+    metadata["mintpy.ionosphericDelay.method"] = iono_method
     if weather_model:
         metadata["mintpy.troposphericDelay.weatherModel"] = weather_model
     # Write .he5 next to the GeoTIFF timeseries inputs (dolphin/timeseries/).

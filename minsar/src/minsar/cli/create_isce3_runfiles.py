@@ -63,7 +63,12 @@ from minsar.utils.isce3_dolphin_experiment import (
 )
 
 
-WORKFLOW_CHOICES = ("safe", "cslc", "disp")
+WORKFLOW_CHOICES = ("safe", "cslc", "disp", "gslc")
+# Workflows that end in a dolphin stack
+DOLPHIN_WORKFLOWS = frozenset({"safe", "cslc", "gslc"})
+PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")}
+IONO_METHODS = ("gunw", "no")
+DOWNLOAD_EXTENTS = ("aoi", "frame")
 SWEETS_CONFIG = "sweets_config.yaml"
 DATA_TYPE_ALIASES = {
     "safe": "safe",
@@ -72,6 +77,8 @@ DATA_TYPE_ALIASES = {
     "disp-s1": "disp",
     "disp-ni": "disp-ni",
     "dispni": "disp-ni",
+    "gslc": "gslc",
+    "rslc": "rslc",
 }
 RUN_FILES_DIRNAME = "run_files_isce3"
 CREATE_CSLC_QUEUE_META = ".isce3_create_cslc_queue"
@@ -80,6 +87,7 @@ RUN_ONLY_STAGES = frozenset({"upload"})
 DOWNLOAD_STAGE_NAMES = {
     "safe": ("download_safe", "create_cslc"),
     "cslc": ("download_cslc",),
+    "gslc": ("download_gslc",),
     "disp": ("download_disp", "reformat_disp"),
 }
 PHASE_CHOICES = ("download", "dolphin", "post", "all")
@@ -87,6 +95,7 @@ PIXI_STAGES = frozenset({
     "download_disp",
     "reformat_disp",
     "download_cslc",
+    "download_gslc",
     "download_safe",
     "dolphin",
     "dolphin_wrapped",
@@ -94,6 +103,10 @@ PIXI_STAGES = frozenset({
     "dolphin_timeseries",
 })
 DOLPHIN_SPLIT_STAGES = ("dolphin_wrapped", "dolphin_unwrap", "dolphin_timeseries")
+S1_DOLPHIN_INPUT_FLAGS = "--subdataset /data/VV"
+# dolphin reads the VRTs as rasters; the wavelength is not in their names
+NISAR_DOLPHIN_INPUT_FLAGS = "--input-options.wavelength $(nisar_gslc_files.py data --wavelength)"
+NISAR_SLC_FILES = "$(nisar_gslc_files.py data)"
 DOLPHIN_MODE_CHOICES = ("single-run", "opera")
 REFERENCE_METHOD_CHOICES = ("NONE", "POINT", "MEDIAN", "BORDER", "HIGH_COHERENCE")
 DEFAULT_REFERENCE_METHOD = "HIGH_COHERENCE"
@@ -140,6 +153,8 @@ ARGV_FIX_KW = {
         "--from-dolphin-dir",
         "--unwrap-method",
         "--tropo-method",
+        "--iono-method",
+        "--download",
         "--ministack-size",
         "--dolphin-mode",
         "--dolphin-config",
@@ -290,7 +305,7 @@ def _aoi_name_with_data_type(
         cfg_token = dolphin_config_name_token(dolphin_config)
         if cfg_token:
             out = f"{out}{cfg_token}"
-    if mode == "opera" and workflow in {"cslc", "safe"}:
+    if mode == "opera" and workflow in DOLPHIN_WORKFLOWS:
         out = f"{out}Opera"
     return out
 
@@ -301,17 +316,18 @@ def _s1_orbit_label(flight_dir: str, track: int) -> str:
     return f"Sen{letter}{int(track)}"
 
 
-def _resolve_aoi_orbit_label(aoi: str, flight_dir: str, track: int | None = None) -> str:
-    """Orbit label (SenD87) from --track or get_sar_coverage for the AOI pass."""
+def _resolve_aoi_orbit_label(aoi: str, flight_dir: str, track: int | None = None, platform: str = "S1") -> str:
+    """Orbit label (SenD87, NisarA151) from --track or get_sar_coverage for the AOI pass."""
     if track is not None:
-        return _s1_orbit_label(flight_dir, track)
+        label = _s1_orbit_label(flight_dir, track)
+        return label.replace("Sen", "Nisar", 1) if platform == "NISAR" else label
     from minsar.scripts.create_template import (
         _effective_flight_dir_for_coverage,
         _run_get_sar_coverage,
         _validate_coverage_for_flight_dir,
     )
 
-    coverage = _run_get_sar_coverage(aoi, "S1", flight_dir=flight_dir)
+    coverage = _run_get_sar_coverage(aoi, platform, flight_dir=flight_dir)
     flight_dir_eff = _effective_flight_dir_for_coverage(flight_dir, coverage)
     msg = _validate_coverage_for_flight_dir(coverage, flight_dir_eff)
     if msg:
@@ -329,14 +345,15 @@ def _aoi_project_name(
     track: int | None = None,
     dolphin_mode: str = DEFAULT_DOLPHIN_MODE,
     dolphin_config: str | None = None,
+    platform: str = "S1",
 ) -> str:
-    """Full AOI project name: HawaiiPunaCSLCSenD87, HawaiiPunaCSLCDispS1ProcessSenD87, …"""
+    """Full AOI project name: HawaiiPunaCSLCSenD87, HawaiiPunaCSLCDispS1ProcessSenD87, HawaiiKilaueaNisarA151, …"""
     base = _aoi_name_with_data_type(
         name, workflow, dolphin_mode=dolphin_mode, dolphin_config=dolphin_config
     )
     if _ORBIT_LABEL_SUFFIX_RE.search(base):
         return base
-    return f"{base}{_resolve_aoi_orbit_label(aoi, flight_dir, track)}"
+    return f"{base}{_resolve_aoi_orbit_label(aoi, flight_dir, track, platform)}"
 
 
 def _normalize_phase(value: str) -> str:
@@ -429,7 +446,7 @@ def infer_dataset(
         sidecar_mode = sidecar.get("dolphin_mode")
         if sidecar_mode in {"opera", "single-run"}:
             mode = sidecar_mode
-    if dolphin_config is None and workflow in {"cslc", "safe"}:
+    if dolphin_config is None and workflow in DOLPHIN_WORKFLOWS:
         sc_cfg = sidecar.get("dolphin_config")
         if sc_cfg:
             try:
@@ -444,7 +461,9 @@ def infer_dataset(
             workflow = "safe"
         elif (run_dir / "run_01_download_disp").is_file() or any(run_dir.glob("run_*_download_disp")):
             workflow = "disp"
-    if workflow in {"cslc", "safe"} and mode is None and run_dir.is_dir():
+        elif any(run_dir.glob("run_*_download_gslc")):
+            workflow = "gslc"
+    if workflow in DOLPHIN_WORKFLOWS and mode is None and run_dir.is_dir():
         if any(run_dir.glob("run_*_disp_s1_process")):
             mode = "opera"
     if workflow == "disp":
@@ -481,7 +500,7 @@ def _apply_dataset_inference(
     if (
         not explicit_mode
         and inferred_mode
-        and workflow in {"cslc", "safe"}
+        and workflow in DOLPHIN_WORKFLOWS
         and inferred_mode != args.dolphin_mode
     ):
         args.dolphin_mode = inferred_mode
@@ -489,7 +508,7 @@ def _apply_dataset_inference(
     if (
         not explicit_config
         and inferred_config
-        and workflow in {"cslc", "safe"}
+        and workflow in DOLPHIN_WORKFLOWS
         and args.dolphin_mode == "single-run"
         and inferred_config != args.dolphin_config_preset
     ):
@@ -510,6 +529,8 @@ def _missing_slc_message(workflow: str) -> str:
         where = "gslcs/**/t*.h5"
     elif workflow == "cslc":
         where = "data/*CSLC*.h5"
+    elif workflow == "gslc":
+        where = "data/NISAR_L2_*_GSLC_*.h5"
     else:
         where = "SLC inputs"
     return (
@@ -933,9 +954,11 @@ def _he5_method_string(
     preset_naming: bool = True,
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
+    iono_method: str | None = None,
 ) -> str:
     """HE5 post_processing_method label for dolphin2he5."""
-    return dolphin_method_string(preset, dolphin_config, preset_naming=preset_naming, unwrap_method=unwrap_method)
+    label = dolphin_method_string(preset, dolphin_config, preset_naming=preset_naming, unwrap_method=unwrap_method)
+    return f"{label}NoIono" if iono_method == "no" else label
 
 
 def _he5_command(
@@ -945,18 +968,29 @@ def _he5_command(
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
     tropo_method: str | None = None,
+    iono_method: str | None = None,
 ) -> str:
-    """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py when a method is set."""
+    """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py and dolphin_iono.py when a method is set.
+
+    iono_method is None for Sentinel-1. For NISAR, "no" adds NoIono to the label so both files can exist.
+    """
     from minsar.utils.sweets_pixi import SWEETS_PATH_EXPORT
 
-    method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method)
+    method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     watermask = f"{dolphin_dir}/unwrapped/warped_watermask.tif"
     he5 = f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}"
-    if not tropo_method or tropo_method == "no":
+    corrections = []
+    if tropo_method and tropo_method != "no":
+        corrections.append(f"dolphin_tropo.py {dolphin_dir} --method {tropo_method}")
+        he5 += f" --tropo-dir {dolphin_dir}/tropo_{tropo_method}"
+    if iono_method and iono_method != "no":
+        corrections.append(f"dolphin_iono.py {dolphin_dir} --method {iono_method}")
+        he5 += f" --iono-dir {dolphin_dir}/iono_{iono_method}"
+    if not corrections:
         return he5
-    # opera_utils.tropo needs the sweets environment; dolphin2he5.py the minsar one
-    tropo = f"(\n  {SWEETS_PATH_EXPORT}\n  dolphin_tropo.py {dolphin_dir} --method {tropo_method}\n)"
-    return f"{tropo}\n{he5} --tropo-dir {dolphin_dir}/tropo_{tropo_method}"
+    # opera_utils needs the sweets environment; dolphin2he5.py the minsar one
+    lines = "\n".join(f"  {line}" for line in corrections)
+    return f"(\n  {SWEETS_PATH_EXPORT}\n{lines}\n)\n{he5}"
 
 
 def _opera_he5_command(context: dict[str, object]) -> str:
@@ -978,12 +1012,13 @@ def _upload_command(
     workflow: str,
     dolphin_mode: str = DEFAULT_DOLPHIN_MODE,
     dolphin_dir: str = DEFAULT_DOLPHIN_DIR,
+    he5_glob: str = "S1*.he5",
 ) -> str:
     """Run-file body: upload .he5 and insarmaps.log via upload_data_products.py."""
     if workflow == "disp" or dolphin_mode == "opera":
         return "upload_data_products.py pic ./*.he5 insarmaps.log"
     timeseries = f"{dolphin_dir}/timeseries"
-    return f"upload_data_products.py {dolphin_dir} {timeseries}/S1*.he5 insarmaps.log"
+    return f"upload_data_products.py {dolphin_dir} {timeseries}/{he5_glob} insarmaps.log"
 
 
 def _cslc_slc_files_arg(context: dict[str, object]) -> str:
@@ -1072,6 +1107,7 @@ def _dolphin_config_line(
     strides: tuple[int, int] | None = None,
     runtime_workers: bool = False,
     dolphin_dir: str = DEFAULT_DOLPHIN_DIR,
+    input_flags: str = S1_DOLPHIN_INPUT_FLAGS,
 ) -> str:
     """One-line dolphin config command with worker, window, and DIR flags."""
     west, south, east, north = dolphin_bounds
@@ -1082,7 +1118,7 @@ def _dolphin_config_line(
     )
     window_flags = _dolphin_window_cli_flags(half_window, strides)
     parts = [
-        f"dolphin config --slc-files {slc_files} --subdataset /data/VV "
+        f"dolphin config --slc-files {slc_files} {input_flags} "
         f"--work-directory {dolphin_dir} --mask-file watermask.tif "
         f"--output-options.bounds {west} {south} {east} {north} "
         f"{worker_flags}"
@@ -1136,6 +1172,7 @@ def _dolphin_body_commands(
     embed_config: bool,
     prefix: list[str] | None = None,
     wrapped_only: bool = False,
+    input_flags: str = S1_DOLPHIN_INPUT_FLAGS,
 ) -> list[str]:
     """cleanup, optional dolphin config, then dolphin run (or wrapped-only)."""
     commands = list(prefix or [])
@@ -1153,6 +1190,7 @@ def _dolphin_body_commands(
                 strides=strides,
                 runtime_workers=False,
                 dolphin_dir=dolphin_dir,
+                input_flags=input_flags,
             )
         )
     if wrapped_only:
@@ -1310,7 +1348,7 @@ def _parse_data_type(value: str) -> str:
     if token == "disp":
         raise argparse.ArgumentTypeError("use disp-s1, not disp (project name still uses DISPS1)")
     if token not in DATA_TYPE_ALIASES:
-        raise argparse.ArgumentTypeError(f"invalid data type {value!r}; use safe, cslc, disp-s1, or disp-NI")
+        raise argparse.ArgumentTypeError(f"invalid data type {value!r}; use safe, cslc, disp-s1 (Sentinel-1) or gslc (NISAR)")
     return DATA_TYPE_ALIASES[token]
 
 
@@ -1374,9 +1412,9 @@ def create_parser() -> argparse.ArgumentParser:
         "--data-type",
         type=_parse_data_type,
         metavar="TYPE",
-        help="data type {safe,cslc,disp-s1,disp-NI}; default safe (or use --safe, --cslc, --disp-S1)",
+        help="data type: safe, cslc, disp-s1 for Sentinel-1 (default safe); gslc for NISAR",
     )
-    parser.add_argument("--platform", default="S1", help="platform: S1 or NISAR/NI")
+    parser.add_argument("--platform", default=None, help="platform: S1 or NISAR (Default: asf.platform of the template, S1 for an AOI)")
     parser.add_argument("--flight-dir", choices=("asc", "desc"), help="flight direction for AOI input")
     parser.add_argument("--start-date", dest="start_date", help="first date YYYYMMDD (default: asf.startDate from template)")
     parser.add_argument("--end-date", dest="end_date", help="last date YYYYMMDD (default: asf.endDate from template)")
@@ -1498,6 +1536,8 @@ def create_parser() -> argparse.ArgumentParser:
         help="source DIR for YAML comparison and interferogram/unwrapped inputs (default: dolphin)",
     )
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
+    parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)")
+    parser.add_argument("--download", dest="download_extent", metavar="EXTENT", help="NISAR GSLC download: aoi or frame (Default: minsar.download, auto for aoi)")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
     parser.add_argument(
@@ -1532,23 +1572,64 @@ def _q(value: str | Path) -> str:
     return shlex.quote(str(value))
 
 
-def _workflow_name(args: argparse.Namespace) -> str:
+def _workflow_name(args: argparse.Namespace, platform: str = "S1") -> str:
+    """Internal workflow name from the data-type options; the default is the first data type of the platform."""
     flag_labels = {"safe": "--safe", "cslc": "--cslc", "disp": "--disp-S1"}
-    flags = [name for name in WORKFLOW_CHOICES if getattr(args, name, False)]
+    flags = [name for name in flag_labels if getattr(args, name, False)]
     if len(flags) > 1:
         raise ValueError(f"conflicting data-type flags: {', '.join(flag_labels[name] for name in flags)}")
     if args.data_type and flags and args.data_type != flags[0]:
         raise ValueError(f"--data-type {args.data_type} conflicts with {flag_labels[flags[0]]}")
-    name = args.data_type or (flags[0] if flags else "safe")
+    valid = PLATFORM_DATA_TYPES[platform]
+    name = args.data_type or (flags[0] if flags else valid[0])
     if name == "disp-ni":
         raise ValueError("disp-NI is accepted but processing is not implemented")
+    if name not in valid:
+        public = [_public_data_type(item) for item in valid]
+        raise ValueError(f"--data-type {_public_data_type(name)} is not a {platform} data type; use {', '.join(public)}")
+    if name == "rslc":
+        raise ValueError("--data-type rslc is not implemented; use gslc")
     return name
 
 
-def aoi_basename(name: str, argv: list[str]) -> str:
-    """NAME plus the SAFE/CSLC/DISPS1, dolphin-config and Opera tokens of this run, without the orbit label."""
+def _normalize_choice(value: object, choices: tuple[str, ...], what: str) -> str:
+    """Lower-case value; auto or empty is the first choice."""
+    token = str(value if value is not None else "").strip().strip("'\"").lower()
+    if token in {"", "auto", "none"}:
+        return choices[0]
+    if token not in choices:
+        raise ValueError(f"unknown {what} {value!r} (choices: {', '.join(choices)})")
+    return token
+
+
+def _public_data_type(workflow: str) -> str:
+    return "disp-s1" if workflow == "disp" else workflow
+
+
+def _template_platform(template_file: Path) -> str:
+    """S1 or NISAR from asf.platform of a template (S1 when the key is missing)."""
+    match = re.search(r"^\s*asf\.platform\s*=\s*([^\s#]+)", template_file.read_text(), re.MULTILINE)
+    return _normalize_platform(match.group(1)) if match else "S1"
+
+
+def _resolve_platform(args: argparse.Namespace) -> str:
+    """--platform, else asf.platform of the template, else the orbit label of NAME, else S1."""
+    if args.platform:
+        return _normalize_platform(args.platform)
+    input_path = Path(args.input).expanduser()
+    if input_path.is_file():
+        return _template_platform(input_path)
+    label = _ORBIT_LABEL_SUFFIX_RE.search(str(args.name or ""))
+    return "NISAR" if label and label.group("sat").lower() == "nisar" else "S1"
+
+
+def aoi_basename(name: str, argv: list[str], platform: str = "S1") -> str:
+    """NAME plus the SAFE/CSLC/DISPS1, dolphin-config and Opera tokens of this run, without the orbit label.
+
+    The default data type of NISAR (gslc) adds no token.
+    """
     args, _ = create_parser().parse_known_args(["aoi", name, *argv])
-    workflow = _workflow_name(args)
+    workflow = _workflow_name(args, _normalize_platform(platform))
     inferred_type, inferred_mode, inferred_config = infer_dataset_from_name(name)
     if not (args.data_type or args.safe or args.cslc or args.disp) and inferred_type:
         workflow = inferred_type
@@ -1567,7 +1648,8 @@ def _resolve_project_name(args: argparse.Namespace) -> str:
         raise ValueError("AOI input requires a project NAME")
     if not args.flight_dir:
         raise ValueError("AOI input requires --flight-dir asc or desc")
-    workflow = _workflow_name(args)
+    platform = _resolve_platform(args)
+    workflow = _workflow_name(args, platform)
     return _aoi_project_name(
         args.name,
         workflow,
@@ -1576,6 +1658,7 @@ def _resolve_project_name(args: argparse.Namespace) -> str:
         args.track,
         dolphin_mode=args.dolphin_mode,
         dolphin_config=getattr(args, "dolphin_config_preset", DEFAULT_DOLPHIN_CONFIG),
+        platform=platform,
     )
 
 
@@ -1594,7 +1677,7 @@ def _run_isce3_workflow(work_dir: Path, end_step: int) -> int:
 
 def _normalize_platform(value: str) -> str:
     token = value.strip().upper().replace("-", "")
-    if token in {"S1", "SENTINEL1", "SEN"}:
+    if token in {"S1", "SENTINEL1", "SEN"} or token.startswith("SENTINEL1"):
         return "S1"
     if token in {"NI", "NISAR"}:
         return "NISAR"
@@ -1709,7 +1792,12 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "crop": crop,
         "unwrap_method": normalize_unwrap_method(options.get("dolphin.unwrap.method", "auto")),
         "tropo_method": normalize_tropo_method(options.get("dolphin.troposphericDelay.method", "auto")),
+        "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
+        "download_extent": options.get("minsar.download", "auto"),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
+        "half_window": parse_strides(options.get("dolphin.halfWindow", "auto")),
+        "platform": _template_platform(template_file),
+        "frame": str(options.get("asf.frame") or "").strip(),
         "start_date": start_date or "",
         "end_date": end_date or "",
         "track": _resolve_track_for_context(args, options),
@@ -1760,7 +1848,7 @@ def _create_template_from_aoi(args: argparse.Namespace) -> Path:
         raise ValueError("AOI input requires --flight-dir asc or desc")
     te_dir = _templates_dir()
     te_dir.mkdir(parents=True, exist_ok=True)
-    command = [args.input, args.name, "--flight-dir", args.flight_dir, "--platform", "S1"]
+    command = [args.input, args.name, "--flight-dir", args.flight_dir, "--platform", _resolve_platform(args)]
     if args.start_date:
         command.extend(["--start-date", args.start_date])
     if args.end_date:
@@ -1784,7 +1872,7 @@ def _runner_command(command: str) -> str:
 
 def _use_dolphin_split(workflow: str, no_dolphin_split: bool) -> bool:
     """Return True when SAFE/CSLC should use split dolphin stages (default)."""
-    return workflow in {"cslc", "safe"} and not no_dolphin_split
+    return workflow in DOLPHIN_WORKFLOWS and not no_dolphin_split
 
 
 def _dolphin_stage_specs(split_dolphin: bool) -> list[tuple[str, str]]:
@@ -1842,6 +1930,14 @@ def _build_stage_specs(
             ]
         return [
             ("download_cslc", "Download and verify OPERA CSLCs, then prepare geometry", ""),
+            *dolphin_specs,
+            ("dolphin_2_he5", "Convert dolphin timeseries to HDF-EOS5", ""),
+            ("ingest_insarmaps", "Ingest HDF-EOS5 product into InsarMaps", ""),
+            ("upload", "Upload HDF-EOS5 and insarmaps.log", ""),
+        ]
+    if workflow == "gslc":
+        return [
+            ("download_gslc", "Download NISAR GSLCs (and GUNWs for the ionosphere), then prepare geometry", ""),
             *dolphin_specs,
             ("dolphin_2_he5", "Convert dolphin timeseries to HDF-EOS5", ""),
             ("ingest_insarmaps", "Ingest HDF-EOS5 product into InsarMaps", ""),
@@ -1922,7 +2018,7 @@ def _create_files(
         dolphin_cpus = int(_make_job_submit(work_dir, run_dir, queue, profile).number_of_cores_per_node)
     if workflow == "disp":
         bodies = _disp_stage_bodies(context, work_dir, reference_method=args.reference_method)
-    elif workflow in {"safe", "cslc"}:
+    elif workflow in DOLPHIN_WORKFLOWS:
         bodies = _sweets_stage_bodies(
             workflow,
             context,
@@ -1947,12 +2043,25 @@ def _create_files(
             dolphin_config=getattr(args, "dolphin_config_preset", DEFAULT_DOLPHIN_CONFIG),
             unwrap_method=getattr(args, "unwrap_method", None),
             tropo_method=getattr(args, "tropo_method", None),
+            iono_method=getattr(args, "iono_method", None),
+            download_extent=getattr(args, "download_extent", None) or "aoi",
         )
     else:
         bodies = None
+    he5_glob = "S1*.he5"
+    if workflow == "gslc":
+        he5_glob = _gslc_he5_glob(
+            _he5_method_string(
+                args.preset,
+                args.preset_naming,
+                dolphin_config=getattr(args, "dolphin_config_preset", DEFAULT_DOLPHIN_CONFIG),
+                unwrap_method=getattr(args, "unwrap_method", None),
+                iono_method=getattr(args, "iono_method", None),
+            )
+        )
     if bodies is not None:
         bodies = dict(bodies)
-        bodies["upload"] = _upload_command(workflow, dolphin_mode, dolphin_dir)
+        bodies["upload"] = _upload_command(workflow, dolphin_mode, dolphin_dir, he5_glob)
         missing = [
             name
             for name, _, _ in all_specs
@@ -2010,7 +2119,7 @@ def _create_files(
     stages: list[Stage] = []
     for name, title, command in specs:
         if name == "upload":
-            command = _upload_command(workflow, dolphin_mode, dolphin_dir)
+            command = _upload_command(workflow, dolphin_mode, dolphin_dir, he5_glob)
         number = number_by_name[name]
         profile = _profile_for(name, profiles)
         run_name = _run_basename_for_stage(name, number)
@@ -2075,13 +2184,15 @@ def _print_plan(
     unwrap_method: str | None = None,
     dolphin_config: str | None = None,
     tropo_method: str | None = None,
+    iono_method: str | None = None,
+    download_extent: str | None = None,
 ) -> None:
     """Print resolved project summary as soon as names are known.
 
     Under ``minsarIsce3App.bash`` the generator runs with ``2>&1 | tee`` and
     ``PYTHONUNBUFFERED=1``, so one stdout stream stays live and ordered.
     """
-    del stages, specs, queue, long_queue, phase, layer, platform
+    del stages, specs, queue, long_queue, phase, layer
 
     def _out(msg: str) -> None:
         # One write avoids stdout/stderr mid-line interleaving under tee.
@@ -2089,27 +2200,32 @@ def _print_plan(
         sys.stdout.flush()
 
     data_type_label = {"safe": "safe", "cslc": "cslc", "disp": "disp-s1"}.get(workflow, workflow)
+    if platform != "S1":
+        _out(f"Platform: {platform}")
     _out(f"Data type: {data_type_label}")
     _out(f"Project: {context['project']}")
     start = str(context.get("start_date") or "").strip()
     end = str(context.get("end_date") or "").strip()
     if start or end:
         _out(f"Dates: {start or '?'} – {end or '?'}")
-    if dolphin_mode and workflow in {"cslc", "safe"}:
+    if dolphin_mode and workflow in DOLPHIN_WORKFLOWS:
         _out(f"Dolphin mode: {dolphin_mode}")
-    if dolphin_dir and workflow in {"cslc", "safe"}:
+    if dolphin_dir and workflow in DOLPHIN_WORKFLOWS:
         _out(f"Dolphin dir: {dolphin_dir}")
-    if workflow in {"cslc", "safe"} and half_window is not None:
+    if workflow in DOLPHIN_WORKFLOWS and half_window is not None:
         _out(f"Half-window: {half_window[0]} {half_window[1]}")
-    if workflow in {"cslc", "safe"} and strides is not None:
+    if workflow in DOLPHIN_WORKFLOWS and strides is not None:
         _out(f"Stride: {strides[0]} {strides[1]}")
-    if workflow in {"cslc", "safe"} and dolphin_mode == "single-run" and unwrap_method:
+    if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and unwrap_method:
         _out(f"Unwrap method: {unwrap_method}")
-    if workflow in {"cslc", "safe"} and dolphin_mode == "single-run" and tropo_method:
+    if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and tropo_method:
         _out(f"Tropospheric correction: {tropo_method}")
-    if dolphin_config and workflow in {"cslc", "safe"} and dolphin_mode == "single-run":
+    if workflow == "gslc":
+        _out(f"Ionospheric correction: {iono_method}")
+        _out(f"Download: {download_extent}")
+    if dolphin_config and workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run":
         _out(f"Dolphin config preset: {dolphin_config}")
-    if workflow == "disp" or (workflow in {"cslc", "safe"} and preset is not None):
+    if workflow == "disp" or (workflow in DOLPHIN_WORKFLOWS and preset is not None):
         if workflow == "disp":
             _out(f"HE5 name: {OPERA_DISP_METHOD_STRING}")
         elif dolphin_mode == "opera":
@@ -2120,6 +2236,7 @@ def _print_plan(
                 preset_naming,
                 dolphin_config=dolphin_config or DEFAULT_DOLPHIN_CONFIG,
                 unwrap_method=unwrap_method,
+                iono_method=iono_method,
             )
             note = " (--no-preset-naming)" if not preset_naming else ""
             _out(f"HE5 name: {method}{note}")
@@ -2175,6 +2292,15 @@ def _sweets_config_line(workflow: str, context: dict[str, object]) -> str:
     track_raw = str(context["track"] or "")
     track = int(track_raw) if track_raw else None
     flight_direction = str(context["flight_direction"] or "") or None
+    if workflow == "gslc":
+        from minsar.utils.generate_sweets_config import nisar_gslc_config_command
+
+        if track is None:
+            raise ValueError(f"asf.relativeOrbit is not set in {template}")
+        frame = str(context.get("frame") or "")
+        if frame and not frame.isdigit():
+            raise ValueError(f"asf.frame must be one frame number in {template}, got {frame!r}")
+        return nisar_gslc_config_command(str(context["aoi"]), start_date, end_date, track, int(frame) if frame else None) + " --overwrite"
     command, _ = build_from_template(
         template,
         source,
@@ -2261,14 +2387,36 @@ def _sweets_stage_bodies(
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
     tropo_method: str | None = None,
+    iono_method: str | None = None,
+    download_extent: str = "aoi",
 ) -> dict[str, str]:
-    """Resolve concrete SAFE or CSLC run-file bodies at generate time."""
+    """Resolve concrete SAFE, CSLC or NISAR GSLC run-file bodies at generate time."""
     selected = selected_stages or frozenset(
         isce3_steps.workflow_stage_names(workflow, dolphin_mode, split_dolphin=split_dolphin)
     )
     dolphin_bounds = _dolphin_bounds(context)
     kind = "safe" if workflow == "safe" else "cslc"
     cfg = SWEETS_CONFIG
+    if workflow == "gslc":
+        return _gslc_stage_bodies(
+            context,
+            cpus_per_node,
+            work_dir,
+            split_dolphin=split_dolphin,
+            preset=preset,
+            preset_naming=preset_naming,
+            dolphin_dir=dolphin_dir,
+            yaml_name=yaml_name,
+            extra_flags=extra_flags,
+            embed_config=embed_config,
+            half_window=half_window,
+            strides=strides,
+            dolphin_config=dolphin_config,
+            unwrap_method=unwrap_method,
+            tropo_method=tropo_method,
+            iono_method=iono_method,
+            download_extent=download_extent,
+        )
     download = _sweets_download_script(kind)
     he5 = isce3_steps.he5_run_body(
         _he5_command(
@@ -2284,7 +2432,7 @@ def _sweets_stage_bodies(
     ingest = f"ingest_insarmaps.bash {dolphin_dir}/timeseries"
     geom = _geometry_stitch_command(strides, cfg)
     if isce3_steps.post_only_selection(selected, workflow, dolphin_mode):
-        if dolphin_mode == "opera" and workflow in {"cslc", "safe"}:
+        if dolphin_mode == "opera" and workflow in DOLPHIN_WORKFLOWS:
             bodies = {
                 "reformat_disp": _reformat_disp_command(context, reference_method=reference_method) + "\n",
                 "dolphin_2_he5": isce3_steps.he5_run_body(
@@ -2298,7 +2446,7 @@ def _sweets_stage_bodies(
                 "ingest_insarmaps": ingest,
             }
         return {name: body for name, body in bodies.items() if name in selected}
-    if dolphin_mode == "opera" and workflow in {"cslc", "safe"}:
+    if dolphin_mode == "opera" and workflow in DOLPHIN_WORKFLOWS:
         if workflow == "safe":
             cslc_dir = "gslcs"
             gslc_glob = "t*.h5"
@@ -2462,6 +2610,99 @@ def _sweets_stage_bodies(
         "dolphin_2_he5": he5,
         "ingest_insarmaps": ingest,
     }
+
+
+def _gslc_he5_glob(method: str) -> str:
+    """The .he5 of one method label; the NoIono file has its own label."""
+    return f"*_{method}_*.he5"
+
+
+def _gslc_stage_bodies(
+    context: dict[str, object],
+    cpus_per_node: int,
+    work_dir: Path,
+    *,
+    split_dolphin: bool,
+    preset: str,
+    preset_naming: bool,
+    dolphin_dir: str,
+    yaml_name: str,
+    extra_flags: str,
+    embed_config: bool,
+    half_window: tuple[int, int] | None,
+    strides: tuple[int, int] | None,
+    dolphin_config: str,
+    unwrap_method: str | None,
+    tropo_method: str | None,
+    iono_method: str | None,
+    download_extent: str,
+) -> dict[str, str]:
+    """NISAR GSLC run-file bodies: one frame is one dolphin stack, no COMPASS and no burst stitching inputs."""
+    from minsar.utils.sweets_pixi import SWEETS_PATH_EXPORT
+
+    cfg = SWEETS_CONFIG
+    dolphin_bounds = _dolphin_bounds(context)
+    sy, sx = strides if strides is not None else DEFAULT_STRIDES
+    gunw = " --gunw" if iono_method == "gunw" else ""
+    download = _bash_script(
+        f"sweets_download.py --config {cfg}",
+        f"nisar_download.py --config {cfg} --extent {download_extent}{gunw}",
+    )
+    method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
+    he5_glob = _gslc_he5_glob(method)
+    geometry = f"(\n  {SWEETS_PATH_EXPORT}\n  prepare_nisar_geometry.py {dolphin_dir}\n)"
+    he5_cmd = _he5_command(
+        preset,
+        preset_naming,
+        dolphin_dir=dolphin_dir,
+        dolphin_config=dolphin_config,
+        unwrap_method=unwrap_method,
+        tropo_method=tropo_method,
+        iono_method=iono_method,
+    )
+    he5 = isce3_steps.he5_run_body(f"{geometry}\n{he5_cmd}", isce3_steps.dolphin_he5_plot_commands(dolphin_dir, he5_glob))
+    stop = _dolphin_stop_after_stitch_flags()
+    common = dict(
+        dolphin_bounds=dolphin_bounds,
+        cpus_per_node=cpus_per_node,
+        n_bursts=1,
+        slc_files=NISAR_SLC_FILES,
+        half_window=half_window,
+        strides=strides,
+        dolphin_dir=dolphin_dir,
+        yaml_name=yaml_name,
+        embed_config=embed_config,
+        prefix=[f"nisar_gslc_files.py data --check-strides {sy} {sx}"],
+        input_flags=NISAR_DOLPHIN_INPUT_FLAGS,
+    )
+    wrapped_flags = f"{extra_flags} {stop}".strip() if split_dolphin else extra_flags
+    if not embed_config:
+        yaml_cmd = _dolphin_config_line(
+            dolphin_bounds,
+            cpus_per_node,
+            1,
+            NISAR_SLC_FILES,
+            extra_flags=wrapped_flags,
+            outfile=yaml_name,
+            half_window=half_window,
+            strides=strides,
+            dolphin_dir=dolphin_dir,
+            input_flags=NISAR_DOLPHIN_INPUT_FLAGS,
+        )
+        _run_in_sweets(work_dir, ["bash", "-c", yaml_cmd])
+    bodies = {
+        "download_gslc": download,
+        "dolphin_2_he5": he5,
+        "ingest_insarmaps": f"ingest_insarmaps.bash {dolphin_dir}/timeseries/{he5_glob}",
+    }
+    if split_dolphin:
+        stitched_inputs_linked = (work_dir / dolphin_dir / "interferograms").is_symlink()
+        bodies["dolphin_wrapped"] = "\n".join(_dolphin_body_commands(**common, extra_flags=wrapped_flags, wrapped_only=True)) + "\n"
+        bodies["dolphin_unwrap"] = "\n".join(_cslc_dolphin_unwrap_commands(yaml_name, dolphin_dir, stitch=not stitched_inputs_linked)) + "\n"
+        bodies["dolphin_timeseries"] = "\n".join(_cslc_dolphin_timeseries_commands(yaml_name)) + "\n"
+    else:
+        bodies["dolphin"] = _bash_script(*_dolphin_body_commands(**common, extra_flags=extra_flags))
+    return bodies
 
 
 def _dolphin_bounds(context: dict[str, object]) -> tuple[str, str, str, str]:
@@ -2877,8 +3118,14 @@ def main(iargs: list[str] | None = None) -> int:
         passthrough = list(extras)
         if getattr(args, "ministack_size", None):
             passthrough = ["--phase-linking.ministack-size", str(args.ministack_size), *passthrough]
-        workflow = _workflow_name(args)
-        single_run = workflow in {"safe", "cslc"} and args.dolphin_mode != "opera"
+        platform = _resolve_platform(args)
+        workflow = _workflow_name(args, platform)
+        if platform == "NISAR":
+            if args.dolphin_mode == "opera":
+                raise ValueError("--dolphin-mode opera is for Sentinel-1")
+            if _half_window_preset_in_argv(argv):
+                raise ValueError("--half-window-preset is for Sentinel-1; use --half-window Y X or dolphin.halfWindow")
+        single_run = workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode != "opera"
         if getattr(args, "unwrap_method", None):
             args.unwrap_method = normalize_unwrap_method(args.unwrap_method)
             if not single_run:
@@ -2888,7 +3135,7 @@ def main(iargs: list[str] | None = None) -> int:
                 raise ValueError("--dolphin-config applies only to --dolphin-mode single-run")
             if workflow == "disp":
                 raise ValueError("--dolphin-config applies only to SAFE/CSLC single-run Dolphin")
-        if workflow in {"safe", "cslc"} and args.dolphin_mode != "opera":
+        if workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode != "opera":
             passthrough = single_run_science_passthrough(args.dolphin_config_preset, passthrough)
         extra_flags = passthrough_cli_flags(passthrough)
         if not args.queue:
@@ -2898,15 +3145,11 @@ def main(iargs: list[str] | None = None) -> int:
         if args.sleep is not None and args.sleep < 0:
             raise ValueError("--sleep must be a non-negative integer")
         invocation_dir = Path.cwd().resolve()
-        workflow = _workflow_name(args)
         if args.dolphin_mode == "opera" and workflow == "disp":
             raise ValueError("--dolphin-mode opera cannot be used with --data-type disp-s1")
         if args.dolphin_mode == "opera" and args.no_dolphin_split:
             raise ValueError("--no-dolphin-split does not apply to --dolphin-mode opera")
         split_dolphin = _use_dolphin_split(workflow, args.no_dolphin_split)
-        platform = _normalize_platform(args.platform)
-        if platform == "NISAR":
-            raise ValueError("NISAR is accepted but processing is not implemented until RSLC/GSLC commands are defined")
         input_path = Path(args.input).expanduser()
         input_is_template = input_path.is_file()
         if not input_is_template and args.name:
@@ -2920,6 +3163,7 @@ def main(iargs: list[str] | None = None) -> int:
                     args.track,
                     dolphin_mode=args.dolphin_mode,
                     dolphin_config=args.dolphin_config_preset,
+                    platform=platform,
                 )
             else:
                 # create_template appends SenA/D##; keep data-type / config / Opera tokens here.
@@ -2950,6 +3194,18 @@ def main(iargs: list[str] | None = None) -> int:
             if strides_cli is None and context.get("strides"):
                 strides_cli = context["strides"]
                 args.strides_yx = strides_cli
+            if half_window_cli is None and context.get("half_window"):
+                half_window_cli = context["half_window"]
+                args.half_window_yx = half_window_cli
+        if workflow == "gslc":
+            args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
+            args.download_extent = _normalize_choice(args.download_extent or context.get("download_extent"), DOWNLOAD_EXTENTS, "download extent")
+        else:
+            if args.iono_method and args.iono_method != "no":
+                raise ValueError("--iono-method is for NISAR")
+            if args.download_extent:
+                raise ValueError("--download is for NISAR")
+            args.iono_method = None
         scratch_dir = Path(os.environ["SCRATCHDIR"]).expanduser().resolve()
         work_dir = scratch_dir / str(context["project"])
         workflow = _apply_dataset_inference(
@@ -2994,7 +3250,7 @@ def main(iargs: list[str] | None = None) -> int:
         if (
             isce3_steps.post_only_selection(selected, workflow, args.dolphin_mode)
             and not args.dolphin_dir
-            and workflow in {"cslc", "safe"}
+            and workflow in DOLPHIN_WORKFLOWS
             and args.dolphin_mode != "opera"
         ):
             sidecar_dir = read_run_slice_sidecar(work_dir).get("dolphin_dir")
@@ -3003,7 +3259,7 @@ def main(iargs: list[str] | None = None) -> int:
         if workflow == "disp":
             if args.dolphin_dir:
                 raise ValueError("--dolphin-dir does not apply to DISP-S1")
-        elif workflow in {"cslc", "safe"} and args.dolphin_mode == "opera":
+        elif workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode == "opera":
             dolphin_dir = args.dolphin_dir or DISP_S1_PRODUCE_DIR
             yaml_name = config_yaml_name(dolphin_dir) if args.dolphin_dir else "dolphin_config.yaml"
             if isce3_steps.requires_on_disk_slc(selected, workflow) and not has_cslc_or_gslc(work_dir, workflow):
@@ -3051,6 +3307,8 @@ def main(iargs: list[str] | None = None) -> int:
             unwrap_method=getattr(args, "unwrap_method", None),
             dolphin_config=args.dolphin_config_preset if args.dolphin_mode != "opera" else None,
             tropo_method=getattr(args, "tropo_method", None),
+            iono_method=getattr(args, "iono_method", None),
+            download_extent=getattr(args, "download_extent", None),
         )
         if args.dry_run:
             return 0
@@ -3072,10 +3330,10 @@ def main(iargs: list[str] | None = None) -> int:
             args.stack and isce3_steps.generation_needs_dolphin_science(selected)
         ):
             _write_sweets_config(workflow, context, work_dir)
-        if workflow in {"safe", "cslc"} and not isce3_steps.download_only_selection(selected, workflow):
+        if workflow in DOLPHIN_WORKFLOWS and not isce3_steps.download_only_selection(selected, workflow):
             if (
                 isce3_steps.generation_needs_dolphin_science(selected)
-                and not (workflow in {"cslc", "safe"} and args.dolphin_mode == "opera")
+                and not (workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode == "opera")
             ):
                 stage_dolphin_inputs(
                     work_dir,

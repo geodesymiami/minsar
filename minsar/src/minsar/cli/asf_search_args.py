@@ -54,7 +54,7 @@ def create_parser(iargs=None, namespace=None):
     parser.add_argument('--end-date', metavar='YYYY-MM-DD or YYYYMMDD', default=None, help='End date of the search (preferred)')
     parser.add_argument('--start', metavar='YYYY-MM-DD or YYYYMMDD', default=None, help='Alias for --start-date')
     parser.add_argument('--end', metavar='YYYY-MM-DD or YYYYMMDD', default=None, help='Alias for --end-date')
-    parser.add_argument('--processingLevel', dest='processing_level', choices=['SLC', 'CSLC', 'BURST', '1.1', 'DISP', 'GUNW', 'RSLC'], default='SLC', help='Product type to download')
+    parser.add_argument('--processingLevel', dest='processing_level', choices=['SLC', 'CSLC', 'BURST', '1.1', 'DISP', 'GUNW', 'GSLC', 'RSLC'], default='SLC', help='Product type to download')
     parser.add_argument('--beamMode', dest='beam_mode',  default=None, help='Beam mode (IW, S1 to S7)')
     parser.add_argument('--flightDirection', choices=['ASC', 'DESC', 'ASCENDING', 'DESCENDING'], default=None, help='Flight direction of the satellite (ASCENDING or DESCENDING)')
     parser.add_argument('--relativeOrbit', dest='relative_orbit', type=int, default=None, metavar='ORBIT', help='Relative Orbit Path')
@@ -96,6 +96,8 @@ def create_parser(iargs=None, namespace=None):
         inps.processing_level = asf.PRODUCT_TYPE.CSLC
     elif "GUNW" in inps.processing_level:
         inps.processing_level = asf.PRODUCT_TYPE.GUNW
+    elif "GSLC" in inps.processing_level:
+        inps.processing_level = asf.PRODUCT_TYPE.GSLC
     elif "SLC" in inps.processing_level:
         inps.processing_level = asf.PRODUCT_TYPE.SLC
     elif "1.1" in inps.processing_level:
@@ -234,17 +236,24 @@ def _dedupe_products_by_file_id(products):
     return unique, removed
 
 
-def _keep_one_gunw_per_pair(products):
-    """Keep one NISAR GUNW per track, frame and date pair.
+def _nisar_release_rank(collection_name):
+    """0 beta, 1 provisional, 2 validated, from the collection name (NISAR_L2_GSLC_PROVISIONAL_V1)."""
+    name = str(collection_name or '')
+    return 0 if '_BETA_' in name else 1 if '_PROVISIONAL_' in name else 2
 
-    The ASF holds several versions of a pair (beta, provisional, validated, urgent response).
-    Standard production wins over urgent response, then the latest processing date.
+
+def _keep_one_nisar_version(products):
+    """Keep one NISAR product per track, frame and date (GSLC) or date pair (GUNW).
+
+    The ASF holds several versions (beta, provisional, validated, urgent response).
+    Standard production wins over urgent response, then validated over provisional over beta,
+    then the latest processing date.
     """
     best = {}
     for product in products:
         props = product.properties
         key = (props.get('pathNumber'), props.get('frameNumber'), str(props.get('startTime'))[:10], str(props.get('stopTime'))[:10])
-        rank = (props.get('productionConfiguration') != 'UR', str(props.get('processingDate')))
+        rank = (props.get('productionConfiguration') != 'UR', _nisar_release_rank(props.get('collectionName')), str(props.get('processingDate')))
         if key not in best or rank > best[key][0]:
             best[key] = (rank, product)
     kept = {id(product) for _, product in best.values()}
@@ -351,9 +360,9 @@ def main(iargs=None, namespace=None):
     result_list, duplicate_count = _dedupe_products_by_file_id(result_list)
     if duplicate_count:
         print(f"After removing duplicate file ids: {len(result_list)} results (removed {duplicate_count}).")
-    if inps.processing_level == asf.PRODUCT_TYPE.GUNW:
-        result_list = _keep_one_gunw_per_pair(result_list)
-        print(f"After keeping one GUNW version per date pair: {len(result_list)} results.")
+    if inps.processing_level in (asf.PRODUCT_TYPE.GUNW, asf.PRODUCT_TYPE.GSLC):
+        result_list = _keep_one_nisar_version(result_list)
+        print(f"After keeping one version per date or date pair: {len(result_list)} results.")
     if inps.frame is not None:
         result_list = _filter_results_by_frame(result_list, inps.frame)
         print(f"After --frame={','.join(map(str, inps.frame))}: {len(result_list)} results.")

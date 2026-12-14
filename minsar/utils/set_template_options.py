@@ -12,7 +12,7 @@ from pathlib import Path
 
 FAMILIES = ("mintpy", "miaplpy", "minsar", "topsStack", "stripmapStack", "alos2Stack", "asf", "dolphin")
 _DEFAULTS_DIR = Path(__file__).resolve().parents[1] / "defaults"
-_MINSAR_KEY_FILES = ("minsar_template.cfg", "minsar_template_defaults.cfg", "processing_Sentinel1.template", "processing_Alos2.template")
+_MINSAR_KEY_FILES = ("minsar_template.cfg", "minsar_template_defaults.cfg", "processing_Sentinel1.template", "processing_Alos2.template", "processing_Nisar.template")
 _PACKAGE_KEY_FILES = {"mintpy": "smallbaselineApp.cfg", "miaplpy": "miaplpyApp.cfg"}
 # Commented lines count: the default files document optional keys that way.
 _KEY_LINE = re.compile(r"^\s*#?\s*([A-Za-z]\w*(?:\.\w+)+)\s*=")

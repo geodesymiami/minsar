@@ -21,7 +21,7 @@ copied to both. ``create_template.py --help`` lists the template options.
 
 ``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` or ``minsarIsce3App.bash``
 (set by the shell before ``exec``). For ``minsarIsce3App.bash`` NAME gets the data-type token
-(qqAlcedo -> qqAlcedoSAFESenD128), one ``--flight-dir`` is required and no option is shared. AOI runs write the template under ``TE`` (or ``TEMPLATES``).
+(qqAlcedo -> qqAlcedoSAFESenD128; none for NISAR GSLC), one ``--flight-dir`` is required and no option is shared. AOI runs write the template under ``TE`` (or ``TEMPLATES``).
 A ``*.template`` argument is not handled here; ``minsarApp.bash`` uses that file in place.
 ``--template-dir DIR`` writes the template and the AOI log in DIR instead, and is removed
 before ``create_template`` and the minsarApp re-exec.
@@ -360,10 +360,17 @@ def _isce3_template_args(ct_list: list[str], rest: list[str], ns) -> None:
     if ns.flight_dir not in ("asc", "desc"):
         print(f"minsarapp_aoi_entry: {ISCE3_APP_NAME} needs --flight-dir asc or desc", file=sys.stderr)
         sys.exit(1)
-    if str(ns.platform).upper() not in ("S1", "SEN", "SENTINEL1"):
-        print(f"minsarapp_aoi_entry: {ISCE3_APP_NAME} AOI mode is for --platform S1", file=sys.stderr)
+    from minsar.utils.sar_platform import normalize_sar_platform_token
+
+    platform = normalize_sar_platform_token(ns.platform)
+    if platform not in ("S1", "NISAR"):
+        print(f"minsarapp_aoi_entry: {ISCE3_APP_NAME} AOI mode is for --platform S1 or NISAR", file=sys.stderr)
         sys.exit(1)
-    ct_list[ct_list.index(ns.name)] = aoi_basename(ns.name, rest)
+    try:
+        ct_list[ct_list.index(ns.name)] = aoi_basename(ns.name, rest, platform)
+    except ValueError as exc:
+        print(f"minsarapp_aoi_entry: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 def _exec_isce3_app(mapp: str, ct_list: list[str], rest: list[str], raw: list[str], tdir: Path) -> None:

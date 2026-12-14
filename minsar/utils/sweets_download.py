@@ -55,6 +55,9 @@ def download_products(work_dir: Path, config: Path, *, skip_existing: bool = Tru
             get_burst_db()
         download_safes(search, skip_existing=skip_existing, retries=download_retries)
         return
+    if kind == "nisar-gslc":
+        # nisar_download.py downloads the GSLCs
+        return
     if kind == "opera-cslc":
         download_cslcs(search, skip_existing=skip_existing)
         return

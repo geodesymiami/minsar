@@ -348,6 +348,8 @@ def has_cslc_or_gslc(work_dir: Path, workflow: str) -> bool:
         return any(path.name.startswith("t") and path.suffix == ".h5" for path in root.glob("gslcs/**/*.h5"))
     if workflow == "cslc":
         return any(root.glob("data/*CSLC*.h5")) or any(root.glob("data/OPERA_L2_CSLC-S1_*.h5"))
+    if workflow == "gslc":
+        return any(root.glob("data/NISAR_L2_*_GSLC_*.h5"))
     return True
 
 

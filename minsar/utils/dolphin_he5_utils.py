@@ -27,12 +27,13 @@ from pyproj import CRS
 from minsar.src.minsar.helper_functions import convert_to_utm, get_utm_crs_from_bbox, utm_to_lonlat
 
 DATASET_NAME_RE = re.compile(
-    r"(?P<project>.+?)(?P<sat>Sen|S1|TSX|ALOS2|CSK|RS2|ENV)(?P<pass>[AD])(?P<orbit>\d+)$",
+    r"(?P<project>.+?)(?P<sat>Sen|S1|Nisar|TSX|ALOS2|CSK|RS2|ENV)(?P<pass>[AD])(?P<orbit>\d+)$",
     re.IGNORECASE,
 )
 SAT_TO_MISSION = {
     "SEN": "S1",
     "S1": "S1",
+    "NISAR": "NISAR",
     "TSX": "TSX",
     "ALOS2": "ALOS2",
     "CSK": "CSK",
@@ -332,7 +333,7 @@ def parse_dataset_name(name: str) -> dict:
         platform = "Sen"
     else:
         sat_key = sat
-        platform = sat
+        platform = "Nisar" if sat == "NISAR" else sat
     pass_code = match.group("pass").upper()
     orbit = int(match.group("orbit"))
     orbit_direction = "ASCENDING" if pass_code == "A" else "DESCENDING"
@@ -937,11 +938,11 @@ def read_reference_point(ts_dir: Path, shape: tuple[int, int]) -> tuple[int, int
     return row, col
 
 
-def read_tropo_log(tropo_dir: Path) -> dict:
-    """method, weather_model and reference_date written by dolphin_tropo.py."""
-    log = tropo_dir / "tropo.log"
+def read_correction_log(correction_dir: Path, kind: str) -> dict:
+    """method, weather_model and reference_date written by dolphin_tropo.py (kind tropo) or dolphin_iono.py (kind iono)."""
+    log = correction_dir / f"{kind}.log"
     if not log.is_file():
-        raise FileNotFoundError(f"Missing {log} (run dolphin_tropo.py first)")
+        raise FileNotFoundError(f"Missing {log} (run dolphin_{kind}.py first)")
     info = {}
     for line in log.read_text().splitlines():
         key, _, value = line.partition(":")
@@ -950,24 +951,24 @@ def read_tropo_log(tropo_dir: Path) -> dict:
     return info
 
 
-def subtract_tropo_corrections(stack: np.ndarray, date_list, tropo_dir: Path, ref_yx: tuple[int, int]):
-    """Subtract the corrections of dolphin_tropo.py, re-referenced to ref_yx, from the displacement stack.
+def subtract_corrections(stack: np.ndarray, date_list, correction_dir: Path, ref_yx: tuple[int, int], kind: str):
+    """Subtract the corrections of dolphin_tropo.py or dolphin_iono.py, re-referenced to ref_yx, from the displacement stack.
 
     Zero stays zero (dolphin nodata). Returns (stack, uncorrected) where uncorrected marks pixels
     with data but no correction on some date.
     """
     dates = [d.decode("utf-8") if isinstance(d, (bytes, np.bytes_)) else str(d) for d in date_list]
-    info = read_tropo_log(tropo_dir)
+    info = read_correction_log(correction_dir, kind)
     if info.get("reference_date") != dates[0]:
-        raise ValueError(f"Corrections in {tropo_dir} are relative to {info.get('reference_date')}, time series starts {dates[0]}")
+        raise ValueError(f"Corrections in {correction_dir} are relative to {info.get('reference_date')}, time series starts {dates[0]}")
     files = {}
     for date in dates[1:]:
-        matches = sorted(tropo_dir.glob(f"tropo_correction_{date}T*.tif"))
+        matches = sorted(correction_dir.glob(f"{kind}_correction_{date}*.tif"))
         if matches:
             files[date] = matches[0]
     missing = [d for d in dates[1:] if d not in files]
     if missing:
-        raise FileNotFoundError(f"No tropospheric correction in {tropo_dir} for: {' '.join(missing)}")
+        raise FileNotFoundError(f"No {kind} correction in {correction_dir} for: {' '.join(missing)}")
 
     row, col = ref_yx
     corrected = stack.astype(np.float32, copy=True)
@@ -1588,7 +1589,11 @@ def build_metadata(
         west, east = east, west
     footprint = snwe_wkt(south, north, west, east)
 
-    wavelength = read_dolphin_wavelength(dataset_dir, dolphin_dir, ts_dir) or S1_WAVELENGTH
+    wavelength = read_dolphin_wavelength(dataset_dir, dolphin_dir, ts_dir)
+    if wavelength is None:
+        if parsed.get("mission", "S1") != "S1":
+            raise ValueError(f"No wavelength in the dolphin config of {dolphin_dir}")
+        wavelength = S1_WAVELENGTH
     relative_orbit = parsed.get("relative_orbit")
     if relative_orbit is None:
         relative_orbit = 0
@@ -1609,6 +1614,7 @@ def build_metadata(
     mission = parsed.get("mission") or "S1"
     platform = parsed.get("PLATFORM") or ("Sen" if mission == "S1" else mission)
     project_name = parsed.get("PROJECT_NAME") or dataset_name
+    is_nisar = mission == "NISAR"
 
     ref_lat = float(latitude[ref_y, ref_x])
     ref_lon = float(longitude[ref_y, ref_x])
@@ -1624,13 +1630,13 @@ def build_metadata(
         "PROJECT_NAME": project_name,
         "mission": mission,
         "PLATFORM": platform,
-        "beam_mode": "IW",
+        "beam_mode": "SM" if is_nisar else "IW",
         "beam_swath": 0,
         "relative_orbit": int(relative_orbit),
         "ORBIT_DIRECTION": orbit_direction,
         "flight_direction": flight or "Unknown",
-        "look_direction": "R",
-        "polarization": "VV",
+        "look_direction": "L" if is_nisar else "R",
+        "polarization": "HH" if is_nisar else "VV",
         "WAVELENGTH": wavelength,
         "wavelength": wavelength,
         "LENGTH": str(latitude.shape[0]),

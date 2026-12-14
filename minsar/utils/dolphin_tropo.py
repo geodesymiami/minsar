@@ -61,7 +61,7 @@ def timeseries_dates(ts_dir: Path) -> list[str]:
 
 
 def acquisition_times(dataset_dir: Path, dates: list[str]) -> dict[str, datetime]:
-    """UTC acquisition time per date: mean burst start of the GSLCs, else the SAFE file name."""
+    """UTC acquisition time per date: mean burst start of the GSLCs, else the SAFE or NISAR GSLC file name."""
     import h5py
 
     times: dict[str, datetime] = {}
@@ -73,8 +73,8 @@ def acquisition_times(dataset_dir: Path, dates: list[str]) -> dict[str, datetime
                 text = h5["identification/zero_doppler_start_time"][()].decode()
             starts.append(datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S"))
         if not starts:
-            for safe in sorted(dataset_dir.glob(f"data/S1*_{date}T*")):
-                match = re.search(rf"_({date}T\d{{6}})_", safe.name)
+            for product in sorted(dataset_dir.glob(f"data/S1*_{date}T*")) + sorted(dataset_dir.glob(f"data/NISAR_L2_*_GSLC_*_{date}T*.h5"))[:1]:
+                match = re.search(rf"_({date}T\d{{6}})_", product.name)
                 if match:
                     starts.append(datetime.strptime(match.group(1), TIME_FORMAT))
         if not starts:
@@ -83,7 +83,7 @@ def acquisition_times(dataset_dir: Path, dates: list[str]) -> dict[str, datetime
         mean_offset = sum(((s - starts[0]).total_seconds() for s in starts)) / len(starts)
         times[date] = (starts[0] + timedelta(seconds=mean_offset)).replace(microsecond=0)
     if missing:
-        raise FileNotFoundError(f"No acquisition time (gslcs/*/DATE/*.h5 or data/S1*) in {dataset_dir} for: {' '.join(missing)}")
+        raise FileNotFoundError(f"No acquisition time (gslcs/*/DATE/*.h5, data/S1* or data/NISAR_L2_*_GSLC_*) in {dataset_dir} for: {' '.join(missing)}")
     return times
 
 

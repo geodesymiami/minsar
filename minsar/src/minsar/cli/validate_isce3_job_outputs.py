@@ -37,7 +37,7 @@ def create_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("job_files", nargs="*", help="SLURM job file(s), e.g. run_files_isce3/run_NN_stage.job")
-    parser.add_argument("--data-type", choices=("safe", "cslc", "disp"), help="workflow type; inferred from job files by default")
+    parser.add_argument("--data-type", choices=("safe", "cslc", "disp", "gslc"), help="workflow type; inferred from job files by default")
     parser.add_argument("--step", action="append", help="step name or number to check; may be repeated")
     parser.add_argument("--json", dest="json_output", type=Path, help="write a machine-readable report")
     parser.add_argument("--allow-empty", action="store_true", help="return success when outputs are missing")

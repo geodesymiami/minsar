@@ -16,6 +16,7 @@ DOLPHIN_SCIENCE_STAGES = frozenset({
 DOWNLOAD_STAGES = frozenset({
     "download_safe",
     "download_cslc",
+    "download_gslc",
     "download_disp",
     "create_cslc",
 })
@@ -104,6 +105,19 @@ def workflow_stage_names(
             "ingest_insarmaps",
             "upload",
         )
+    if workflow == "gslc":
+        dolphin = (
+            ("dolphin_wrapped", "dolphin_unwrap", "dolphin_timeseries")
+            if split_dolphin
+            else ("dolphin",)
+        )
+        return (
+            "download_gslc",
+            *dolphin,
+            "dolphin_2_he5",
+            "ingest_insarmaps",
+            "upload",
+        )
     return (
         "download_disp",
         "reformat_disp",
@@ -134,11 +148,13 @@ def expand_step_alias(step: str, which: str, available: tuple[str, ...]) -> str:
                 _first_existing("create_cslc", available)
                 or _first_existing("download_safe", available)
                 or _first_existing("download_cslc", available)
+                or _first_existing("download_gslc", available)
                 or value
             )
         return (
             _first_existing("download_safe", available)
             or _first_existing("download_cslc", available)
+            or _first_existing("download_gslc", available)
             or _first_existing("download_disp", available)
             or value
         )
@@ -257,6 +273,8 @@ def _download_stages(workflow: str) -> frozenset[str]:
         return frozenset({"download_safe", "create_cslc"})
     if workflow == "cslc":
         return frozenset({"download_cslc"})
+    if workflow == "gslc":
+        return frozenset({"download_gslc"})
     return frozenset({"download_disp", "reformat_disp"})
 
 
@@ -288,7 +306,7 @@ def requires_on_disk_slc(stages: Iterable[str], workflow: str) -> bool:
 
 def needs_sweets_config(stages: Iterable[str], workflow: str) -> bool:
     """True when sweets_config.yaml must be written."""
-    if workflow not in {"safe", "cslc"}:
+    if workflow not in {"safe", "cslc", "gslc"}:
         return False
     selected = frozenset(stages)
     return bool(selected & _download_stages(workflow))
@@ -354,6 +372,9 @@ def _argv_consumed(token: str) -> int:
         "--dolphin-dir",
         "--from-dolphin-dir",
         "--unwrap-method",
+        "--tropo-method",
+        "--iono-method",
+        "--download",
         "--ministack-size",
         "--half-window-preset",
         "--reference-method",
@@ -430,9 +451,9 @@ def opera_he5_plot_commands() -> list[str]:
     ]
 
 
-def dolphin_he5_plot_commands(dolphin_dir: str = "dolphin") -> list[str]:
+def dolphin_he5_plot_commands(dolphin_dir: str = "dolphin", he5_glob: str = "S1*.he5") -> list[str]:
     """Post-HE5 summary PNGs and pic/index.html under a Dolphin work tree."""
-    he5 = f"{dolphin_dir}/timeseries/S1*.he5"
+    he5 = f"{dolphin_dir}/timeseries/{he5_glob}"
     return [
         f"plot_he5_pngs.py {he5} -t *.template",
         f"create_html.py {dolphin_dir}/pic",

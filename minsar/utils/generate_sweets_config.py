@@ -406,6 +406,21 @@ def format_sweets_config_command(
     return f"{config_line}\n{run_line}\n"
 
 
+NISAR_START_DEFAULT = "2025-10-01"
+
+
+def nisar_gslc_config_command(subset_lalo: str, start_date: str | None, end_date: str | None, track: int, frame: int | None, output: str = "sweets_config.yaml") -> str:
+    """One-line sweets config command for NISAR GSLC (frequency A, HH)."""
+    west, south, east, north = bbox_wsene(subset_lalo)
+    start = iso_date(start_date, default=NISAR_START_DEFAULT)
+    end = iso_date(end_date, default=date.today().strftime("%Y-%m-%d"))
+    frame_flag = f" --frame {frame}" if frame is not None else ""
+    return (
+        f"sweets config --bbox {west} {south} {east} {north} --start {start} --end {end} --source nisar-gslc "
+        f"--track {track}{frame_flag} --frequency A --polarizations HH --out-dir ./data --work-dir . --output {output}"
+    )
+
+
 def write_sweets_bash(command: str, work_dir: str, filename: str = SWEETS_BASH) -> str:
     os.makedirs(work_dir, exist_ok=True)
     path = os.path.join(work_dir, filename)

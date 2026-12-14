@@ -81,6 +81,32 @@
       "ingest_insarmaps": [
         "JSON*/points.json"
       ]
+    },
+    "gslc": {
+      "download_gslc": [
+        "sweets_config.yaml",
+        "data/NISAR_L2_*_GSLC_*.h5",
+        "data/NISAR_L2_*_GSLC_*.HH.vrt"
+      ],
+      "dolphin": [
+        "{DIR}/**/*.tif"
+      ],
+      "dolphin_wrapped": [
+        "{DIR}/*/linked_phase/*.tif",
+        "{DIR}/*/interferograms/*.int.vrt"
+      ],
+      "dolphin_unwrap": [
+        "{DIR}/unwrapped/*.unw.tif"
+      ],
+      "dolphin_timeseries": [
+        "{DIR}/timeseries/velocity.tif"
+      ],
+      "dolphin_2_he5": [
+        "{DIR}/timeseries/*.he5"
+      ],
+      "ingest_insarmaps": [
+        "{DIR}/timeseries/JSON*/points.json"
+      ]
     }
   }
 }

@@ -628,10 +628,10 @@ def _run_create_opposite_orbit(
 
 
 def _frame_arg(value: str) -> str:
-    """Return --frame as a comma list of 4-digit frame numbers (2800 or 2800,2850)."""
+    """Return --frame as a comma list of frame numbers (2800 or 2800,2850)."""
     frames = [frame for frame in re.split(r"[,\s]+", value) if frame]
-    if not frames or any(not re.fullmatch(r"\d{4}", frame) for frame in frames):
-        raise argparse.ArgumentTypeError(f"frame must be 4-digit frame numbers, e.g. 2800 or 2800,2850; got {value!r}")
+    if not frames or any(not re.fullmatch(r"\d{1,4}", frame) for frame in frames):
+        raise argparse.ArgumentTypeError(f"frame must be frame numbers, e.g. 2800 or 2800,2850 (ALOS-2), 11 (NISAR); got {value!r}")
     return ",".join(frames)
 
 
