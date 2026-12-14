@@ -413,7 +413,8 @@ def filter_generator_argv(
         if token == "--reference-method" and not need_reformat:
             index += advance
             continue
-        if not need_science and _skip_argv_flag(token):
+        # --dolphin-dir also names the directory of the he5, ingest and upload steps
+        if not need_science and _skip_argv_flag(token) and token != "--dolphin-dir":
             index += advance
             continue
         out.extend(argv[index : index + advance])
