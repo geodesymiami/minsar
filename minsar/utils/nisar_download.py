@@ -259,6 +259,37 @@ def missing_gunw_links(gslc_dates: list[str], gunw_pairs: list[tuple[str, str]])
     return [date for date in gslc_dates if date not in reached]
 
 
+def mode_and_polarization(product) -> tuple[str, str]:
+    """Bandwidth mode (e.g. 4005: 40 MHz frequency A, 5 MHz frequency B) and polarization code (e.g. DHDH) of a GSLC file name."""
+    match = re.search(r"_(\d{4})_([A-Z]{4})_[A-Z]_\d{8}T", product.properties["fileName"])
+    return (match.group(1), match.group(2)) if match else ("", "")
+
+
+def with_frequency_a(products: list, track) -> list:
+    """The products that have frequency A; polarization code NA.. means frequency B only."""
+    kept = [product for product in products if not mode_and_polarization(product)[1].startswith("NA")]
+    dropped = [product for product in products if product not in kept]
+    if not kept:
+        modes = sorted({" ".join(mode_and_polarization(product)) for product in dropped})
+        raise RuntimeError(f"No NISAR GSLC with frequency A on track {track} (mode, polarization: {', '.join(modes)}); choose another track")
+    if dropped:
+        dates = sorted(nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in dropped)
+        print(f"No frequency A, left out: {' '.join(dates)}")
+    return kept
+
+
+def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) -> dict[int, float]:
+    """Part of the AOI (0-1) under the footprints of each frame."""
+    from shapely.geometry import box, shape
+    from shapely.ops import unary_union
+
+    aoi = box(*bbox)
+    footprints: dict[int, list] = {}
+    for product in products:
+        footprints.setdefault(int(product.properties["frameNumber"]), []).append(shape(product.geometry))
+    return {frame: unary_union(geoms).intersection(aoi).area / aoi.area for frame, geoms in footprints.items()}
+
+
 def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: int) -> None:
     """Download GSLCs (and GUNWs), write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
@@ -275,9 +306,13 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     products = search_products("GSLC", bbox, search.start, search.end, search.track, search.frame)
     if not products:
         raise RuntimeError(f"No NISAR GSLC at the ASF for track {search.track} frame {search.frame}, {search.start:%Y%m%d}-{search.end:%Y%m%d}")
+    products = with_frequency_a(products, search.track)
     frames = sorted({int(product.properties["frameNumber"]) for product in products})
     if len(frames) > 1:
-        raise RuntimeError(f"The AOI touches frames {' '.join(map(str, frames))} of track {search.track}; asf.frame must name one")
+        cover = aoi_cover_by_frame(products, bbox)
+        frames = [max(frames, key=lambda frame: cover[frame])]
+        print(f"The AOI touches frames {', '.join(f'{frame} ({round(100 * cover[frame])}%)' for frame in sorted(cover))} of track {search.track}; using frame {frames[0]}")
+        products = [product for product in products if int(product.properties["frameNumber"]) == frames[0]]
     print(f"NISAR GSLC: {len(products)} dates, frame {frames[0]}, --extent {extent}")
     if extent == "frame":
         with ThreadPoolExecutor(max_workers=parallel) as pool:

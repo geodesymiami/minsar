@@ -48,6 +48,7 @@ import requests
 import asf_search as asf
 from shapely import wkt as _shapely_wkt
 from shapely.geometry import shape as _shapely_shape
+from shapely.ops import unary_union
 from asf_search.constants import INTERNAL
 from minsar.utils.convert_bbox import _asf_vertex_url, _input_to_bounds
 from minsar.utils.sar_platform import normalize_sar_platform_token
@@ -69,7 +70,7 @@ Examples:
   get_sar_coverage.py -23.393:-23.097,-68.356:-68.175 --platform S1   # negative lat (or use -- before AOI)
   get_sar_coverage.py 36.322:36.502,25.306:25.502 --platform S1 --flight-dir asc --start-date 20230101 --end-date 20241231
 
-Select (--select): requires --flight-dir and exactly one platform (--platform S1 or NISAR or ALOS2). Without --flight-dir it exits with a user error and prints no selection. asc or desc prints that pass; both, asc,desc, or desc,asc prints one orbit per pass. Prints asc_relorbit, asc_label, asc_nimages, desc_relorbit, desc_label, desc_nimages to stdout (progress to stderr). asc_nimages and desc_nimages are the table count: acquisition dates whose footprint fully covers the AOI. Sentinel-1 also prints asc_nbursts and desc_nbursts (distinct bursts on that orbit that cover the AOI). ALOS-2 also prints asc_frame and desc_frame (the first frame that covers the AOI, or a comma list of all frames that touch it when none does). In bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_label, $asc_nimages, $asc_nbursts. For Sentinel-1, the requested pass picks the orbit with the most dates whose footprint fully covers the AOI (then edge margin, then incidence); NISAR/ALOS-2 still use max incidence.
+Select (--select): requires --flight-dir and exactly one platform (--platform S1 or NISAR or ALOS2). Without --flight-dir it exits with a user error and prints no selection. asc or desc prints that pass; both, asc,desc, or desc,asc prints one orbit per pass. Prints asc_relorbit, asc_label, asc_nimages, desc_relorbit, desc_label, desc_nimages to stdout (progress to stderr). asc_nimages and desc_nimages are the table count: acquisition dates whose footprint fully covers the AOI. Sentinel-1 also prints asc_nbursts and desc_nbursts (distinct bursts on that orbit that cover the AOI). ALOS-2 also prints asc_frame and desc_frame (the first frame that covers the AOI, or a comma list of all frames that touch it when none does). In bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_label, $asc_nimages, $asc_nbursts. For Sentinel-1, the requested pass picks the orbit with the most dates whose footprint fully covers the AOI (then edge margin, then incidence); NISAR the orbit whose footprints cover most of the AOI (then most images, then incidence); ALOS-2 max incidence.
 
 Notes:
   NISAR RSLC data availability depends on mission phase.
@@ -363,6 +364,19 @@ def _orbit_label(platform_short: str, orbit: int, direction: str) -> str:
     letter = 'A' if direction == 'Ascending' else 'D'
     display = 'Nisar' if platform_short == 'NISAR' else ('Alos2' if platform_short == 'ALOS2' else platform_short)
     return f"{display}{letter}{orbit}"
+
+
+def _aoi_cover_by_orbit(products: List, aoi_geom) -> Dict[Tuple[int, str], float]:
+    """Part of the AOI (0-1) under the union of each orbit's footprints (all frames and dates)."""
+    footprints: Dict[Tuple[int, str], List] = defaultdict(list)
+    for product in products:
+        orbit, direction = _get_orbit(product), _get_direction(product)
+        if orbit is None or not direction or not product.geometry:
+            continue
+        footprints[(int(orbit), direction)].append(_shapely_shape(product.geometry))
+    if aoi_geom.area == 0:
+        return {}
+    return {key: unary_union(geoms).intersection(aoi_geom).area / aoi_geom.area for key, geoms in footprints.items()}
 
 
 def _min_distance_to_footprint_deg(
@@ -1196,7 +1210,8 @@ def _best_orbit_for_direction(
 
     Sentinel-1: if ``s1_metrics`` is non-empty, prefer the most full-AOI dates
     (see ``_s1_select_sort_tuple``), then edge margin, then incidence.
-    NISAR / ALOS-2: highest incidence angle (previous behavior).
+    NISAR: largest part of the AOI under the orbit's footprints, then most images, then incidence.
+    ALOS-2: highest incidence angle.
 
     Returns dict with 'orbit', 'label', and 'count' (table image count, or None).
     Label uses SenA29 / NisarA57 / Alos2D109 style.
@@ -1209,6 +1224,9 @@ def _best_orbit_for_direction(
             key=lambda r: _s1_select_sort_tuple(r, direction, s1_metrics),
         )
         best = sorted_orbits[0]
+    elif platform_display_name == 'NISAR':
+        # a track that only grazes the AOI can have the higher incidence (Hawaii: D144 covers 5%, D72 100%)
+        best = min(orbit_records, key=lambda x: (-round(x.get('aoi_cover') or 0.0, 2), -(x.get('count') or 0), x['inc'] is None, -(x['inc'] or 0)))
     else:
         sorted_orbits = sorted(
             orbit_records,
@@ -1822,6 +1840,12 @@ def main(iargs=None):
                 if inps.select:
                     print()
         rows = _aggregate(nisar_sample, None, counts, verbose=inps.verbose, directions=display_dirs)
+        if aoi_geom is not None:
+            cover = _aoi_cover_by_orbit(nisar_sample, aoi_geom)
+            for row in rows:
+                for record in row['orbits']:
+                    record['aoi_cover'] = cover.get((record['orbit'], row['direction']), 0.0)
+                    print(f"    {_orbit_label('NISAR', record['orbit'], row['direction'])}: footprints cover {round(100 * record['aoi_cover'])}% of the AOI")
         all_rows.append(('NISAR', rows))
 
     alos2_products: List = []
