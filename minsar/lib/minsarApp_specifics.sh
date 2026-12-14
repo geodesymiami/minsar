@@ -1472,3 +1472,12 @@ function sync_aux_data_for_run() {
     fi
     return 0
 }
+
+###########################################
+# walltimes_memory.log of a failed ISCE run goes to the data server as <project>/failed_run/pic
+function upload_failed_run_record() {
+    [[ "${PROFILE_FLAG:-}" == "True" && "${upload_flag:-0}" == "1" && -f walltimes_memory.log ]] || return 0
+    mkdir -p failed_run/pic
+    cp walltimes_memory.log failed_run/pic/
+    upload_data_products.py failed_run/pic --quiet-summary || true
+}

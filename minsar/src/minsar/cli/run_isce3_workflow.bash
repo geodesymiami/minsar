@@ -805,14 +805,20 @@ write_resource_record() {
     ls "$run_dir"/*.time_log >/dev/null 2>&1 || return 0
     dolphin_dir="$(awk '$1 == "upload_data_products.py" {print $2; exit}' "$run_dir"/run_*_upload 2>/dev/null)"
     config="$(grep -ho -- '--config [^ ]*' "$run_dir"/run_*_dolphin_* 2>/dev/null | awk 'NR == 1 {print $2}')"
-    ( cd "$work_dir" && summarize_resource_usage.py "$template" "$(basename "$run_dir")" --chain ISCE3 --dolphin-config "${config:-dolphin_config.yaml}" --outdir "${dolphin_dir:-dolphin}/pic" ) || true
+    resource_record_dir="${dolphin_dir:-dolphin}/pic"
+    ( cd "$work_dir" && summarize_resource_usage.py "$template" "$(basename "$run_dir")" --chain ISCE3 --dolphin-config "${config:-dolphin_config.yaml}" --outdir "$resource_record_dir" ) || true
 }
 
 current_step=""
+resource_record_dir=""
 record_failed_run() {
     local status=$?
     if [[ "$status" -ne 0 && -n "$current_step" && "$dry_run" != "true" ]]; then
         write_resource_record
+        # a run with an upload step also sends the record of its failure to the data server
+        if [[ -n "$resource_record_dir" && -f "$work_dir/$resource_record_dir/walltimes_memory.log" ]] && ls "$run_dir"/run_*_upload >/dev/null 2>&1; then
+            ( cd "$work_dir" && upload_data_products.py "$resource_record_dir" --quiet-summary ) || true
+        fi
     fi
     exit "$status"
 }
