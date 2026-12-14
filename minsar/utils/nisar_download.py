@@ -28,6 +28,7 @@ REMOTE_CACHE_BLOCKS = 128
 EARTHDATA_HOST = "urs.earthdata.nasa.gov"
 RADAR_GRID_CUBES = ("incidenceAngle", "losUnitVectorX", "losUnitVectorY")
 RADAR_GRID_MARGIN = 3
+DEFAULT_PARALLEL = 8
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -35,7 +36,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, default=Path("sweets_config.yaml"), help="sweets config YAML (default: sweets_config.yaml)")
     parser.add_argument("--extent", choices=("aoi", "frame"), default="aoi", help="download the AOI rows and columns only, or the whole frame (default: aoi)")
     parser.add_argument("--gunw", action="store_true", help="also download the GUNW pairs of these dates (ionosphere phase screens)")
-    parser.add_argument("--num-workers", type=int, default=8, metavar="N", help="parallel downloads (default: 8)")
+    parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL, metavar="N", help=f"downloads at once (default: {DEFAULT_PARALLEL})")
     return parser
 
 
@@ -213,7 +214,7 @@ def missing_gunw_links(gslc_dates: list[str], gunw_pairs: list[tuple[str, str]])
     return [date for date in gslc_dates if date not in reached]
 
 
-def download(work_dir: Path, config: Path, extent: str, gunw: bool, num_workers: int) -> None:
+def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: int) -> None:
     """Download GSLCs (and GUNWs), write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
 
@@ -234,12 +235,12 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, num_workers:
         raise RuntimeError(f"The AOI touches frames {' '.join(map(str, frames))} of track {search.track}; asf.frame must name one")
     print(f"NISAR GSLC: {len(products)} dates, frame {frames[0]}, --extent {extent}")
     if extent == "frame":
-        with ThreadPoolExecutor(max_workers=num_workers) as pool:
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
             paths = list(pool.map(lambda product: download_whole(product, data_dir), products))
     else:
         # processes: h5py lets one thread at a time read, so threads would wait on each other's requests
         urls = [product.properties["url"] for product in products]
-        with ProcessPoolExecutor(max_workers=num_workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+        with ProcessPoolExecutor(max_workers=parallel, mp_context=multiprocessing.get_context("spawn")) as pool:
             paths = list(pool.map(download_subset, urls, [data_dir] * len(urls), [bbox] * len(urls)))
     for path in paths:
         nisar_gslc.write_vrt(path, bbox)
@@ -259,7 +260,7 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, num_workers:
     if unconnected:
         raise RuntimeError(f"No GUNW pair connects these GSLC dates to {gslc_dates[0]}: {' '.join(unconnected)}")
     print(f"NISAR GUNW: {len(pairs)} pairs")
-    with ThreadPoolExecutor(max_workers=num_workers) as pool:
+    with ThreadPoolExecutor(max_workers=parallel) as pool:
         list(pool.map(lambda product: download_whole(product, gunw_dir), pairs))
 
 
@@ -271,7 +272,7 @@ def main(iargs: list[str] | None = None) -> int:
         parser.error(f"sweets config not found: {inps.config}")
     message_rsmas.log(str(work_dir), os.path.basename(__file__) + " " + " ".join(iargs if iargs is not None else sys.argv[1:]))
     try:
-        download(work_dir, inps.config, inps.extent, inps.gunw, inps.num_workers)
+        download(work_dir, inps.config, inps.extent, inps.gunw, inps.parallel)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

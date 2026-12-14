@@ -1,6 +1,7 @@
 ######################################################
 minsar.aoi                           = 0:0,0:0  #[S:N,W:E], area downloaded and processed, filled from the AOI
 minsar.download                      = auto  #[aoi / frame], auto for aoi; GSLC download of minsarIsce3App.bash: the AOI rows and columns only, or the whole frame
+minsar.downloadParallel              = auto  #[N], auto for 8; GSLC and GUNW downloads at once
 ######################################################
 asf.platform                         = NISAR  #[NISAR]
 asf.processingLevel                  = GUNW  #[GUNW], geocoded unwrapped interferograms from the ASF

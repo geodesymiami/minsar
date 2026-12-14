@@ -71,6 +71,7 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 |---|---|---|
 | `minsar.aoi` | from the AOI | area downloaded and processed |
 | `minsar.download` | `aoi` | `aoi`: only the rows and columns of the AOI are read from the file at the ASF (57 MB per date for Kilauea); `frame`: the whole GSLC (12 GB) |
+| `minsar.downloadParallel` | `8` | GSLC and GUNW downloads at once (`--parallel N`) |
 | `asf.frame` | not set | needed only when the AOI touches more than one frame |
 | `dolphin.strides` | `6,6` | 30 m pixels from the 5 x 5 m posting of 40 MHz data; the run stops when the strides do not give square pixels |
 | `dolphin.halfWindow` | `12,12` | phase-linking half-window, 120 m |

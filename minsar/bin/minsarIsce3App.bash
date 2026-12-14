@@ -47,6 +47,7 @@ options:
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --iono-method NAME    NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)
   --download EXTENT     NISAR GSLC download: aoi (AOI rows and columns only) or frame (Default: minsar.download, auto for aoi)
+  --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 8)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
   --half-window-preset {standard,dry,wet,arctic}
@@ -716,6 +717,12 @@ while [[ $# -gt 0 ]]; do
         --download)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
             cli_template_options+=("minsar.download" "$2")
+            gen_args+=("$1" "$2")
+            shift 2
+            ;;
+        --parallel)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
+            cli_template_options+=("minsar.downloadParallel" "$2")
             gen_args+=("$1" "$2")
             shift 2
             ;;

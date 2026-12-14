@@ -69,6 +69,7 @@ DOLPHIN_WORKFLOWS = frozenset({"safe", "cslc", "gslc"})
 PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")}
 IONO_METHODS = ("gunw", "no")
 DOWNLOAD_EXTENTS = ("aoi", "frame")
+DEFAULT_DOWNLOAD_PARALLEL = 8
 SWEETS_CONFIG = "sweets_config.yaml"
 DATA_TYPE_ALIASES = {
     "safe": "safe",
@@ -155,6 +156,7 @@ ARGV_FIX_KW = {
         "--tropo-method",
         "--iono-method",
         "--download",
+        "--parallel",
         "--ministack-size",
         "--dolphin-mode",
         "--dolphin-config",
@@ -1538,6 +1540,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)")
     parser.add_argument("--download", dest="download_extent", metavar="EXTENT", help="NISAR GSLC download: aoi or frame (Default: minsar.download, auto for aoi)")
+    parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
     parser.add_argument(
@@ -1600,6 +1603,16 @@ def _normalize_choice(value: object, choices: tuple[str, ...], what: str) -> str
     if token not in choices:
         raise ValueError(f"unknown {what} {value!r} (choices: {', '.join(choices)})")
     return token
+
+
+def _download_parallel(value: object) -> int:
+    """Downloads at once; auto or empty is DEFAULT_DOWNLOAD_PARALLEL."""
+    token = str(value if value is not None else "").strip().strip("'\"").lower()
+    if token in {"", "auto", "none"}:
+        return DEFAULT_DOWNLOAD_PARALLEL
+    if not token.isdigit() or int(token) < 1:
+        raise ValueError(f"downloads at once must be a positive integer: {value!r}")
+    return int(token)
 
 
 def _public_data_type(workflow: str) -> str:
@@ -1794,6 +1807,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "tropo_method": normalize_tropo_method(options.get("dolphin.troposphericDelay.method", "auto")),
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
         "download_extent": options.get("minsar.download", "auto"),
+        "download_parallel": options.get("minsar.downloadParallel", "auto"),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
         "half_window": parse_strides(options.get("dolphin.halfWindow", "auto")),
         "platform": _template_platform(template_file),
@@ -2045,6 +2059,7 @@ def _create_files(
             tropo_method=getattr(args, "tropo_method", None),
             iono_method=getattr(args, "iono_method", None),
             download_extent=getattr(args, "download_extent", None) or "aoi",
+            download_parallel=getattr(args, "download_parallel", None) or DEFAULT_DOWNLOAD_PARALLEL,
         )
     else:
         bodies = None
@@ -2186,6 +2201,7 @@ def _print_plan(
     tropo_method: str | None = None,
     iono_method: str | None = None,
     download_extent: str | None = None,
+    download_parallel: int | None = None,
 ) -> None:
     """Print resolved project summary as soon as names are known.
 
@@ -2222,7 +2238,7 @@ def _print_plan(
         _out(f"Tropospheric correction: {tropo_method}")
     if workflow == "gslc":
         _out(f"Ionospheric correction: {iono_method}")
-        _out(f"Download: {download_extent}")
+        _out(f"Download: {download_extent}, {download_parallel} at once")
     if dolphin_config and workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run":
         _out(f"Dolphin config preset: {dolphin_config}")
     if workflow == "disp" or (workflow in DOLPHIN_WORKFLOWS and preset is not None):
@@ -2389,6 +2405,7 @@ def _sweets_stage_bodies(
     tropo_method: str | None = None,
     iono_method: str | None = None,
     download_extent: str = "aoi",
+    download_parallel: int = DEFAULT_DOWNLOAD_PARALLEL,
 ) -> dict[str, str]:
     """Resolve concrete SAFE, CSLC or NISAR GSLC run-file bodies at generate time."""
     selected = selected_stages or frozenset(
@@ -2416,6 +2433,7 @@ def _sweets_stage_bodies(
             tropo_method=tropo_method,
             iono_method=iono_method,
             download_extent=download_extent,
+            download_parallel=download_parallel,
         )
     download = _sweets_download_script(kind)
     he5 = isce3_steps.he5_run_body(
@@ -2636,6 +2654,7 @@ def _gslc_stage_bodies(
     tropo_method: str | None,
     iono_method: str | None,
     download_extent: str,
+    download_parallel: int,
 ) -> dict[str, str]:
     """NISAR GSLC run-file bodies: one frame is one dolphin stack, no COMPASS and no burst stitching inputs."""
     from minsar.utils.sweets_pixi import SWEETS_PATH_EXPORT
@@ -2646,7 +2665,7 @@ def _gslc_stage_bodies(
     gunw = " --gunw" if iono_method == "gunw" else ""
     download = _bash_script(
         f"sweets_download.py --config {cfg}",
-        f"nisar_download.py --config {cfg} --extent {download_extent}{gunw}",
+        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{gunw}",
     )
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     he5_glob = _gslc_he5_glob(method)
@@ -3200,11 +3219,14 @@ def main(iargs: list[str] | None = None) -> int:
         if workflow == "gslc":
             args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
             args.download_extent = _normalize_choice(args.download_extent or context.get("download_extent"), DOWNLOAD_EXTENTS, "download extent")
+            args.download_parallel = _download_parallel(args.download_parallel or context.get("download_parallel"))
         else:
             if args.iono_method and args.iono_method != "no":
                 raise ValueError("--iono-method is for NISAR")
             if args.download_extent:
                 raise ValueError("--download is for NISAR")
+            if args.download_parallel:
+                raise ValueError("--parallel is for NISAR")
             args.iono_method = None
         scratch_dir = Path(os.environ["SCRATCHDIR"]).expanduser().resolve()
         work_dir = scratch_dir / str(context["project"])
@@ -3309,6 +3331,7 @@ def main(iargs: list[str] | None = None) -> int:
             tropo_method=getattr(args, "tropo_method", None),
             iono_method=getattr(args, "iono_method", None),
             download_extent=getattr(args, "download_extent", None),
+            download_parallel=getattr(args, "download_parallel", None),
         )
         if args.dry_run:
             return 0
