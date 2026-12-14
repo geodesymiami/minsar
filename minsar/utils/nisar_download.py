@@ -8,6 +8,7 @@ import multiprocessing
 import os
 import re
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
@@ -29,6 +30,8 @@ EARTHDATA_HOST = "urs.earthdata.nasa.gov"
 RADAR_GRID_CUBES = ("incidenceAngle", "losUnitVectorX", "losUnitVectorY")
 RADAR_GRID_MARGIN = 3
 DEFAULT_PARALLEL = 32
+# (seconds since the first failure, wait before the next try): 1 min for 2 h, 5 min until 6 h, 15 min until 2 days
+RETRY_SCHEDULE = ((2 * 3600, 60), (6 * 3600, 300), (48 * 3600, 900))
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -40,6 +43,37 @@ def create_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _transient(exc: BaseException) -> bool:
+    """Network, server or Earthdata login failures that may go away; not missing files, bad logins or bugs."""
+    import aiohttp
+    from asf_search.exceptions import ASFDownloadError, ASFSearch5xxError
+
+    if isinstance(exc, (FileNotFoundError, PermissionError)):
+        return False
+    if isinstance(exc, aiohttp.ClientResponseError):
+        return exc.status >= 500 or exc.status == 429
+    return isinstance(exc, (OSError, aiohttp.ClientError, ASFSearch5xxError, ASFDownloadError))
+
+
+def with_retries(what: str, func, *args):
+    """Call func(*args); after a transient failure say so and try again on RETRY_SCHEDULE, then give up."""
+    first_failure = None
+    while True:
+        try:
+            return func(*args)
+        except Exception as exc:
+            if not _transient(exc):
+                raise
+            now = time.monotonic()
+            first_failure = first_failure or now
+            elapsed = now - first_failure
+            wait = next((wait for until, wait in RETRY_SCHEDULE if elapsed < until), None)
+            if wait is None:
+                raise RuntimeError(f"{what}: still failing after {RETRY_SCHEDULE[-1][0] // 3600} h: {exc}") from exc
+            print(f"{time.strftime('%Y%m%d-%H:%M')} {what}: {exc}. Retry in {wait // 60} min", file=sys.stderr, flush=True)
+            time.sleep(wait)
+
+
 def search_products(level: str, bbox: tuple[float, float, float, float], start, end, track: int | None, frame: int | None) -> list:
     """One ASF product per date (GSLC) or date pair (GUNW) for the AOI, track and frame."""
     import asf_search as asf
@@ -48,13 +82,16 @@ def search_products(level: str, bbox: tuple[float, float, float, float], start, 
 
     west, south, east, north = bbox
     wkt = f"POLYGON(({west} {south},{east} {south},{east} {north},{west} {north},{west} {south}))"
-    results = asf.search(
-        dataset=asf.DATASET.NISAR,
-        processingLevel=level,
-        intersectsWith=wkt,
-        start=f"{start:%Y-%m-%d}T00:00:00Z",
-        end=f"{end:%Y-%m-%d}T23:59:59Z",
-        relativeOrbit=track,
+    results = with_retries(
+        f"ASF search {level}",
+        lambda: asf.search(
+            dataset=asf.DATASET.NISAR,
+            processingLevel=level,
+            intersectsWith=wkt,
+            start=f"{start:%Y-%m-%d}T00:00:00Z",
+            end=f"{end:%Y-%m-%d}T23:59:59Z",
+            relativeOrbit=track,
+        ),
     )
     products = _keep_one_nisar_version(list(results))
     if frame is not None:
@@ -84,11 +121,14 @@ def download_whole(product, out_dir: Path) -> Path:
     path = out_dir / product.properties["fileName"]
     if path.is_file() and path.stat().st_size == _remote_size(product):
         return path
-    path.unlink(missing_ok=True)
-    product.download(path=str(out_dir), session=asf.ASFSession())
-    if path.stat().st_size != _remote_size(product):
-        raise RuntimeError(f"Incomplete download: {path}")
-    return path
+    def fetch() -> Path:
+        path.unlink(missing_ok=True)
+        product.download(path=str(out_dir), session=asf.ASFSession())
+        if path.stat().st_size != _remote_size(product):
+            raise OSError(f"Incomplete download: {path}")
+        return path
+
+    return with_retries(path.name, fetch)
 
 
 def _copy_attrs(src_item, dst_item) -> None:
@@ -185,12 +225,17 @@ def download_subset(url: str, out_dir: Path, bbox: tuple[float, float, float, fl
     if not login:
         raise RuntimeError(f"No {EARTHDATA_HOST} login in ~/.netrc")
     username, _, password = login
-    fs = fsspec.filesystem("https", client_kwargs={"auth": aiohttp.BasicAuth(username, password)})
     partial = path.with_suffix(".h5.partial")
-    with fs.open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
-        _copy_subset(src, dst, bbox)
-    partial.replace(path)
-    return path
+
+    def fetch() -> Path:
+        # a new filesystem per try: fsspec caches instances, and a failed one keeps its broken session
+        fs = fsspec.filesystem("https", skip_instance_cache=True, client_kwargs={"auth": aiohttp.BasicAuth(username, password)})
+        with fs.open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
+            _copy_subset(src, dst, bbox)
+        partial.replace(path)
+        return path
+
+    return with_retries(path.name, fetch)
 
 
 def gunw_pair_dates(name: str) -> tuple[str, str]:
