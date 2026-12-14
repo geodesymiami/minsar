@@ -38,6 +38,8 @@ export MAMBA_ROOT_PREFIX="$MINSAR_HOME/tools/miniforge3"
 
 rm -rf "$ENV_PREFIX"
 "$MAMBA" env create -p "$ENV_PREFIX" -f "$RAIDER_DIR/environment.yml" --yes
+# RAiDER v0.6.0 fails with pandas 3 ("assignment destination is read-only"); its environment.yml does not pin it.
+"$MAMBA" install -p "$ENV_PREFIX" --yes 'pandas<3'
 
 # setuptools_scm needs the tag; --no-deps keeps the conda-solved packages.
 "$ENV_PREFIX/bin/python" -m pip install "$RAIDER_DIR" --no-deps
