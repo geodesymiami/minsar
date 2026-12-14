@@ -39,6 +39,7 @@ from minsar.utils.dolphin_presets import (
     dolphin_worker_cli_flags,
     normalize_dolphin_config,
     normalize_dolphin_preset,
+    normalize_tropo_method,
     normalize_unwrap_method,
     parse_strides,
     resolve_half_window_strides,
@@ -138,6 +139,7 @@ ARGV_FIX_KW = {
         "--dolphin-dir",
         "--from-dolphin-dir",
         "--unwrap-method",
+        "--tropo-method",
         "--ministack-size",
         "--dolphin-mode",
         "--dolphin-config",
@@ -942,11 +944,19 @@ def _he5_command(
     dolphin_dir: str = DEFAULT_DOLPHIN_DIR,
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
+    tropo_method: str | None = None,
 ) -> str:
-    """dolphin2he5 run-file line with explicit HE5 method label."""
+    """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py when a method is set."""
+    from minsar.utils.sweets_pixi import SWEETS_PATH_EXPORT
+
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method)
     watermask = f"{dolphin_dir}/unwrapped/warped_watermask.tif"
-    return f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}"
+    he5 = f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}"
+    if not tropo_method or tropo_method == "no":
+        return he5
+    # opera_utils.tropo needs the sweets environment; dolphin2he5.py the minsar one
+    tropo = f"(\n  {SWEETS_PATH_EXPORT}\n  dolphin_tropo.py {dolphin_dir} --method {tropo_method}\n)"
+    return f"{tropo}\n{he5} --tropo-dir {dolphin_dir}/tropo_{tropo_method}"
 
 
 def _opera_he5_command(context: dict[str, object]) -> str:
@@ -1487,6 +1497,7 @@ def create_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="source DIR for YAML comparison and interferogram/unwrapped inputs (default: dolphin)",
     )
+    parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
     parser.add_argument(
@@ -1697,6 +1708,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "aoi": aoi,
         "crop": crop,
         "unwrap_method": normalize_unwrap_method(options.get("dolphin.unwrap.method", "auto")),
+        "tropo_method": normalize_tropo_method(options.get("dolphin.troposphericDelay.method", "auto")),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
         "start_date": start_date or "",
         "end_date": end_date or "",
@@ -1934,6 +1946,7 @@ def _create_files(
             reference_method=args.reference_method,
             dolphin_config=getattr(args, "dolphin_config_preset", DEFAULT_DOLPHIN_CONFIG),
             unwrap_method=getattr(args, "unwrap_method", None),
+            tropo_method=getattr(args, "tropo_method", None),
         )
     else:
         bodies = None
@@ -2061,6 +2074,7 @@ def _print_plan(
     reference_method: str | None = None,
     unwrap_method: str | None = None,
     dolphin_config: str | None = None,
+    tropo_method: str | None = None,
 ) -> None:
     """Print resolved project summary as soon as names are known.
 
@@ -2091,6 +2105,8 @@ def _print_plan(
         _out(f"Stride: {strides[0]} {strides[1]}")
     if workflow in {"cslc", "safe"} and dolphin_mode == "single-run" and unwrap_method:
         _out(f"Unwrap method: {unwrap_method}")
+    if workflow in {"cslc", "safe"} and dolphin_mode == "single-run" and tropo_method:
+        _out(f"Tropospheric correction: {tropo_method}")
     if dolphin_config and workflow in {"cslc", "safe"} and dolphin_mode == "single-run":
         _out(f"Dolphin config preset: {dolphin_config}")
     if workflow == "disp" or (workflow in {"cslc", "safe"} and preset is not None):
@@ -2244,6 +2260,7 @@ def _sweets_stage_bodies(
     reference_method: str = DEFAULT_REFERENCE_METHOD,
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
+    tropo_method: str | None = None,
 ) -> dict[str, str]:
     """Resolve concrete SAFE or CSLC run-file bodies at generate time."""
     selected = selected_stages or frozenset(
@@ -2260,6 +2277,7 @@ def _sweets_stage_bodies(
             dolphin_dir=dolphin_dir,
             dolphin_config=dolphin_config,
             unwrap_method=unwrap_method,
+            tropo_method=tropo_method,
         ),
         isce3_steps.dolphin_he5_plot_commands(dolphin_dir),
     )
@@ -2928,6 +2946,7 @@ def main(iargs: list[str] | None = None) -> int:
                 args.unwrap_method = args.unwrap_method or context.get("unwrap_method") or DEFAULT_UNWRAP_METHOD
                 passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method.upper(), *passthrough]
                 extra_flags = passthrough_cli_flags(passthrough)
+            args.tropo_method = normalize_tropo_method(args.tropo_method or context.get("tropo_method") or "auto")
             if strides_cli is None and context.get("strides"):
                 strides_cli = context["strides"]
                 args.strides_yx = strides_cli
@@ -3031,6 +3050,7 @@ def main(iargs: list[str] | None = None) -> int:
             reference_method=args.reference_method,
             unwrap_method=getattr(args, "unwrap_method", None),
             dolphin_config=args.dolphin_config_preset if args.dolphin_mode != "opera" else None,
+            tropo_method=getattr(args, "tropo_method", None),
         )
         if args.dry_run:
             return 0

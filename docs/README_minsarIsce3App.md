@@ -74,11 +74,23 @@ Dolphin settings are template keys. `create_isce3_runfiles.py` reads them and pu
 |---|---|---|---|
 | `dolphin.unwrap.method` | whirlwind, snaphu, spurt, icu, phass | whirlwind | `--unwrap-method NAME` |
 | `dolphin.strides` | `Y,X` | `3,6` (30 m pixels; GSLC posting is 10 m in y, 5 m in x) | `--stride Y X` |
+| `dolphin.troposphericDelay.method` | opera, no | opera | `--tropo-method NAME` |
 | `dolphin.subset.lalo` | `S:N,W:E` | `minsar.aoi` | |
 
 Precedence: command line (also written into the template), then the dataset's section in `$CUSTOM_TEMPLATE_OPTIONS`, then the template default. A changed key takes effect when the run files are generated again.
 
 The HE5 method token is `dolphin` for whirlwind; another unwrapper adds its name (`dolphinSnaphu`). Like `miaplpy_7-24`, it is followed by the full window (2 × half window + 1) and the strides, azimuth-range, from the YAML: `S1_asc_106_dolphin_13-25_3-6_20260507-20260806_...he5`. The he5 attribute `unwrap_method` comes from the YAML too.
+
+## Tropospheric correction
+
+The `dolphin_2_he5` step corrects the time series before it writes the he5 file. `opera` uses the OPERA L4 TROPO-ZENITH product (zenith delay from ECMWF HRES, about 9 km, every 6 hours, from 2016-01-01), read from ASF with the Earthdata login in `~/.netrc`.
+
+1. `dolphin_tropo.py {DIR} --method opera` (sweets environment) searches ASF for the two files around each acquisition and calls `opera_utils.tropo`: `crop_tropo` reads the AOI part of each file and interpolates to the acquisition time, `apply_tropo` puts the delay on `geometry/height.tif`, projects it into the line of sight and subtracts the first date. Output: `{DIR}/tropo_opera/tropo_correction_<date>T<time>.tif` and `tropo.log`.
+2. `dolphin2he5.py {DIR} --tropo-dir {DIR}/tropo_opera` re-references each correction to `timeseries/reference_point.txt` and subtracts it. The time-series GeoTIFFs stay uncorrected.
+
+The he5 name does not change; the attribute `mintpy.troposphericDelay.method` is `opera` or `no`, and `mintpy.troposphericDelay.weatherModel` names the model. A date without model data stops the step and names the date. To change the correction of an existing product: `minsarIsce3App.bash $TE/NAME.template --dostep dolphin_2_he5 --tropo-method no`.
+
+The incidence angle for the projection is derived from `los_east.tif` and `los_north.tif`; `local_incidence_angle.tif` is relative to the terrain slope.
 
 ## `--dolphin-dir`
 

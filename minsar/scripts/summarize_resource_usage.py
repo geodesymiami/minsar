@@ -317,6 +317,16 @@ def isce3_header(work_dir, dolphin_config):
     return len(bursts), lines
 
 
+def isce3_tropo_method(work_dir):
+    """Method given to dolphin_tropo.py in the he5 run file; no when it is not called."""
+    for run_file in glob.glob(os.path.join(work_dir, 'run_files_isce3', 'run_*_dolphin_2_he5')):
+        with open(run_file) as f:
+            match = re.search(r'dolphin_tropo\.py \S+ --method (\w+)', f.read())
+        if match:
+            return match.group(1)
+    return 'no'
+
+
 def _isce_xml_shape(xml_file):
     """Return (length, width) of an ISCE image xml."""
     with open(xml_file) as f:
@@ -410,6 +420,7 @@ def main(iargs=None):
             bursts, chain_lines = isce3_header(work_dir, inps.dolphin_config)
         except Exception as error:      # the record is still written
             bursts, chain_lines = None, [f"Dolphin config: not read ({error})"]
+        chain_lines.append(f"Tropospheric correction: {isce3_tropo_method(work_dir)}")
     else:
         units = memory_units.read_memory_units(stack_project_dir(work_dir))
         sensor = units['sensor']

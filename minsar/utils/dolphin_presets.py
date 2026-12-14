@@ -15,6 +15,10 @@ DEFAULT_PRESET = "standard"
 DEFAULT_UNWRAP_METHOD = "whirlwind"
 UNWRAP_METHODS = ("whirlwind", "snaphu", "spurt", "icu", "phass")
 
+# dolphin.troposphericDelay.method / --tropo-method
+DEFAULT_TROPO_METHOD = "opera"
+TROPO_METHODS = ("opera", "no")
+
 # Single-run science presets (--dolphin-config). pydantic: no extra flags (Dolphin CLI defaults).
 DEFAULT_DOLPHIN_CONFIG = "disp-s1"
 DOLPHIN_CONFIG_CHOICES = ("disp-s1", "disp-s1-downloaded", "disp-s1-process", "pydantic")
@@ -217,6 +221,16 @@ def normalize_unwrap_method(value: str) -> str:
         return DEFAULT_UNWRAP_METHOD
     if token not in UNWRAP_METHODS:
         raise ValueError(f"unknown unwrap method {value!r} (choices: {', '.join(UNWRAP_METHODS)})")
+    return token
+
+
+def normalize_tropo_method(value: str) -> str:
+    """Lower-case tropospheric correction method; auto is the default."""
+    token = str(value).strip().strip("'\"").lower()
+    if token in {"", "auto"}:
+        return DEFAULT_TROPO_METHOD
+    if token not in TROPO_METHODS:
+        raise ValueError(f"unknown tropospheric correction method {value!r} (choices: {', '.join(TROPO_METHODS)})")
     return token
 
 

@@ -372,6 +372,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--from-dolphin-dir",
         "--link-project-dir",
         "--unwrap-method",
+        "--tropo-method",
         "--ministack-size",
         "--reference-method",
         "--burst-count-method",

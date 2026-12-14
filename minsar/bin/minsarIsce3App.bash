@@ -43,6 +43,7 @@ options:
   --flight-dir DIR      asc or desc
   --dolphin-dir DIR     work directory (Default: dolphin)
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
+  --tropo-method NAME   tropospheric correction: opera or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
   --half-window-preset {standard,dry,wet,arctic}
@@ -87,7 +88,7 @@ die() {
 
 is_consume_one() {
     case "$1" in
-        --data-type|--platform|--flight-dir|--track|--stack|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
+        --data-type|--platform|--flight-dir|--track|--stack|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--tropo-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
             return 0
             ;;
     esac
@@ -692,6 +693,12 @@ while [[ $# -gt 0 ]]; do
             ;;
         --work-directory|--work-dir)
             die "use --dolphin-dir, not --work-directory"
+            ;;
+        --tropo-method)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
+            cli_template_options+=("dolphin.troposphericDelay.method" "$2")
+            gen_args+=("$1" "$2")
+            shift 2
             ;;
         --unwrap-method)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"

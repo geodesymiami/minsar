@@ -52,6 +52,7 @@ mintpy.networkInversion.minTempCoh   = 0.75
 ######################################################
 dolphin.unwrap.method                = whirlwind  #[whirlwind / snaphu / spurt / icu / phass], auto for whirlwind
 dolphin.strides                      = 3,6        #[Y,X], auto for 3,6 (30 m pixels); 1,4 for 10 x 20 m
+dolphin.troposphericDelay.method     = opera      #[opera / no], auto for opera (OPERA TROPO, ECMWF HRES)
 dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
 ######################################################
 minsar.insarmaps_flag                = True

@@ -69,6 +69,7 @@ DOLPHIN2HE5_EXAMPLES = """Examples:
   dolphin2he5.py dolphin --watermask dolphin/unwrapped/warped_watermask.tif
   dolphin2he5.py dolphin -m recommended
   dolphin2he5.py dolphin --method-string dolphin
+  dolphin2he5.py dolphin --method-string dolphin --tropo-dir dolphin/tropo_opera
   dolphin2he5.py stack.nc --method-string dispS1 --watermask stack.nc
   dolphin2he5.py dolphin -m tc --vmin 0.7
   dolphin2he5.py dolphin -m similarity --vmin 0.5
@@ -934,6 +935,59 @@ def read_reference_point(ts_dir: Path, shape: tuple[int, int]) -> tuple[int, int
             f"reference_point.txt ({row},{col}) outside grid {shape} in {ref_file}"
         )
     return row, col
+
+
+def read_tropo_log(tropo_dir: Path) -> dict:
+    """method, weather_model and reference_date written by dolphin_tropo.py."""
+    log = tropo_dir / "tropo.log"
+    if not log.is_file():
+        raise FileNotFoundError(f"Missing {log} (run dolphin_tropo.py first)")
+    info = {}
+    for line in log.read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key in ("method", "weather_model", "reference_date"):
+            info[key] = value.strip()
+    return info
+
+
+def subtract_tropo_corrections(stack: np.ndarray, date_list, tropo_dir: Path, ref_yx: tuple[int, int]):
+    """Subtract the corrections of dolphin_tropo.py, re-referenced to ref_yx, from the displacement stack.
+
+    Zero stays zero (dolphin nodata). Returns (stack, uncorrected) where uncorrected marks pixels
+    with data but no correction on some date.
+    """
+    dates = [d.decode("utf-8") if isinstance(d, (bytes, np.bytes_)) else str(d) for d in date_list]
+    info = read_tropo_log(tropo_dir)
+    if info.get("reference_date") != dates[0]:
+        raise ValueError(f"Corrections in {tropo_dir} are relative to {info.get('reference_date')}, time series starts {dates[0]}")
+    files = {}
+    for date in dates[1:]:
+        matches = sorted(tropo_dir.glob(f"tropo_correction_{date}T*.tif"))
+        if matches:
+            files[date] = matches[0]
+    missing = [d for d in dates[1:] if d not in files]
+    if missing:
+        raise FileNotFoundError(f"No tropospheric correction in {tropo_dir} for: {' '.join(missing)}")
+
+    row, col = ref_yx
+    corrected = stack.astype(np.float32, copy=True)
+    uncorrected = np.zeros(stack.shape[1:], dtype=bool)
+    for index, date in enumerate(dates[1:], start=1):
+        with rasterio.open(files[date]) as src:
+            correction = src.read(1).astype(np.float32)
+            nodata = src.nodata
+        if correction.shape != stack.shape[1:]:
+            raise ValueError(f"{files[date].name} is {correction.shape}, time series is {stack.shape[1:]}")
+        if nodata is not None and not np.isnan(nodata):
+            correction[correction == nodata] = np.nan
+        if not np.isfinite(correction[row, col]):
+            raise ValueError(f"{files[date].name} has no value at the reference point ({row},{col})")
+        correction -= correction[row, col]
+        has_data = np.isfinite(corrected[index]) & (corrected[index] != 0)
+        valid = has_data & np.isfinite(correction)
+        corrected[index][valid] -= correction[valid]
+        uncorrected |= has_data & ~valid
+    return corrected, uncorrected
 
 
 def latlon_grids(grid: dict) -> tuple[np.ndarray, np.ndarray]:
