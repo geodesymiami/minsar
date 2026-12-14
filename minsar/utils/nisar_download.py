@@ -28,7 +28,7 @@ REMOTE_CACHE_BLOCKS = 128
 EARTHDATA_HOST = "urs.earthdata.nasa.gov"
 RADAR_GRID_CUBES = ("incidenceAngle", "losUnitVectorX", "losUnitVectorY")
 RADAR_GRID_MARGIN = 3
-DEFAULT_PARALLEL = 8
+DEFAULT_PARALLEL = 32
 
 
 def create_parser() -> argparse.ArgumentParser:

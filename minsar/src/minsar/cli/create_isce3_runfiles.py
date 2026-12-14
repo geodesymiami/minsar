@@ -69,7 +69,7 @@ DOLPHIN_WORKFLOWS = frozenset({"safe", "cslc", "gslc"})
 PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")}
 IONO_METHODS = ("gunw", "no")
 DOWNLOAD_EXTENTS = ("aoi", "frame")
-DEFAULT_DOWNLOAD_PARALLEL = 8
+DEFAULT_DOWNLOAD_PARALLEL = 32
 SWEETS_CONFIG = "sweets_config.yaml"
 DATA_TYPE_ALIASES = {
     "safe": "safe",
