@@ -468,9 +468,10 @@ run_task_list() {
     return "$failed"
 }
 
+# stderr also goes to RUN_FILE.e, as in SLURM jobs, so the error is kept after the terminal scrolls
 run_isce3_runfile() {
     unset GDAL_DRIVER_PATH GDAL_DATA PROJ_LIB PROJ_DATA
-    /usr/bin/time -v -o "$1.time_log" bash "$1"
+    /usr/bin/time -v -o "$1.time_log" bash "$1" 2> >(tee "$1.e" >&2)
 }
 
 # Load and used memory of the node every 30 s, for walltimes_memory.log (summarize_resource_usage.py)
@@ -810,6 +811,22 @@ write_resource_record() {
     ( cd "$work_dir" && summarize_resource_usage.py "$template" "$(basename "$run_dir")" --chain ISCE3 --dolphin-config "${config:-dolphin_config.yaml}" --outdir "$resource_record_dir" ) || true
 }
 
+# Failed step and the last error lines of its .e file, printed last and added to the project log
+report_failed_step() {
+    local err_file error_lines
+    err_file="$(ls -t "$run_dir"/run_*_"${current_step}".e "$run_dir"/run_*_"${current_step}"_*.e 2>/dev/null | head -n 1)"
+    {
+        echo "Error: step ${current_step} failed"
+        if [[ -n "$err_file" ]]; then
+            error_lines="$(grep -E "Error|Exception|Traceback|Killed|CANCELLED|TIME LIMIT" "$err_file" | grep -v -i warning | tail -n 5)"
+            [[ -n "$error_lines" ]] || error_lines="$(tail -n 5 "$err_file")"
+            printf '%s\n' "$error_lines"
+            echo "Log: ${err_file#"$work_dir"/}"
+        fi
+    } >&2
+    echo "$(date +"%Y%m%d:%H-%M") Error: step ${current_step} failed${err_file:+ (${err_file#"$work_dir"/})}" >> "$work_dir/log"
+}
+
 current_step=""
 resource_record_dir=""
 record_failed_run() {
@@ -820,6 +837,7 @@ record_failed_run() {
         if [[ -n "$resource_record_dir" && -f "$work_dir/$resource_record_dir/walltimes_memory.log" ]] && ls "$run_dir"/run_*_upload >/dev/null 2>&1; then
             ( cd "$work_dir" && upload_data_products.py "$resource_record_dir" --quiet-summary ) || true
         fi
+        report_failed_step
     fi
     exit "$status"
 }
