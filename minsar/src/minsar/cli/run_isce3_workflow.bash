@@ -38,7 +38,7 @@ options:
   --end STEP, --stop STEP
                         last step, inclusive
   --dostep STEP         run one step only
-  --max-parallel N      override local launcher PPN (default: LAUNCHER_PPN from the job file)
+  --max-parallel N      local backend: upper limit of tasks at once (default: \$RUN_WORKFLOW_MAX_PARALLEL, else LAUNCHER_PPN of each job file)
   --dry-run             print commands without executing or submitting
 
 STEP may be a step number, step name, run-file basename, or a coarse alias:
@@ -93,7 +93,7 @@ backend="auto"
 start_step=""
 end_step=""
 do_step=""
-max_parallel=""
+max_parallel="${RUN_WORKFLOW_MAX_PARALLEL:-}"
 dry_run=false
 wait_time=30
 run_dir_arg=""
@@ -214,12 +214,12 @@ job_export_value() {
 local_launcher_parallel() {
     local job_file="$1"
     local n
-    if [[ -n "$max_parallel" ]]; then
-        echo "$max_parallel"
-        return 0
-    fi
+    # LAUNCHER_PPN is sized for cores and memory by the run-file generator; --max-parallel only lowers it
     n="$(job_export_value "$job_file" LAUNCHER_PPN || true)"
-    [[ "$n" =~ ^[1-9][0-9]*$ ]] || n=1
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] || n="${max_parallel:-1}"
+    if [[ -n "$max_parallel" && "$max_parallel" -lt "$n" ]]; then
+        n="$max_parallel"
+    fi
     echo "$n"
 }
 

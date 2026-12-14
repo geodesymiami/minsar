@@ -26,7 +26,7 @@ On a compute node it runs there. On a login node --single-node submits it as one
 
 EXAMPLES = """Examples:
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --start-date 20230101
-  run_minsarIsce3.py GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --start-date 20230101 --max-parallel 32
+  run_minsarIsce3.py GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --start-date 20230101
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 AlcedoSenD128 AlcedoSenA106 --queue pvc --single-node
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue skx-dev --single-node --walltime 02:00:00
   run_minsarIsce3.py AlcedoSenD128 CerroAzulSenD128 --stack GalapagosSenD128
@@ -52,7 +52,6 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--queue", metavar="QUEUE", help="SLURM queue (Default: $QUEUENAME)")
     parser.add_argument("--single-node", action="store_true", help="all datasets as one job on one node (JOB_SUBMISSION_SCHEME=singleJob_singleNode)")
     parser.add_argument("--walltime", metavar="T", help="walltime HH:MM[:SS] of that job (Default: minsarIsce3App_singleNode in job_defaults.cfg for each dataset with an own download)")
-    parser.add_argument("--max-parallel", metavar="N", type=int, help="tasks at once in task-list steps (Default: LAUNCHER_PPN of the step's job file)")
     parser.add_argument("--sleep", metavar="SECS", type=float, help="delay before the first step")
     parser.add_argument("--dry-run", action="store_true", help="print the commands (and the job file) without running")
     return parser
@@ -156,9 +155,9 @@ def prepare(dataset: Dataset, scratch: Path, queue: str | None) -> bool:
     return True
 
 
-def run_step(dataset: Dataset, step: str, max_parallel: int | None) -> bool:
+def run_step(dataset: Dataset, step: str) -> bool:
     runner = Path(os.environ["MINSAR_HOME"]) / "minsar/src/minsar/cli/run_isce3_workflow.bash"
-    cmd = [str(runner), RUN_DIR, "--dostep", step, "--backend", "local"] + (["--max-parallel", str(max_parallel)] if max_parallel else [])
+    cmd = [str(runner), RUN_DIR, "--dostep", step, "--backend", "local"]
     say(f"{dataset.name}: {step} START")
     start = time.time()
     info = {"start": f"{datetime.now():%Y-%m-%d %H:%M:%S}"}
@@ -173,7 +172,7 @@ def run_step(dataset: Dataset, step: str, max_parallel: int | None) -> bool:
     return rc == 0
 
 
-def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max_parallel: int | None) -> None:
+def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None) -> None:
     """Run files and download steps of the datasets with an own download, one after the other."""
     for dataset in datasets:
         try:
@@ -186,7 +185,7 @@ def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max
                 step = dataset.next_step()
                 if step is None or not step.startswith("download"):
                     break
-                if not run_step(dataset, step, max_parallel):
+                if not run_step(dataset, step):
                     break
         except Exception as exc:  # the processing lane must not wait forever
             dataset.failed = dataset.failed or f"error: {exc}"
@@ -195,7 +194,7 @@ def download_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max
             dataset.downloaded.set()
 
 
-def processing_lane(datasets: list[Dataset], scratch: Path, queue: str | None, max_parallel: int | None) -> None:
+def processing_lane(datasets: list[Dataset], scratch: Path, queue: str | None) -> None:
     by_project = {dataset.name: dataset for dataset in datasets}
     for dataset in datasets:
         if dataset.parent:
@@ -218,7 +217,7 @@ def processing_lane(datasets: list[Dataset], scratch: Path, queue: str | None, m
                 dataset.save_state()
                 say(f"{dataset.name}: finished")
                 break
-            if not run_step(dataset, step, max_parallel):
+            if not run_step(dataset, step):
                 break
 
 
@@ -279,8 +278,6 @@ def main(argv: list[str]) -> int:
             if not (own.single_node or os.environ.get("JOB_SUBMISSION_SCHEME") == SINGLE_NODE_SCHEME):
                 raise ValueError("on a login node: use --single-node")
             in_job = [*rest, "--single-node"] + (["--queue", own.queue] if own.queue else [])
-            if own.max_parallel:
-                in_job += ["--max-parallel", str(own.max_parallel)]
             if own.sleep:
                 in_job += ["--sleep", str(own.sleep)]
             return submit_job(own, plans, in_job)
@@ -294,7 +291,6 @@ def main(argv: list[str]) -> int:
     node_queue = node["queue"] or None
     if own.queue and node_queue and own.queue != node_queue:
         print(f"--queue {own.queue} ignored on a node of queue {node_queue}")
-    max_parallel = own.max_parallel
     if own.dry_run:
         for dataset in datasets:
             lane = f"dolphin on {dataset.parent}" if dataset.parent else "download, then processing"
@@ -306,9 +302,9 @@ def main(argv: list[str]) -> int:
     if own.sleep:
         say(f"sleeping {own.sleep:g} secs")
         time.sleep(own.sleep)
-    downloads = threading.Thread(target=download_lane, args=(datasets, scratch, node_queue, max_parallel), daemon=True)
+    downloads = threading.Thread(target=download_lane, args=(datasets, scratch, node_queue), daemon=True)
     downloads.start()
-    processing_lane(datasets, scratch, node_queue, max_parallel)
+    processing_lane(datasets, scratch, node_queue)
     downloads.join()
     print_summary(datasets)
     return 1 if any(dataset.failed for dataset in datasets) else 0

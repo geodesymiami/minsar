@@ -381,7 +381,6 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--long-queue",
         "--config",
         "--backend",
-        "--max-parallel",
         "--sleep",
         "--stack",
         "--walltime",
