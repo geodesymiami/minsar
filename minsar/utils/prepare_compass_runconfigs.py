@@ -72,6 +72,36 @@ def materialize_compass_tasks(work_dir: Path) -> Path:
     return run_files[0]
 
 
+def drop_grazing_bursts(runconfig_dir: Path, safes: list[Path], orbit_dir: Path) -> dict[str, tuple[int, int]]:
+    """Remove the runconfigs of bursts that touch the AOI on only part of their dates.
+
+    COMPASS keeps a burst when its footprint of that date overlaps the AOI. The footprint shifts
+    by a few 100 m between dates, so a burst at the AOI edge is kept on some dates only, and
+    dolphin would then lose every date without it.
+    """
+    from s1reader.s1_orbit import get_orbit_file_from_dir
+    from s1reader.s1_reader import load_bursts
+
+    dates_in_safes: dict[str, set[str]] = {}
+    for safe in safes:
+        orbit = get_orbit_file_from_dir(str(safe), str(orbit_dir))
+        for subswath in (1, 2, 3):
+            for burst in load_bursts(str(safe), orbit, subswath):
+                dates_in_safes.setdefault(str(burst.burst_id), set()).add(burst.sensing_start.strftime("%Y%m%d"))
+    runconfigs: dict[str, dict[str, Path]] = {}
+    for path in sorted(runconfig_dir.glob("geo_runconfig_*.yaml")):
+        _, _, date, burst = path.stem.split("_", 3)
+        runconfigs.setdefault(burst, {})[date] = path
+    dropped: dict[str, tuple[int, int]] = {}
+    for burst, by_date in runconfigs.items():
+        n_safes = len(dates_in_safes.get(burst, set()) | set(by_date))
+        if len(by_date) < n_safes:
+            for path in by_date.values():
+                path.unlink()
+            dropped[burst] = (len(by_date), n_safes)
+    return dropped
+
+
 def prepare(work_dir: Path, config: Path) -> None:
     """Create COMPASS runconfigs from downloaded SAFEs and write the create_cslc task list."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
@@ -97,6 +127,8 @@ def prepare(work_dir: Path, config: Path) -> None:
         using_zipped=safes[0].suffix == ".zip",
         gpu_enabled=workflow.gpu_enabled,
     )
+    for burst, (n_overlap, n_safes) in drop_grazing_bursts(workflow.gslc_dir / "runconfigs", safes, workflow.orbit_dir).items():
+        print(f"Burst left out, overlaps the AOI on {n_overlap} of {n_safes} dates: {burst}", file=sys.stderr)
     disable_browse_images(workflow.gslc_dir / "runconfigs")
     materialize_compass_tasks(work_dir)
 
