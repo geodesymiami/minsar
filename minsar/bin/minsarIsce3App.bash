@@ -43,7 +43,7 @@ options:
   --flight-dir DIR      asc or desc
   --dolphin-dir DIR     work directory (Default: dolphin)
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
-  --tropo-method NAME   tropospheric correction: opera or no (Default: dolphin.troposphericDelay.method, auto for opera)
+  --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
   --half-window-preset {standard,dry,wet,arctic}

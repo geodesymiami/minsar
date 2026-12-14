@@ -3,16 +3,21 @@
 
 The corrections are relative to the first date and in the convention of the dolphin
 displacement (positive toward the satellite); dolphin2he5.py --tropo-dir subtracts them.
-Method opera uses the OPERA L4 TROPO-ZENITH product (ECMWF HRES) through opera_utils.tropo.
+Method opera uses the OPERA L4 TROPO-ZENITH product (ECMWF HRES). Method era5 computes the zenith
+delay cubes from ERA5 with RAiDER (raider conda env). Both are put on the DEM and into the line of
+sight by opera_utils.tropo.apply_tropo.
 Runs in the sweets environment (rioxarray), so it does not import the MintPy-based he5 helpers.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import subprocess
 import sys
-from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -20,9 +25,14 @@ import numpy as np
 OPERA_TROPO_COLLECTIONS = ["C3717139408-ASF", "C1273910987-ASF"]
 OPERA_MODEL_INTERVAL = timedelta(hours=6)
 TIME_FORMAT = "%Y%m%dT%H%M%S"
+# RAiDER serves ERA5 only for dates older than 3 months; ERA5T is the preliminary release of the same reanalysis.
+ERA5_LAG_DAYS = 95
+HEIGHT_MAX = 10000.0
+AOI_MARGIN_DEG = 0.3
 
 EXAMPLES = """Examples:
   dolphin_tropo.py dolphin --method opera
+  dolphin_tropo.py dolphin --method era5
   dolphin_tropo.py dolphin_fine --method opera --num-workers 16
   dolphin_tropo.py $SCRATCHDIR/qqd2GalapagosSAFESenD128/dolphin_complete --method opera
 """
@@ -31,7 +41,7 @@ EXAMPLES = """Examples:
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("dolphin_dir", metavar="DOLPHIN_DIR", type=Path, help="dolphin work directory with timeseries/")
-    parser.add_argument("--method", required=True, choices=["opera"], help="weather model product")
+    parser.add_argument("--method", required=True, choices=["opera", "era5"], help="opera: OPERA TROPO (ECMWF HRES); era5: ERA5 through RAiDER")
     parser.add_argument("--geometry-dir", type=Path, default=None, help="directory with height.tif, los_east.tif, los_north.tif (default: found from DOLPHIN_DIR)")
     parser.add_argument("--num-workers", type=int, default=8, help="parallel dates (default: %(default)s)")
     return parser
@@ -115,7 +125,12 @@ def search_opera_tropo_urls(times: dict[str, datetime]) -> list[str]:
             model_time = match.group(1)
             if model_time not in by_model_time or url > by_model_time[model_time]:
                 by_model_time[model_time] = url
-    return [by_model_time[key] for key in sorted(by_model_time)]
+    # the search also returns the file before the bracketing pair; keep only the files that are read
+    needed = set()
+    for acq in times.values():
+        earlier = acq.replace(hour=acq.hour - acq.hour % 6, minute=0, second=0, microsecond=0)
+        needed |= {earlier.strftime(TIME_FORMAT), (earlier + OPERA_MODEL_INTERVAL).strftime(TIME_FORMAT)}
+    return [by_model_time[key] for key in sorted(by_model_time) if key in needed]
 
 
 def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int) -> list[str]:
@@ -136,6 +151,83 @@ def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path,
 
     apply_tropo(list(cropped.values()), dem_path=height_tif, incidence_angle_path=incidence_tif, output_dir=out_dir, subtract_first_date=True, num_workers=num_workers)
     return urls
+
+
+def raider_bin_dir() -> Path:
+    """bin of the raider conda env ($RAIDER_ENV or $MINSAR_HOME/tools/miniforge3/envs/raider)."""
+    prefix = os.environ.get("RAIDER_ENV") or str(Path(os.environ["MINSAR_HOME"]) / "tools/miniforge3/envs/raider")
+    bin_dir = Path(prefix) / "bin"
+    if not (bin_dir / "calcDelays.py").is_file():
+        raise FileNotFoundError(f"Missing {bin_dir / 'calcDelays.py'} (run setup/install_raider_env.bash)")
+    return bin_dir
+
+
+def era5_model_name(acq: datetime) -> str:
+    return "ERA5" if acq < datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=ERA5_LAG_DAYS) else "ERA5T"
+
+
+def run_raider_date(date: str, acq: datetime, snwe: tuple[float, float, float, float], work_dir: Path, weather_dir: Path) -> Path:
+    """Zenith delay cube of one date from RAiDER; returns the cube NetCDF."""
+    model = era5_model_name(acq)
+    date_dir = work_dir / date
+    date_dir.mkdir(parents=True, exist_ok=True)
+    cube = date_dir / f"{model}_tropo_{acq.strftime(TIME_FORMAT)}_ztd.nc"
+    if cube.is_file():
+        return cube
+    config = date_dir / "raider.yaml"
+    config.write_text(
+        f"weather_model: {model}\nlook_dir: right\n"
+        f"date_group:\n  date_list: [{date}]\n"
+        f"time_group:\n  time: \"{acq.strftime('%H:%M:%S')}\"\n  interpolate_time: center_time\n"
+        f"aoi_group:\n  bounding_box: {snwe[0]:.4f} {snwe[1]:.4f} {snwe[2]:.4f} {snwe[3]:.4f}\n"
+        f"runtime_group:\n  output_directory: {date_dir}\n  weather_model_directory: {weather_dir}\n"
+    )
+    bin_dir = raider_bin_dir()
+    # the sweets GDAL/PROJ paths of this process do not fit the raider env
+    env = {k: v for k, v in os.environ.items() if k not in ("GDAL_DRIVER_PATH", "GDAL_DATA", "PROJ_LIB", "PROJ_DATA", "PYTHONPATH")}
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    with open(date_dir / "raider.log", "w") as log:
+        subprocess.run([str(bin_dir / "calcDelays.py"), str(config)], cwd=date_dir, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
+    if not cube.is_file():
+        raise FileNotFoundError(f"RAiDER wrote no {model} cube for {date} (see {date_dir / 'raider.log'})")
+    return cube
+
+
+def run_era5(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int) -> list[str]:
+    """ERA5 zenith delay cubes from RAiDER at the acquisition times, then the LOS corrections."""
+    import rasterio
+    import xarray as xr
+    from opera_utils.tropo import apply_tropo
+    from rasterio.warp import transform_bounds
+
+    with rasterio.open(height_tif) as src:
+        west, south, east, north = transform_bounds(src.crs, "epsg:4326", *src.bounds)
+    snwe = (south - AOI_MARGIN_DEG, north + AOI_MARGIN_DEG, west - AOI_MARGIN_DEG, east + AOI_MARGIN_DEG)
+    weather_dir = Path(os.environ["WEATHER_DIR"]) / "RAiDER" if os.environ.get("WEATHER_DIR") else out_dir / "weather"
+    weather_dir.mkdir(parents=True, exist_ok=True)
+    print(f"RAiDER weather model files: {weather_dir}")
+
+    dates = sorted(times)
+    # CDS limits the requests of one user that run at once
+    with ThreadPoolExecutor(max_workers=max(1, min(num_workers, 4))) as pool:
+        futures = {date: pool.submit(run_raider_date, date, times[date], snwe, out_dir / "raider", weather_dir) for date in dates}
+    errors = [str(future.exception()) for future in futures.values() if future.exception()]
+    if errors:
+        raise FileNotFoundError("\n".join(errors))
+
+    cropped_dir = out_dir / "cropped"
+    cropped_dir.mkdir(exist_ok=True)
+    cropped = []
+    for date in dates:
+        with xr.open_dataset(futures[date].result()) as ds:
+            total = (ds.wet + ds.hydro).sel(z=slice(None, HEIGHT_MAX)).astype("float32")
+            total = total.rename(z="height", y="latitude", x="longitude").rename("total_delay")
+            path = cropped_dir / f"tropo_cropped_{times[date].strftime(TIME_FORMAT)}.nc"
+            total.to_dataset().to_netcdf(path, engine="h5netcdf")
+        cropped.append(path)
+
+    apply_tropo(cropped, dem_path=height_tif, incidence_angle_path=incidence_tif, output_dir=out_dir, subtract_first_date=True, num_workers=num_workers)
+    return [futures[date].result().name for date in dates]
 
 
 def check_corrections(times: dict[str, datetime], out_dir: Path) -> None:
@@ -172,10 +264,15 @@ def run(inps) -> Path:
     print(f"Output: {out_dir}")
 
     incidence_tif = write_incidence_angle(Path(geometry_dir), out_dir / "incidence_angle.tif")
-    model_files = run_opera(times, height_tif, incidence_tif, out_dir, inps.num_workers)
+    if inps.method == "opera":
+        model_files = run_opera(times, height_tif, incidence_tif, out_dir, inps.num_workers)
+        weather_model = "HRES (OPERA L4 TROPO-ZENITH)"
+    else:
+        model_files = run_era5(times, height_tif, incidence_tif, out_dir, inps.num_workers)
+        weather_model = "ERA5 (RAiDER)"
     check_corrections(times, out_dir)
 
-    lines = [f"method: {inps.method}", "weather_model: HRES (OPERA L4 TROPO-ZENITH)", f"reference_date: {dates[0]}"]
+    lines = [f"method: {inps.method}", f"weather_model: {weather_model}", f"reference_date: {dates[0]}"]
     lines += [f"date: {d} {times[d].strftime(TIME_FORMAT)}" for d in dates]
     lines += [f"model_file: {Path(u).name}" for u in model_files]
     (out_dir / "tropo.log").write_text("\n".join(lines) + "\n")

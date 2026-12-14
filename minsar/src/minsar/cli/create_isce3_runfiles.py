@@ -1497,7 +1497,7 @@ def create_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="source DIR for YAML comparison and interferogram/unwrapped inputs (default: dolphin)",
     )
-    parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera or no (Default: dolphin.troposphericDelay.method, auto for opera)")
+    parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
     parser.add_argument(

@@ -74,7 +74,7 @@ Dolphin settings are template keys. `create_isce3_runfiles.py` reads them and pu
 |---|---|---|---|
 | `dolphin.unwrap.method` | whirlwind, snaphu, spurt, icu, phass | whirlwind | `--unwrap-method NAME` |
 | `dolphin.strides` | `Y,X` | `3,6` (30 m pixels; GSLC posting is 10 m in y, 5 m in x) | `--stride Y X` |
-| `dolphin.troposphericDelay.method` | opera, no | opera | `--tropo-method NAME` |
+| `dolphin.troposphericDelay.method` | opera, era5, no | opera | `--tropo-method NAME` |
 | `dolphin.subset.lalo` | `S:N,W:E` | `minsar.aoi` | |
 
 Precedence: command line (also written into the template), then the dataset's section in `$CUSTOM_TEMPLATE_OPTIONS`, then the template default. A changed key takes effect when the run files are generated again.
@@ -88,7 +88,9 @@ The `dolphin_2_he5` step corrects the time series before it writes the he5 file.
 1. `dolphin_tropo.py {DIR} --method opera` (sweets environment) searches ASF for the two files around each acquisition and calls `opera_utils.tropo`: `crop_tropo` reads the AOI part of each file and interpolates to the acquisition time, `apply_tropo` puts the delay on `geometry/height.tif`, projects it into the line of sight and subtracts the first date. Output: `{DIR}/tropo_opera/tropo_correction_<date>T<time>.tif` and `tropo.log`.
 2. `dolphin2he5.py {DIR} --tropo-dir {DIR}/tropo_opera` re-references each correction to `timeseries/reference_point.txt` and subtracts it. The time-series GeoTIFFs stay uncorrected.
 
-The he5 name does not change; the attribute `mintpy.troposphericDelay.method` is `opera` or `no`, and `mintpy.troposphericDelay.weatherModel` names the model. A date without model data stops the step and names the date. To change the correction of an existing product: `minsarIsce3App.bash $TE/NAME.template --dostep dolphin_2_he5 --tropo-method no`.
+`era5` computes the zenith delay from ERA5 with RAiDER (`tools/RAiDER`, conda env `raider` from `setup/install_raider_env.bash`): `dolphin_tropo.py {DIR} --method era5` runs `calcDelays.py` once per date for a delay cube over the AOI at the acquisition time, then the same `apply_tropo`. The model files come from Copernicus CDS with `~/.cdsapirc` (about 80 s per hourly file, two per date) and are kept in `$WEATHER_DIR/RAiDER`. RAiDER serves ERA5 for dates older than 3 months; newer dates use its ERA5T model, the preliminary release of the same reanalysis. Output: `{DIR}/tropo_era5/`.
+
+The he5 name does not change; the attribute `mintpy.troposphericDelay.method` is `opera`, `era5` or `no`, and `mintpy.troposphericDelay.weatherModel` names the model. A date without model data stops the step and names the date. To change the correction of an existing product: `minsarIsce3App.bash $TE/NAME.template --dostep dolphin_2_he5 --tropo-method no`.
 
 The incidence angle for the projection is derived from `los_east.tif` and `los_north.tif`; `local_incidence_angle.tif` is relative to the terrain slope.
 
@@ -96,7 +98,7 @@ The incidence angle for the projection is derived from `los_east.tif` and `los_n
 
 Compare forwarded science flags to the source YAML (`--from-dolphin-dir`, default `dolphin/` + `dolphin_config.yaml`) to find the layer to start from. Only `--dolphin-dir` changes the work directory; without it the source directory is reused and its results are overwritten. Worker keys (`n_parallel_jobs`, `threads_per_worker`, `n_parallel_bursts`, `num_parallel_blocks`, `block_shape`) do not count as a difference.
 
-`... --unwrap-method snaphu --dolphin-dir dolphin_snaphu --from-dolphin-dir dolphin --start dolphin_unwrap` unwraps the interferograms of `dolphin/` again into `dolphin_snaphu/`. Use `--dolphin-dir`, not `--work-directory`. Leftover `--section.option` tokens go to `dolphin config`.
+`... --unwrap-method snaphu --dolphin-dir dolphin_snaphu --from-dolphin-dir dolphin --start dolphin_unwrap` unwraps the interferograms of `dolphin/` again into `dolphin_snaphu/`. Use `--dolphin-dir`, not `--work-directory`. A run that starts at `dolphin_2_he5` or later also takes its directory from `--dolphin-dir`: `... --dolphin-dir dolphin_complete --start dolphin_2_he5`. Leftover `--section.option` tokens go to `dolphin config`.
 
 ## Layer-aware reruns
 

@@ -17,7 +17,7 @@ UNWRAP_METHODS = ("whirlwind", "snaphu", "spurt", "icu", "phass")
 
 # dolphin.troposphericDelay.method / --tropo-method
 DEFAULT_TROPO_METHOD = "opera"
-TROPO_METHODS = ("opera", "no")
+TROPO_METHODS = ("opera", "era5", "no")
 
 # Single-run science presets (--dolphin-config). pydantic: no extra flags (Dolphin CLI defaults).
 DEFAULT_DOLPHIN_CONFIG = "disp-s1"
