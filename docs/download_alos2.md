@@ -5,6 +5,9 @@ the default for ALOS-2 in `minsarApp.bash`).
 On Stampede3 a login node downloads about three times faster than a compute node,
 and there is no queue wait and no walltime limit.
 
+On pvc nodes a test in December was much faster than this, see
+[Parallel download test](#parallel-download-test-on-pvc-nodes-15-dec-2026).
+
 This is based on the timing files (`SLC_ORIG/download_timing.csv` / `.txt`) of seven
 Tambora ALOS-2 descending-track-26 runs on 24 November 2026: 79 granules, about 4.4 TB,
 all from ASF (CloudFront), all with `--parallel=6`. Every granule succeeded on the first attempt.
@@ -54,6 +57,33 @@ total rate and elapsed time cannot be derived for them.
 6. **About one stream in forty is slow, on either kind of node.** One granule in q19 (job)
    and one in q20 (login) ran at 9 MiB/s for the whole file, about 105 minutes instead
    of 17. This comes from the server side and adds a tail to the run wherever it runs.
+
+## Parallel download test on pvc nodes (15 Dec 2026)
+
+Does a large `--parallel` work for ALOS-2 as it does for NISAR
+(`download_data_troubleshooting.md`)? N frames with `--parallel=N`, so everything downloads
+in one round. NCalif D169 frame 2800, full-size WBD granules of 56.7 GiB, each followed by its unpack.
+8 and 16 ran on c552-008, 32 and 42 at the same time on c551-009. Rates in MiB/s.
+
+| Parallel = frames | Download per frame, median | Slowest frame | Rate per stream, median | Sum of stream rates | Unpack per frame, median | Total, download + unpack |
+|---|---|---|---|---|---|---|
+| 8 | 19 min | 61 min | 52 | 370 | 7 min | 65 min |
+| 16 | 18 min | 53 min | 54 | 730 | 11 min | 57 min |
+| 32 (29 finished after 120 min) | 26 min | more than 120 min | 37 | about 950 | 24 min | pending |
+| 42 | pending | | | | | |
+
+1. **Up to 16 streams ALOS-2 scales like NISAR:** the time per frame does not change, so 16 frames
+   took no longer than 8.
+2. **At 32 the streams slow each other down.** Most ran at exactly 37 MiB/s, together about
+   1180 MiB/s, which is close to 10 Gbit/s. That suggests a limit of the node's connection, reached with
+   about 22 streams of 53 MiB/s. Not confirmed.
+3. **A few slow streams set the total time:** 1 of 8, 2 of 16 and at least 8 of 32 ran at less than
+   about half the normal rate. Without them 8 and 16 frames would have taken about 35 to 50 min.
+4. **The 110-125 MiB/s cap of compute nodes found in November did not appear.** Those jobs ran on
+   c454/c455 nodes, these on pvc nodes; whether the node type is the reason was not tested.
+
+The repeat tests `run_test2DownNCalif.bash` and `run_test3DownNCalif.bash` (in `$SCRATCHDIR`) use the same
+frames at other times.
 
 ## How to download
 
