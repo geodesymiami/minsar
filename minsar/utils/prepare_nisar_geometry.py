@@ -2,7 +2,7 @@
 """Geometry rasters of a NISAR dolphin run: height, incidence angle and line of sight on the time-series grid.
 
 Writes DOLPHIN_DIR/geometry/{height,local_incidence_angle,los_east,los_north}.tif from the radarGrid
-cube of the first GSLC in data/ and dem.tif. The incidence angle is that of the radarGrid at the DEM
+cube of the first GSLC in data/ with the most merged frames and dem.tif. The incidence angle is that of the radarGrid at the DEM
 height, not corrected for the terrain slope.
 """
 
@@ -36,6 +36,18 @@ def reference_raster(dolphin_dir: Path) -> Path:
     return rasters[0]
 
 
+def geometry_gslc(gslcs: list[Path]) -> Path:
+    """The first GSLC with the most merged frames: its radarGrid cubes cover the whole merged area."""
+    import h5py
+
+    def n_frames(path: Path) -> int:
+        with h5py.File(path, "r") as hf:
+            return len(str(hf.attrs.get("merged_frames", "x")).split(","))
+
+    counts = [n_frames(path) for path in gslcs]
+    return gslcs[counts.index(max(counts))]
+
+
 def prepare(dolphin_dir: Path, num_workers: int) -> Path:
     import rasterio
     import rioxarray
@@ -55,7 +67,7 @@ def prepare(dolphin_dir: Path, num_workers: int) -> Path:
     geometry_dir.mkdir(exist_ok=True)
 
     los = geometry_dir / "los_unit_vector.tif"
-    prepare_incidence_angle(gslcs[0], dem, reference, output_path=geometry_dir / "local_incidence_angle.tif", los_output_path=los, n_workers=num_workers)
+    prepare_incidence_angle(geometry_gslc(gslcs), dem, reference, output_path=geometry_dir / "local_incidence_angle.tif", los_output_path=los, n_workers=num_workers)
     with rasterio.open(los) as src:
         profile = {**src.profile, "count": 1}
         for band, name in ((1, "los_east"), (2, "los_north")):

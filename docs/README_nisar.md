@@ -72,7 +72,7 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 | `minsar.aoi` | from the AOI | area downloaded and processed |
 | `minsar.download` | `aoi` | `aoi`: only the rows and columns of the AOI are read from the file at the ASF (57 MB per date for Kilauea); `frame`: the whole GSLC (12 GB) |
 | `minsar.downloadParallel` | `32` | GSLC and GUNW downloads at once (`--parallel N`) |
-| `asf.frame` | not set | needed only when the AOI touches more than one frame |
+| `asf.frame` | not set | one frame; not set: every frame of the track that touches the AOI, merged per date |
 | `dolphin.strides` | `6,6` | 30 m pixels from the 5 x 5 m posting of 40 MHz data; the run stops when the strides do not give square pixels |
 | `dolphin.halfWindow` | `12,12` | phase-linking half-window, 120 m |
 | `dolphin.troposphericDelay.method` | `opera` | as Sentinel-1 |
@@ -81,6 +81,8 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 
 - Frequency A, HH. The wavelength is read from the GSLC.
 - `download_gslc` searches with `asf_search` and keeps one GSLC per date (validated before provisional before beta). It also downloads the GUNW pairs between the GSLC dates into `interferograms/`, whole (1.4 GB each).
+- Several frames: when the AOI touches more than one frame of the track, each frame's GSLCs go to `data/frames/` and its GUNWs to `interferograms/frames/`. The frames of a date are merged into one GSLC in `data/` (frame field `011-012` in the name), the frames of a pair into one GUNW with the ionosphere layer in `interferograms/`. The merge is a copy onto the AOI grid of the frames' common pixel lattice; where frames overlap, the frame covering most of the AOI wins. In the overlap, the two frames of a date agree (coherence 1.000, 0.001 rad, track 151 frames 11 and 12). A date missing a frame is merged from the frames it has and listed.
+- Frames in different UTM zones (e.g. track 72 frames 78 and 79 over Hawaii, zones 5 and 4) stop the download: merging them would resample the complex SLC. Set `asf.frame` to one frame or change the AOI.
 - An AOI subset has the layout of the product, but of `metadata/radarGrid` only the incidence-angle and line-of-sight cubes over the AOI.
 - Ionosphere: `dolphin_iono.py` inverts the `ionospherePhaseScreen` layers of the GUNW pairs to one screen per date (`tools/disp-nisar`) and writes `dolphin/iono_gunw/iono_correction_<date>.tif`; `dolphin2he5.py --iono-dir` subtracts them. The file with correction is named `..._dolphin_...he5`, the one without `..._dolphinNoIono_...he5`. A GSLC date that no GUNW pair connects stops the download.
 - Geometry: `prepare_nisar_geometry.py` writes `dolphin/geometry/` from the radarGrid cubes and `dem.tif`. The incidence angle is not corrected for the terrain slope.

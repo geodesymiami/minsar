@@ -17,13 +17,24 @@ import numpy as np
 from minsar.objects import message_rsmas
 from minsar.utils import nisar_gslc
 
-DESCRIPTION = "Download NISAR GSLCs into data/ (one per date), write the dolphin VRTs, and with --gunw the GUNW pairs into interferograms/."
+DESCRIPTION = (
+    "Download NISAR GSLCs into data/ (one per date), write the dolphin VRTs, and with --gunw the GUNW pairs into interferograms/. "
+    "When the AOI spans several frames of the track, each frame goes to frames/ and the frames of a date (pair) are merged; "
+    "frames in different UTM zones are not merged (that would resample the complex SLC) and stop the run."
+)
 EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml
   nisar_download.py --config sweets_config.yaml --extent frame
   nisar_download.py --config sweets_config.yaml --gunw
 """
 GUNW_DIR = "interferograms"
+FRAMES_DIR = "frames"
+GUNW_GROUP = "/science/LSAR/GUNW/grids/frequencyA/unwrappedInterferogram"
+GUNW_IONO = f"{GUNW_GROUP}/HH/ionospherePhaseScreen"
+GUNW_IONO_MARGIN = 4
+MERGE_PARALLEL = 8
+# written by h5py's dimension-scale calls; copied, they would point into the source file
+DIMENSION_SCALE_ATTRS = ("CLASS", "NAME", "REFERENCE_LIST", "DIMENSION_LIST")
 REMOTE_BLOCK_SIZE = 4 * 1024 * 1024
 REMOTE_CACHE_BLOCKS = 128
 EARTHDATA_HOST = "urs.earthdata.nasa.gov"
@@ -136,6 +147,8 @@ def _copy_attrs(src_item, dst_item) -> None:
     import h5py
 
     for key, value in src_item.attrs.items():
+        if key in DIMENSION_SCALE_ATTRS:
+            continue
         dtype = src_item.attrs.get_id(key).dtype
         if h5py.check_ref_dtype(dtype) or h5py.check_vlen_dtype(dtype) not in (None, str, bytes):
             continue
@@ -210,27 +223,270 @@ def _copy_subset(src, dst, bbox: tuple[float, float, float, float]) -> None:
     dst.attrs["subset_cols"] = f"{cols.start}:{cols.stop}"
 
 
-def download_subset(url: str, out_dir: Path, bbox: tuple[float, float, float, float]) -> Path:
-    """Read the AOI window from the file at the ASF unless a readable GSLC (subset or whole) is there."""
+def _remote_filesystem():
+    """HTTPS filesystem with the Earthdata login of ~/.netrc; a new one per call, because fsspec caches instances and a failed one keeps its broken session."""
     import netrc
 
     import aiohttp
     import fsspec
+
+    login = netrc.netrc().authenticators(EARTHDATA_HOST)
+    if not login:
+        raise RuntimeError(f"No {EARTHDATA_HOST} login in ~/.netrc")
+    username, _, password = login
+    return fsspec.filesystem("https", skip_instance_cache=True, client_kwargs={"auth": aiohttp.BasicAuth(username, password)})
+
+
+def remote_grid(url: str) -> tuple[int, float, float, float, float]:
+    """EPSG, spacing and lattice offset (x0 mod dx, y0 mod dy) of the frequency-A grid of a GSLC at the ASF."""
+    import h5py
+
+    def read():
+        with _remote_filesystem().open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache") as remote, h5py.File(remote, "r") as src:
+            grid = nisar_gslc.grid_info(src)
+        return grid["epsg"], grid["dx"], grid["dy"], float(grid["x"][0] % grid["dx"]), float(grid["y"][0] % abs(grid["dy"]))
+
+    return with_retries(url.rsplit("/", 1)[-1], read)
+
+
+def check_frames_mergeable(products: list, track) -> None:
+    """Stop unless all frames share UTM zone, spacing and lattice: merging is then a copy, without resampling the complex SLC."""
+    first = {}
+    for product in products:
+        first.setdefault(int(product.properties["frameNumber"]), product.properties["url"])
+    grids = {frame: remote_grid(url) for frame, url in sorted(first.items())}
+    if len({grid[0] for grid in grids.values()}) > 1:
+        zones = ", ".join(f"{frame} (EPSG {grid[0]})" for frame, grid in grids.items())
+        raise RuntimeError(f"The AOI spans frames {zones} of track {track}; frames in different UTM zones cannot be merged without resampling the complex SLC. Set asf.frame to one frame, or change the AOI")
+    if len(set(grids.values())) > 1:
+        lattices = ", ".join(f"{frame}: dx {grid[1]} dy {grid[2]} offset {grid[3]} {grid[4]}" for frame, grid in grids.items())
+        raise RuntimeError(f"Frames of track {track} are not on one pixel lattice ({lattices}); set asf.frame to one frame")
+
+
+def merged_name(name: str, frames: list[int]) -> str:
+    """File name with the frame field replaced by the merged frames, e.g. _151_A_011-012_."""
+    return re.sub(r"(_\d{3}_[AD]_)\d{3}(_)", lambda match: match.group(1) + "-".join(f"{frame:03d}" for frame in frames) + match.group(2), name, count=1)
+
+
+def _aoi_bounds(epsg: int, bbox: tuple[float, float, float, float], margin: float) -> tuple[float, float, float, float]:
+    """x_min, x_max, y_min, y_max of the AOI in EPSG, widened by margin (m)."""
+    from pyproj import Transformer
+
+    west, south, east, north = bbox
+    to_grid = Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+    xs, ys = to_grid.transform([west, west, east, east], [south, north, south, north])
+    return min(xs) - margin, max(xs) + margin, min(ys) - margin, max(ys) + margin
+
+
+def _lattice(x_ref: float, y_ref: float, dx: float, dy: float, bounds: tuple[float, float, float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """Pixel-center coordinates on the lattice of (x_ref, y_ref) inside bounds; the same for every date or pair."""
+    x_min, x_max, y_min, y_max = bounds
+    x_first = x_ref + dx * np.ceil((x_min - x_ref) / dx)
+    y_first = y_ref + dy * np.ceil((y_max - y_ref) / dy)
+    x = x_first + dx * np.arange(int(np.floor((x_max - x_first) / dx)) + 1)
+    y = y_first + dy * np.arange(int(np.floor((y_min - y_first) / dy)) + 1)
+    return x, y
+
+
+def _overlap(src_x: np.ndarray, src_y: np.ndarray, out_x: np.ndarray, out_y: np.ndarray) -> tuple[slice, slice, slice, slice] | None:
+    """(source rows, source cols, output rows, output cols) where a source grid overlaps the output grid of the same lattice."""
+    dx, dy = float(out_x[1] - out_x[0]), float(out_y[1] - out_y[0])
+    col0 = int(round((float(src_x[0]) - float(out_x[0])) / dx))
+    row0 = int(round((float(src_y[0]) - float(out_y[0])) / dy))
+    out_cols = slice(max(col0, 0), min(col0 + len(src_x), len(out_x)))
+    out_rows = slice(max(row0, 0), min(row0 + len(src_y), len(out_y)))
+    if out_cols.start >= out_cols.stop or out_rows.start >= out_rows.stop:
+        return None
+    src_cols = slice(out_cols.start - col0, out_cols.stop - col0)
+    src_rows = slice(out_rows.start - row0, out_rows.stop - row0)
+    return src_rows, src_cols, out_rows, out_cols
+
+
+def _fill(target: np.ndarray, block: np.ndarray, empty) -> None:
+    """Copy block into the empty pixels of target (a view); pixels already set by earlier frames are kept."""
+    take = empty(target) & ~empty(block)
+    target[take] = block[take]
+
+
+def _is_nan(array: np.ndarray) -> np.ndarray:
+    return np.isnan(array)
+
+
+def _empty_test(fill):
+    return _is_nan if np.isnan(fill) else (lambda array: array == fill)
+
+
+def _merge_radar_grid(sources: list, dst_metadata, bounds: tuple[float, float, float, float]) -> None:
+    """radarGrid of the first source with its cubes merged over bounds (x_min, x_max, y_min, y_max) plus a margin."""
+    groups = [src[f"{nisar_gslc.METADATA}/radarGrid"] for src in sources]
+    first = groups[0]
+    fx, fy = first["xCoordinates"][:], first["yCoordinates"][:]
+    dx, dy = float(fx[1] - fx[0]), float(fy[1] - fy[0])
+    margin = RADAR_GRID_MARGIN * abs(dx)
+    x, y = _lattice(float(fx[0]), float(fy[0]), dx, dy, (bounds[0] - margin, bounds[1] + margin, bounds[2] - margin, bounds[3] + margin))
+    out = dst_metadata.require_group("radarGrid")
+    _copy_attrs(first, out)
+    for name, item in first.items():
+        if name == "xCoordinates":
+            out.create_dataset(name, data=x)
+        elif name == "yCoordinates":
+            out.create_dataset(name, data=y)
+        elif getattr(item, "ndim", 0) == 3:
+            if name not in RADAR_GRID_CUBES:
+                continue
+            cube = np.full((item.shape[0], len(y), len(x)), np.nan, dtype=item.dtype)
+            for group in groups:
+                overlap = _overlap(group["xCoordinates"][:], group["yCoordinates"][:], x, y)
+                if overlap:
+                    src_rows, src_cols, out_rows, out_cols = overlap
+                    _fill(cube[:, out_rows, out_cols], group[name][:, src_rows, src_cols], _is_nan)
+            out.create_dataset(name, data=cube, compression="gzip", compression_opts=4)
+        else:
+            _copy_tree(item, out, name)
+            continue
+        _copy_attrs(item, out[name])
+
+
+def merge_gslcs(sources: list[Path], out: Path, bbox: tuple[float, float, float, float]) -> Path:
+    """One GSLC on the AOI grid of the frames' common lattice from the frames of one date; where frames overlap the first one's pixels are kept."""
+    import h5py
+
+    if out.is_file() and _opens(out, f"{nisar_gslc.GRIDS}/frequency{nisar_gslc.FREQUENCY}/{nisar_gslc.POLARIZATION}"):
+        return out
+    partial = out.with_suffix(".h5.partial")
+    files = [h5py.File(path, "r") for path in sources]
+    try:
+        grids = [nisar_gslc.grid_info(src) for src in files]
+        ref = grids[0]
+        x, y = _lattice(float(ref["x"][0]), float(ref["y"][0]), ref["dx"], ref["dy"], _aoi_bounds(ref["epsg"], bbox, abs(ref["dx"])))
+        overlaps = [_overlap(grid["x"], grid["y"], x, y) for grid in grids]
+        groups = [nisar_gslc.frequency_group(src) for src in files]
+        with h5py.File(partial, "w") as dst:
+            _copy_tree(files[0][nisar_gslc.IDENTIFICATION], dst.require_group("/science/LSAR"), "identification")
+            _copy_tree(files[0][nisar_gslc.METADATA], dst.require_group("/science/LSAR/GSLC"), "metadata", skip=("radarGrid",))
+            _merge_radar_grid(files, dst[nisar_gslc.METADATA], (float(x[0]), float(x[-1]), float(y[-1]), float(y[0])))
+            first = groups[0]
+            full_shape = (len(first["yCoordinates"]), len(first["xCoordinates"]))
+            out_group = dst.require_group(first.name)
+            for name, item in first.items():
+                if name == "xCoordinates":
+                    out_group.create_dataset(name, data=x)
+                elif name == "yCoordinates":
+                    out_group.create_dataset(name, data=y)
+                elif getattr(item, "shape", None) == full_shape:
+                    if name not in (nisar_gslc.POLARIZATION, "mask"):
+                        continue
+                    fill = item.attrs.get("_FillValue", np.nan)
+                    merged = np.full((len(y), len(x)), fill, dtype=item.dtype)
+                    for group, overlap in zip(groups, overlaps):
+                        if overlap:
+                            src_rows, src_cols, out_rows, out_cols = overlap
+                            _fill(merged[out_rows, out_cols], group[name][src_rows, src_cols], _empty_test(fill))
+                    out_group.create_dataset(name, data=merged, chunks=(min(512, len(y)), min(512, len(x))), compression="gzip", compression_opts=4)
+                else:
+                    _copy_tree(item, out_group, name)
+                    continue
+                _copy_attrs(item, out_group[name])
+            dst.attrs["merged_frames"] = ",".join(path.name for path in sources)
+    finally:
+        for src in files:
+            src.close()
+    partial.replace(out)
+    return out
+
+
+def merge_gunws(sources: list[Path], out: Path, bbox: tuple[float, float, float, float]) -> Path:
+    """GUNW with the identification and the frequency-A HH ionosphere phase screen of the frames of one pair, on the AOI grid of their lattice."""
+    import h5py
+
+    if out.is_file() and _opens(out, GUNW_IONO):
+        return out
+    partial = out.with_suffix(".h5.partial")
+    files = [h5py.File(path, "r") for path in sources]
+    try:
+        groups = [src[GUNW_GROUP] for src in files]
+        coords = [(group["xCoordinates"][:], group["yCoordinates"][:]) for group in groups]
+        rx, ry = coords[0]
+        dx, dy = float(rx[1] - rx[0]), float(ry[1] - ry[0])
+        x, y = _lattice(float(rx[0]), float(ry[0]), dx, dy, _aoi_bounds(int(groups[0]["projection"][()]), bbox, GUNW_IONO_MARGIN * abs(dx)))
+        iono = groups[0]["HH/ionospherePhaseScreen"]
+        fill = iono.attrs.get("_FillValue", np.nan)
+        merged = np.full((len(y), len(x)), fill, dtype=iono.dtype)
+        offsets = []
+        for i, (group, (gx, gy)) in enumerate(zip(groups, coords)):
+            overlap = _overlap(gx, gy, x, y)
+            if not overlap:
+                continue
+            src_rows, src_cols, out_rows, out_cols = overlap
+            block = group["HH/ionospherePhaseScreen"][src_rows, src_cols]
+            region = merged[out_rows, out_cols]
+            # each frame's screen has its own arbitrary offset (about 80 rad between frames 11 and 12 of track 151): match the frames merged so far
+            both = np.isfinite(region) & np.isfinite(block)
+            if i > 0:
+                if not both.any():
+                    raise RuntimeError(f"No overlap between the ionosphere screens of {sources[i].name} and the frames before it")
+                offset = float(np.median(region[both] - block[both]))
+                block = block + offset
+                offsets.append(f"{offset:.3f}")
+            _fill(region, block, _empty_test(fill))
+        with h5py.File(partial, "w") as dst:
+            _copy_tree(files[0]["/science/LSAR/identification"], dst.require_group("/science/LSAR"), "identification")
+            out_group = dst.require_group(GUNW_GROUP)
+            _copy_tree(groups[0]["projection"], out_group, "projection")
+            # as in the product: the coordinate scales sit next to the layer, where GDAL's netCDF driver looks for them
+            hh_group = out_group.require_group("HH")
+            x_dset = hh_group.create_dataset("xCoordinates", data=x)
+            y_dset = hh_group.create_dataset("yCoordinates", data=y)
+            _copy_attrs(groups[0]["xCoordinates"], x_dset)
+            _copy_attrs(groups[0]["yCoordinates"], y_dset)
+            iono_dset = hh_group.create_dataset("ionospherePhaseScreen", data=merged, compression="gzip", compression_opts=4)
+            _copy_attrs(iono, iono_dset)
+            x_dset.make_scale("xCoordinates")
+            y_dset.make_scale("yCoordinates")
+            iono_dset.dims[0].attach_scale(y_dset)
+            iono_dset.dims[1].attach_scale(x_dset)
+            dst.attrs["merged_frames"] = ",".join(path.name for path in sources)
+            dst.attrs["ionosphere_frame_offsets_rad"] = ",".join(offsets)
+    finally:
+        for src in files:
+            src.close()
+    partial.replace(out)
+    return out
+
+
+def merge_by_key(paths: list[Path], key, merge, out_dir: Path, bbox, frames: list[int], parallel: int) -> list[Path]:
+    """Merge the frame files that share key(path) (date or date pair) into out_dir, frames in the order given."""
+    groups: dict = {}
+    for path in paths:
+        groups.setdefault(key(path), []).append(path)
+    order = {frame: i for i, frame in enumerate(frames)}
+    jobs = []
+    for value, members in sorted(groups.items()):
+        members.sort(key=lambda path: order[frame_of(path)])
+        jobs.append((members, out_dir / merged_name(members[0].name, sorted(frames)), bbox))
+    with ProcessPoolExecutor(max_workers=max(1, min(parallel, MERGE_PARALLEL)), mp_context=multiprocessing.get_context("spawn")) as pool:
+        return list(pool.map(merge, *zip(*jobs)))
+
+
+def frame_of(path: Path) -> int:
+    """Frame number from a NISAR file name (_TTT_A_FFF_)."""
+    match = re.search(r"_\d{3}_[AD]_(\d{3})_", Path(path).name)
+    if not match:
+        raise ValueError(f"No frame in NISAR file name: {Path(path).name}")
+    return int(match.group(1))
+
+
+def download_subset(url: str, out_dir: Path, bbox: tuple[float, float, float, float]) -> Path:
+    """Read the AOI window from the file at the ASF unless a readable GSLC (subset or whole) is there."""
     import h5py
 
     path = out_dir / url.rsplit("/", 1)[-1]
     if path.is_file() and _opens(path, f"{nisar_gslc.GRIDS}/frequency{nisar_gslc.FREQUENCY}/{nisar_gslc.POLARIZATION}"):
         return path
-    login = netrc.netrc().authenticators(EARTHDATA_HOST)
-    if not login:
-        raise RuntimeError(f"No {EARTHDATA_HOST} login in ~/.netrc")
-    username, _, password = login
     partial = path.with_suffix(".h5.partial")
 
     def fetch() -> Path:
-        # a new filesystem per try: fsspec caches instances, and a failed one keeps its broken session
-        fs = fsspec.filesystem("https", skip_instance_cache=True, client_kwargs={"auth": aiohttp.BasicAuth(username, password)})
-        with fs.open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
+        with _remote_filesystem().open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
             _copy_subset(src, dst, bbox)
         partial.replace(path)
         return path
@@ -307,21 +563,33 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     if not products:
         raise RuntimeError(f"No NISAR GSLC at the ASF for track {search.track} frame {search.frame}, {search.start:%Y%m%d}-{search.end:%Y%m%d}")
     products = with_frequency_a(products, search.track)
-    frames = sorted({int(product.properties["frameNumber"]) for product in products})
+    cover = aoi_cover_by_frame(products, bbox)
+    # the frame covering most of the AOI first: where frames overlap its pixels are kept
+    frames = sorted(cover, key=lambda frame: (-cover[frame], frame))
+    frame_dir = data_dir
     if len(frames) > 1:
-        cover = aoi_cover_by_frame(products, bbox)
-        frames = [max(frames, key=lambda frame: cover[frame])]
-        print(f"The AOI touches frames {', '.join(f'{frame} ({round(100 * cover[frame])}%)' for frame in sorted(cover))} of track {search.track}; using frame {frames[0]}")
-        products = [product for product in products if int(product.properties["frameNumber"]) == frames[0]]
-    print(f"NISAR GSLC: {len(products)} dates, frame {frames[0]}, --extent {extent}")
+        check_frames_mergeable(products, search.track)
+        frame_dir = data_dir / FRAMES_DIR
+        frame_dir.mkdir(exist_ok=True)
+        print(f"The AOI spans frames {', '.join(map(str, frames))} of track {search.track}: merged per date")
+    dates = sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products})
+    print(f"NISAR GSLC: {len(dates)} dates, frame {'+'.join(map(str, frames))}, --extent {extent}")
     if extent == "frame":
         with ThreadPoolExecutor(max_workers=parallel) as pool:
-            paths = list(pool.map(lambda product: download_whole(product, data_dir), products))
+            paths = list(pool.map(lambda product: download_whole(product, frame_dir), products))
     else:
         # processes: h5py lets one thread at a time read, so threads would wait on each other's requests
         urls = [product.properties["url"] for product in products]
         with ProcessPoolExecutor(max_workers=parallel, mp_context=multiprocessing.get_context("spawn")) as pool:
-            paths = list(pool.map(download_subset, urls, [data_dir] * len(urls), [bbox] * len(urls)))
+            paths = list(pool.map(download_subset, urls, [frame_dir] * len(urls), [bbox] * len(urls)))
+    if len(frames) > 1:
+        by_date: dict[str, set[int]] = {}
+        for path in paths:
+            by_date.setdefault(nisar_gslc.gslc_date(path), set()).add(frame_of(path))
+        partial_dates = [date for date, have in sorted(by_date.items()) if have != set(frames)]
+        if partial_dates:
+            print(f"Dates without all frames (part of the AOI empty): {' '.join(partial_dates)}")
+        paths = merge_by_key(paths, nisar_gslc.gslc_date, merge_gslcs, data_dir, bbox, frames, parallel)
     for path in paths:
         nisar_gslc.write_vrt(path, bbox)
     gslc_dates = sorted(nisar_gslc.gslc_date(path) for path in paths)
@@ -333,15 +601,19 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     gunw_dir.mkdir(exist_ok=True)
     pairs = [
         product
-        for product in search_products("GUNW", bbox, search.start, search.end, search.track, frames[0])
-        if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates)
+        for product in search_products("GUNW", bbox, search.start, search.end, search.track, frames[0] if len(frames) == 1 else None)
+        if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates) and int(product.properties["frameNumber"]) in frames
     ]
     unconnected = missing_gunw_links(gslc_dates, [gunw_pair_dates(product.properties["fileName"]) for product in pairs])
     if unconnected:
         raise RuntimeError(f"No GUNW pair connects these GSLC dates to {gslc_dates[0]}: {' '.join(unconnected)}")
-    print(f"NISAR GUNW: {len(pairs)} pairs")
+    print(f"NISAR GUNW: {len({gunw_pair_dates(product.properties['fileName']) for product in pairs})} pairs")
+    gunw_frame_dir = gunw_dir / FRAMES_DIR if len(frames) > 1 else gunw_dir
+    gunw_frame_dir.mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=parallel) as pool:
-        list(pool.map(lambda product: download_whole(product, gunw_dir), pairs))
+        gunw_paths = list(pool.map(lambda product: download_whole(product, gunw_frame_dir), pairs))
+    if len(frames) > 1:
+        merge_by_key(gunw_paths, lambda path: gunw_pair_dates(path.name), merge_gunws, gunw_dir, bbox, frames, parallel)
 
 
 def main(iargs: list[str] | None = None) -> int:
