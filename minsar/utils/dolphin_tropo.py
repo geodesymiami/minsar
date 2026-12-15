@@ -6,6 +6,8 @@ displacement (positive toward the satellite); dolphin2he5.py --tropo-dir subtrac
 Method opera uses the OPERA L4 TROPO-ZENITH product (ECMWF HRES). Method era5 computes the zenith
 delay cubes from ERA5 with RAiDER (raider conda env). Both are put on the DEM and into the line of
 sight by opera_utils.tropo.apply_tropo.
+--missing says what happens to dates without model data: era5 fills OPERA gaps with ERA5, skip leaves
+them uncorrected, stop raises. tropo.log lists era5_dates and uncorrected_dates for dolphin2he5.py.
 Runs in the sweets environment (rioxarray), so it does not import the MintPy-based he5 helpers.
 """
 
@@ -29,10 +31,12 @@ TIME_FORMAT = "%Y%m%dT%H%M%S"
 ERA5_LAG_DAYS = 95
 HEIGHT_MAX = 10000.0
 AOI_MARGIN_DEG = 0.3
+MISSING_CHOICES = ("era5", "skip", "stop")
 
 EXAMPLES = """Examples:
   dolphin_tropo.py dolphin --method opera
   dolphin_tropo.py dolphin --method era5
+  dolphin_tropo.py dolphin --method opera --missing skip
   dolphin_tropo.py dolphin_fine --method opera --num-workers 16
   dolphin_tropo.py $SCRATCHDIR/qqd2GalapagosSAFESenD128/dolphin_complete --method opera
 """
@@ -42,6 +46,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("dolphin_dir", metavar="DOLPHIN_DIR", type=Path, help="dolphin work directory with timeseries/")
     parser.add_argument("--method", required=True, choices=["opera", "era5"], help="opera: OPERA TROPO (ECMWF HRES); era5: ERA5 through RAiDER")
+    parser.add_argument("--missing", choices=MISSING_CHOICES, default=None, help="dates without model data: era5 (fill with ERA5, method opera), skip (no correction) or stop (default: era5 for opera, skip for era5)")
     parser.add_argument("--geometry-dir", type=Path, default=None, help="directory with height.tif, los_east.tif, los_north.tif (default: found from DOLPHIN_DIR)")
     parser.add_argument("--num-workers", type=int, default=8, help="parallel dates (default: %(default)s)")
     return parser
@@ -133,9 +138,12 @@ def search_opera_tropo_urls(times: dict[str, datetime]) -> list[str]:
     return [by_model_time[key] for key in sorted(by_model_time) if key in needed]
 
 
-def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int) -> list[str]:
-    """Crop the OPERA TROPO cubes to the AOI at the acquisition times and write the LOS corrections."""
-    from opera_utils.tropo import apply_tropo, crop_tropo
+def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int, missing: str) -> tuple[list[str], list[str], list[str]]:
+    """Crop the OPERA TROPO cubes to the AOI at the acquisition times and write the LOS corrections.
+
+    Returns the model files, the dates filled with ERA5 and the dates without model data.
+    """
+    from opera_utils.tropo import crop_tropo
 
     urls = search_opera_tropo_urls(times)
     urls_file = out_dir / "opera_tropo_urls.txt"
@@ -143,14 +151,28 @@ def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path,
     print(f"OPERA TROPO files: {len(urls)} ({urls_file})")
 
     cropped_dir = out_dir / "cropped"
-    crop_tropo(urls_file, list(times.values()), file_bounds=height_tif, output_dir=cropped_dir, num_workers=num_workers)
+    if urls:
+        crop_tropo(urls_file, list(times.values()), file_bounds=height_tif, output_dir=cropped_dir, num_workers=num_workers)
     cropped = {date: cropped_dir / f"tropo_cropped_{acq.strftime(TIME_FORMAT)}.nc" for date, acq in times.items()}
-    missing = [date for date, path in cropped.items() if not path.is_file()]
-    if missing:
-        raise FileNotFoundError(f"No OPERA TROPO data for: {' '.join(missing)}")
-
-    apply_tropo(list(cropped.values()), dem_path=height_tif, incidence_angle_path=incidence_tif, output_dir=out_dir, subtract_first_date=True, num_workers=num_workers)
-    return urls
+    absent = [date for date, path in cropped.items() if not path.is_file()]
+    model_files, era5_dates = list(urls), []
+    if absent:
+        if missing == "stop":
+            raise FileNotFoundError(f"No OPERA TROPO data for: {' '.join(absent)}")
+        print(f"No OPERA TROPO data for: {' '.join(absent)}")
+    if absent and missing == "era5":
+        # own directory: an ERA5 fill must not pass for an OPERA crop on a later run
+        era5_dir = out_dir / "cropped_era5"
+        cubes = raider_cubes({date: times[date] for date in absent}, height_tif, out_dir, num_workers)
+        for date, cube in cubes.items():
+            cropped[date] = write_cropped_from_raider(cube, era5_dir / f"tropo_cropped_{times[date].strftime(TIME_FORMAT)}.nc")
+            model_files.append(cube.name)
+        era5_dates = sorted(cubes)
+        if era5_dates:
+            print(f"ERA5 for: {' '.join(era5_dates)}")
+    available = {d: p for d, p in cropped.items() if p.is_file()}
+    apply_corrections(available, min(times), height_tif, incidence_tif, out_dir, num_workers)
+    return model_files, era5_dates, [d for d in sorted(times) if d not in available]
 
 
 def raider_bin_dir() -> Path:
@@ -193,11 +215,9 @@ def run_raider_date(date: str, acq: datetime, snwe: tuple[float, float, float, f
     return cube
 
 
-def run_era5(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int) -> list[str]:
-    """ERA5 zenith delay cubes from RAiDER at the acquisition times, then the LOS corrections."""
+def raider_cubes(times: dict[str, datetime], height_tif: Path, out_dir: Path, num_workers: int) -> dict[str, Path]:
+    """RAiDER ERA5 zenith delay cubes of the dates RAiDER can deliver; a failed date is printed and left out."""
     import rasterio
-    import xarray as xr
-    from opera_utils.tropo import apply_tropo
     from rasterio.warp import transform_bounds
 
     with rasterio.open(height_tif) as src:
@@ -207,38 +227,100 @@ def run_era5(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, 
     weather_dir.mkdir(parents=True, exist_ok=True)
     print(f"RAiDER weather model files: {weather_dir}")
 
-    dates = sorted(times)
     # CDS limits the requests of one user that run at once
     with ThreadPoolExecutor(max_workers=max(1, min(num_workers, 4))) as pool:
-        futures = {date: pool.submit(run_raider_date, date, times[date], snwe, out_dir / "raider", weather_dir) for date in dates}
-    errors = [str(future.exception()) for future in futures.values() if future.exception()]
-    if errors:
-        raise FileNotFoundError("\n".join(errors))
+        futures = {date: pool.submit(run_raider_date, date, times[date], snwe, out_dir / "raider", weather_dir) for date in sorted(times)}
+    cubes = {}
+    for date, future in futures.items():
+        if future.exception():
+            print(f"{future.exception()}")
+        else:
+            cubes[date] = future.result()
+    return cubes
 
+
+def write_cropped_from_raider(cube: Path, path: Path) -> Path:
+    """RAiDER cube as a cropped TROPO NetCDF (total_delay on height, latitude, longitude) for apply_tropo."""
+    import xarray as xr
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with xr.open_dataset(cube) as ds:
+        total = (ds.wet + ds.hydro).sel(z=slice(None, HEIGHT_MAX)).astype("float32")
+        total = total.rename(z="height", y="latitude", x="longitude").rename("total_delay")
+        total.to_dataset().to_netcdf(path, engine="h5netcdf")
+    return path
+
+
+def run_era5(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int, missing: str) -> tuple[list[str], list[str]]:
+    """ERA5 zenith delay cubes from RAiDER at the acquisition times, then the LOS corrections.
+
+    Returns the model files and the dates without model data.
+    """
+    cubes = raider_cubes(times, height_tif, out_dir, num_workers)
+    absent = [date for date in sorted(times) if date not in cubes]
+    if absent and missing == "stop":
+        raise FileNotFoundError(f"No ERA5 data for: {' '.join(absent)}")
     cropped_dir = out_dir / "cropped"
-    cropped_dir.mkdir(exist_ok=True)
-    cropped = []
-    for date in dates:
-        with xr.open_dataset(futures[date].result()) as ds:
-            total = (ds.wet + ds.hydro).sel(z=slice(None, HEIGHT_MAX)).astype("float32")
-            total = total.rename(z="height", y="latitude", x="longitude").rename("total_delay")
-            path = cropped_dir / f"tropo_cropped_{times[date].strftime(TIME_FORMAT)}.nc"
-            total.to_dataset().to_netcdf(path, engine="h5netcdf")
-        cropped.append(path)
-
-    apply_tropo(cropped, dem_path=height_tif, incidence_angle_path=incidence_tif, output_dir=out_dir, subtract_first_date=True, num_workers=num_workers)
-    return [futures[date].result().name for date in dates]
+    cropped = {date: write_cropped_from_raider(cube, cropped_dir / f"tropo_cropped_{times[date].strftime(TIME_FORMAT)}.nc") for date, cube in cubes.items()}
+    apply_corrections(cropped, min(times), height_tif, incidence_tif, out_dir, num_workers)
+    return [cubes[date].name for date in sorted(cubes)], absent
 
 
-def check_corrections(times: dict[str, datetime], out_dir: Path) -> None:
-    """Every date after the first needs its correction file."""
+def apply_corrections(cropped: dict[str, Path], reference_date: str, height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int) -> None:
+    """LOS corrections relative to the reference date; without its model data, relative to the mean of the other dates.
+
+    The mean leaves only the reference date's own delay in the time series, not its stratified part.
+    """
+    from opera_utils.tropo import apply_tropo
+
+    if not cropped:
+        return
+    paths = [cropped[date] for date in sorted(cropped)]
+    if reference_date in cropped:
+        apply_tropo(paths, dem_path=height_tif, incidence_angle_path=incidence_tif, output_dir=out_dir, subtract_first_date=True, num_workers=num_workers)
+        return
+    apply_tropo(paths, dem_path=height_tif, incidence_angle_path=incidence_tif, output_dir=out_dir, subtract_first_date=False, num_workers=num_workers)
+    subtract_mean_delay(sorted(out_dir.glob("tropo_correction_*.tif")))
+
+
+def subtract_mean_delay(files: list[Path]) -> None:
+    """Subtract the mean of the LOS delays from each file, in place."""
+    import rasterio
+
+    if not files:
+        return
+    total, count = None, None
+    for path in files:
+        with rasterio.open(path) as src:
+            delay = src.read(1).astype(np.float64)
+        valid = np.isfinite(delay)
+        total = np.where(valid, delay, 0.0) if total is None else total + np.where(valid, delay, 0.0)
+        count = valid.astype(np.int32) if count is None else count + valid
+    mean = np.where(count > 0, total / np.maximum(count, 1), np.nan)
+    for path in files:
+        with rasterio.open(path, "r+") as dst:
+            dst.write((dst.read(1) - mean).astype(np.float32), 1)
+
+
+def check_corrections(times: dict[str, datetime], out_dir: Path, uncorrected: list[str]) -> None:
+    """Every date after the first, other than the uncorrected ones, needs its correction file."""
     dates = sorted(times)
-    missing = [d for d in dates[1:] if not (out_dir / f"tropo_correction_{times[d].strftime(TIME_FORMAT)}.tif").is_file()]
+    missing = [d for d in dates[1:] if d not in uncorrected and not (out_dir / f"tropo_correction_{times[d].strftime(TIME_FORMAT)}.tif").is_file()]
     if missing:
         raise FileNotFoundError(f"No correction written in {out_dir} for: {' '.join(missing)}")
 
 
+def missing_policy(method: str, missing: str | None) -> str:
+    """--missing default per method; era5 only fills OPERA gaps."""
+    if missing is None:
+        return "era5" if method == "opera" else "skip"
+    if missing == "era5" and method != "opera":
+        raise ValueError("--missing era5 is for --method opera")
+    return missing
+
+
 def run(inps) -> Path:
+    missing = missing_policy(inps.method, inps.missing)
     dolphin_dir = inps.dolphin_dir.expanduser().resolve()
     ts_dir = dolphin_dir / "timeseries"
     if not ts_dir.is_dir():
@@ -264,15 +346,19 @@ def run(inps) -> Path:
     print(f"Output: {out_dir}")
 
     incidence_tif = write_incidence_angle(Path(geometry_dir), out_dir / "incidence_angle.tif")
+    era5_dates: list[str] = []
     if inps.method == "opera":
-        model_files = run_opera(times, height_tif, incidence_tif, out_dir, inps.num_workers)
+        model_files, era5_dates, uncorrected = run_opera(times, height_tif, incidence_tif, out_dir, inps.num_workers, missing)
         weather_model = "HRES (OPERA L4 TROPO-ZENITH)"
     else:
-        model_files = run_era5(times, height_tif, incidence_tif, out_dir, inps.num_workers)
+        model_files, uncorrected = run_era5(times, height_tif, incidence_tif, out_dir, inps.num_workers, missing)
         weather_model = "ERA5 (RAiDER)"
-    check_corrections(times, out_dir)
+    check_corrections(times, out_dir, uncorrected)
+    if uncorrected:
+        print(f"No tropospheric correction for: {' '.join(uncorrected)}")
 
     lines = [f"method: {inps.method}", f"weather_model: {weather_model}", f"reference_date: {dates[0]}"]
+    lines += [f"era5_dates: {' '.join(era5_dates)}", f"uncorrected_dates: {' '.join(uncorrected)}"]
     lines += [f"date: {d} {times[d].strftime(TIME_FORMAT)}" for d in dates]
     lines += [f"model_file: {Path(u).name}" for u in model_files]
     (out_dir / "tropo.log").write_text("\n".join(lines) + "\n")

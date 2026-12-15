@@ -75,6 +75,7 @@ Dolphin settings are template keys. `create_isce3_runfiles.py` reads them and pu
 | `dolphin.unwrap.method` | whirlwind, snaphu, spurt, icu, phass | whirlwind | `--unwrap-method NAME` |
 | `dolphin.strides` | `Y,X` | `3,6` (30 m pixels; GSLC posting is 10 m in y, 5 m in x) | `--stride Y X` |
 | `dolphin.troposphericDelay.method` | opera, era5, no | opera | `--tropo-method NAME` |
+| `dolphin.troposphericDelay.missingDates` | era5, skip, stop | era5 (opera), skip (era5) | `--tropo-missing NAME` |
 | `dolphin.subset.lalo` | `S:N,W:E` | `minsar.aoi` | |
 
 Precedence: command line (also written into the template), then the dataset's section in `$CUSTOM_TEMPLATE_OPTIONS`, then the template default. A changed key takes effect when the run files are generated again.
@@ -90,7 +91,17 @@ The `dolphin_2_he5` step corrects the time series before it writes the he5 file.
 
 `era5` computes the zenith delay from ERA5 with RAiDER (`tools/RAiDER`, conda env `raider` from `setup/install_raider_env.bash`): `dolphin_tropo.py {DIR} --method era5` runs `calcDelays.py` once per date for a delay cube over the AOI at the acquisition time, then the same `apply_tropo`. The model files come from Copernicus CDS with `~/.cdsapirc` (about 80 s per hourly file, two per date) and are kept in `$WEATHER_DIR/RAiDER`. RAiDER serves ERA5 for dates older than 3 months; newer dates use its ERA5T model, the preliminary release of the same reanalysis. Output: `{DIR}/tropo_era5/`.
 
-The he5 name does not change; the attribute `mintpy.troposphericDelay.method` is `opera`, `era5` or `no`, and `mintpy.troposphericDelay.weatherModel` names the model. A date without model data stops the step and names the date. To change the correction of an existing product: `minsarIsce3App.bash $TE/NAME.template --dostep dolphin_2_he5 --tropo-method no`.
+The he5 name does not change; the attribute `mintpy.troposphericDelay.method` is `opera`, `era5` or `no`, and `mintpy.troposphericDelay.weatherModel` names the model. To change the correction of an existing product: `minsarIsce3App.bash $TE/NAME.template --dostep dolphin_2_he5 --tropo-method no`.
+
+Dates without model data (gaps in the OPERA archive, ERA5T not yet released) follow `dolphin.troposphericDelay.missingDates`:
+
+| Value | Dates without model data |
+|---|---|
+| `era5` | OPERA gaps are filled with ERA5 through RAiDER (`{DIR}/tropo_opera/cropped_era5/`); dates ERA5 cannot deliver stay uncorrected |
+| `skip` | stay uncorrected |
+| `stop` | the step stops and names the dates |
+
+`tropo.log` lists `era5_dates` and `uncorrected_dates`; the he5 has them as `mintpy.troposphericDelay.era5Dates` and `mintpy.troposphericDelay.uncorrectedDates`, and the run ends with `Tropospheric correction: ERA5 for ...` and `Tropospheric correction: none for ...` (also in the project `log`). Without model data for the reference date, the corrections are relative to the mean delay of the other dates, so only the reference date's own delay stays in the time series. ERA5 and HRES differ by a few mm to about 1 cm, so a filled date can carry a small model bias.
 
 The incidence angle for the projection is derived from `los_east.tif` and `los_north.tif`; `local_incidence_angle.tif` is relative to the terrain slope.
 

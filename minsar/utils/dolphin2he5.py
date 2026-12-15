@@ -218,7 +218,7 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
 
     latitude, longitude = latlon_grids(grid)
     ref_y, ref_x = _pick_ref(shape, mask, quality, ts_dir=ts_dir, stack=stack)
-    tropo_method, weather_model = "no", None
+    tropo_method, weather_model, era5_dates, uncorrected_dates = "no", None, [], []
     if inps.tropo_dir:
         tropo_dir = Path(inps.tropo_dir).expanduser().resolve()
         tropo_ref = read_reference_point(ts_dir, shape) or (ref_y, ref_x)
@@ -226,7 +226,14 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
         mask = mask & ~uncorrected
         tropo_info = read_correction_log(tropo_dir, "tropo")
         tropo_method, weather_model = tropo_info.get("method", "unknown"), tropo_info.get("weather_model")
+        era5_dates, uncorrected_dates = tropo_info.get("era5_dates", "").split(), tropo_info.get("uncorrected_dates", "").split()
+        if era5_dates:
+            weather_model = f"{weather_model}; ERA5 (RAiDER) for {len(era5_dates)} dates"
         print(f"Tropo:      {tropo_method} ({weather_model}) from {tropo_dir}, referenced at row={tropo_ref[0]} col={tropo_ref[1]}, {int(uncorrected.sum())} pixels without correction masked")
+        if era5_dates:
+            print(f"Tropo ERA5: {' '.join(era5_dates)}")
+        if uncorrected_dates:
+            print(f"Tropo none: {' '.join(uncorrected_dates)}")
     iono_method = "no"
     if inps.iono_dir:
         iono_dir = Path(inps.iono_dir).expanduser().resolve()
@@ -253,6 +260,10 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
     metadata["mintpy.ionosphericDelay.method"] = iono_method
     if weather_model:
         metadata["mintpy.troposphericDelay.weatherModel"] = weather_model
+    if era5_dates:
+        metadata["mintpy.troposphericDelay.era5Dates"] = ",".join(era5_dates)
+    if uncorrected_dates:
+        metadata["mintpy.troposphericDelay.uncorrectedDates"] = ",".join(uncorrected_dates)
     # Write .he5 next to the GeoTIFF timeseries inputs (dolphin/timeseries/).
     return _write_he5(
         inps, ts_dir, stack, date_list, grid, quality, mask, latitude, longitude, metadata, suffix, vmin, vmin_sim, bperp=None

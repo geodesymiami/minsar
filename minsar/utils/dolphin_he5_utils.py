@@ -939,14 +939,14 @@ def read_reference_point(ts_dir: Path, shape: tuple[int, int]) -> tuple[int, int
 
 
 def read_correction_log(correction_dir: Path, kind: str) -> dict:
-    """method, weather_model and reference_date written by dolphin_tropo.py (kind tropo) or dolphin_iono.py (kind iono)."""
+    """method, weather_model, reference_date, era5_dates and uncorrected_dates written by dolphin_tropo.py (kind tropo) or dolphin_iono.py (kind iono)."""
     log = correction_dir / f"{kind}.log"
     if not log.is_file():
         raise FileNotFoundError(f"Missing {log} (run dolphin_{kind}.py first)")
     info = {}
     for line in log.read_text().splitlines():
         key, _, value = line.partition(":")
-        if key in ("method", "weather_model", "reference_date"):
+        if key in ("method", "weather_model", "reference_date", "era5_dates", "uncorrected_dates"):
             info[key] = value.strip()
     return info
 
@@ -954,8 +954,8 @@ def read_correction_log(correction_dir: Path, kind: str) -> dict:
 def subtract_corrections(stack: np.ndarray, date_list, correction_dir: Path, ref_yx: tuple[int, int], kind: str):
     """Subtract the corrections of dolphin_tropo.py or dolphin_iono.py, re-referenced to ref_yx, from the displacement stack.
 
-    Zero stays zero (dolphin nodata). Returns (stack, uncorrected) where uncorrected marks pixels
-    with data but no correction on some date.
+    Zero stays zero (dolphin nodata). Dates in the log's uncorrected_dates stay as they are.
+    Returns (stack, uncorrected) where uncorrected marks pixels with data but no correction on some corrected date.
     """
     dates = [d.decode("utf-8") if isinstance(d, (bytes, np.bytes_)) else str(d) for d in date_list]
     info = read_correction_log(correction_dir, kind)
@@ -966,7 +966,8 @@ def subtract_corrections(stack: np.ndarray, date_list, correction_dir: Path, ref
         matches = sorted(correction_dir.glob(f"{kind}_correction_{date}*.tif"))
         if matches:
             files[date] = matches[0]
-    missing = [d for d in dates[1:] if d not in files]
+    without_model_data = set(info.get("uncorrected_dates", "").split())
+    missing = [d for d in dates[1:] if d not in files and d not in without_model_data]
     if missing:
         raise FileNotFoundError(f"No {kind} correction in {correction_dir} for: {' '.join(missing)}")
 
@@ -974,6 +975,8 @@ def subtract_corrections(stack: np.ndarray, date_list, correction_dir: Path, ref
     corrected = stack.astype(np.float32, copy=True)
     uncorrected = np.zeros(stack.shape[1:], dtype=bool)
     for index, date in enumerate(dates[1:], start=1):
+        if date not in files:
+            continue
         with rasterio.open(files[date]) as src:
             correction = src.read(1).astype(np.float32)
             nodata = src.nodata

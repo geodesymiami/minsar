@@ -373,6 +373,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--link-project-dir",
         "--unwrap-method",
         "--tropo-method",
+        "--tropo-missing",
         "--iono-method",
         "--download",
         "--parallel",

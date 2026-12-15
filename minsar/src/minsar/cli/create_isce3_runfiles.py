@@ -70,6 +70,7 @@ PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")
 IONO_METHODS = ("gunw", "no")
 DOWNLOAD_EXTENTS = ("aoi", "frame")
 DEFAULT_DOWNLOAD_PARALLEL = 32
+TROPO_MISSING_CHOICES = ("era5", "skip", "stop")
 SWEETS_CONFIG = "sweets_config.yaml"
 DATA_TYPE_ALIASES = {
     "safe": "safe",
@@ -154,6 +155,7 @@ ARGV_FIX_KW = {
         "--from-dolphin-dir",
         "--unwrap-method",
         "--tropo-method",
+        "--tropo-missing",
         "--iono-method",
         "--download",
         "--parallel",
@@ -970,6 +972,7 @@ def _he5_command(
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
     tropo_method: str | None = None,
+    tropo_missing: str | None = None,
     iono_method: str | None = None,
 ) -> str:
     """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py and dolphin_iono.py when a method is set.
@@ -983,7 +986,8 @@ def _he5_command(
     he5 = f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}"
     corrections = []
     if tropo_method and tropo_method != "no":
-        corrections.append(f"dolphin_tropo.py {dolphin_dir} --method {tropo_method}")
+        missing = f" --missing {tropo_missing}" if tropo_missing in TROPO_MISSING_CHOICES else ""
+        corrections.append(f"dolphin_tropo.py {dolphin_dir} --method {tropo_method}{missing}")
         he5 += f" --tropo-dir {dolphin_dir}/tropo_{tropo_method}"
     if iono_method and iono_method != "no":
         corrections.append(f"dolphin_iono.py {dolphin_dir} --method {iono_method}")
@@ -1538,6 +1542,7 @@ def create_parser() -> argparse.ArgumentParser:
         help="source DIR for YAML comparison and interferogram/unwrapped inputs (default: dolphin)",
     )
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
+    parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for era5)")
     parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)")
     parser.add_argument("--download", dest="download_extent", metavar="EXTENT", help="NISAR GSLC download: aoi or frame (Default: minsar.download, auto for aoi)")
     parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
@@ -1602,6 +1607,20 @@ def _normalize_choice(value: object, choices: tuple[str, ...], what: str) -> str
         return choices[0]
     if token not in choices:
         raise ValueError(f"unknown {what} {value!r} (choices: {', '.join(choices)})")
+    return token
+
+
+def _tropo_missing(value: object, tropo_method: str) -> str | None:
+    """Handling of dates without tropo model data; auto is era5 for opera and skip for era5."""
+    if tropo_method == "no":
+        return None
+    token = str(value if value is not None else "").strip().strip("'\"").lower()
+    if token in {"", "auto", "none"}:
+        return "era5" if tropo_method == "opera" else "skip"
+    if token not in TROPO_MISSING_CHOICES:
+        raise ValueError(f"unknown --tropo-missing {value!r} (choices: {', '.join(TROPO_MISSING_CHOICES)})")
+    if token == "era5" and tropo_method != "opera":
+        raise ValueError("--tropo-missing era5 is for --tropo-method opera")
     return token
 
 
@@ -1805,6 +1824,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "crop": crop,
         "unwrap_method": normalize_unwrap_method(options.get("dolphin.unwrap.method", "auto")),
         "tropo_method": normalize_tropo_method(options.get("dolphin.troposphericDelay.method", "auto")),
+        "tropo_missing": options.get("dolphin.troposphericDelay.missingDates", "auto"),
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
         "download_extent": options.get("minsar.download", "auto"),
         "download_parallel": options.get("minsar.downloadParallel", "auto"),
@@ -2057,6 +2077,7 @@ def _create_files(
             dolphin_config=getattr(args, "dolphin_config_preset", DEFAULT_DOLPHIN_CONFIG),
             unwrap_method=getattr(args, "unwrap_method", None),
             tropo_method=getattr(args, "tropo_method", None),
+            tropo_missing=getattr(args, "tropo_missing", None),
             iono_method=getattr(args, "iono_method", None),
             download_extent=getattr(args, "download_extent", None) or "aoi",
             download_parallel=getattr(args, "download_parallel", None) or DEFAULT_DOWNLOAD_PARALLEL,
@@ -2199,6 +2220,7 @@ def _print_plan(
     unwrap_method: str | None = None,
     dolphin_config: str | None = None,
     tropo_method: str | None = None,
+    tropo_missing: str | None = None,
     iono_method: str | None = None,
     download_extent: str | None = None,
     download_parallel: int | None = None,
@@ -2235,7 +2257,7 @@ def _print_plan(
     if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and unwrap_method:
         _out(f"Unwrap method: {unwrap_method}")
     if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and tropo_method:
-        _out(f"Tropospheric correction: {tropo_method}")
+        _out(f"Tropospheric correction: {tropo_method}" + (f", missing dates: {tropo_missing}" if tropo_method != "no" and tropo_missing else ""))
     if workflow == "gslc":
         _out(f"Ionospheric correction: {iono_method}")
         _out(f"Download: {download_extent}, {download_parallel} at once")
@@ -2403,6 +2425,7 @@ def _sweets_stage_bodies(
     dolphin_config: str = DEFAULT_DOLPHIN_CONFIG,
     unwrap_method: str | None = None,
     tropo_method: str | None = None,
+    tropo_missing: str | None = None,
     iono_method: str | None = None,
     download_extent: str = "aoi",
     download_parallel: int = DEFAULT_DOWNLOAD_PARALLEL,
@@ -2431,6 +2454,7 @@ def _sweets_stage_bodies(
             dolphin_config=dolphin_config,
             unwrap_method=unwrap_method,
             tropo_method=tropo_method,
+            tropo_missing=tropo_missing,
             iono_method=iono_method,
             download_extent=download_extent,
             download_parallel=download_parallel,
@@ -2444,6 +2468,7 @@ def _sweets_stage_bodies(
             dolphin_config=dolphin_config,
             unwrap_method=unwrap_method,
             tropo_method=tropo_method,
+            tropo_missing=tropo_missing,
         ),
         isce3_steps.dolphin_he5_plot_commands(dolphin_dir),
     )
@@ -2652,6 +2677,7 @@ def _gslc_stage_bodies(
     dolphin_config: str,
     unwrap_method: str | None,
     tropo_method: str | None,
+    tropo_missing: str | None,
     iono_method: str | None,
     download_extent: str,
     download_parallel: int,
@@ -2677,6 +2703,7 @@ def _gslc_stage_bodies(
         dolphin_config=dolphin_config,
         unwrap_method=unwrap_method,
         tropo_method=tropo_method,
+        tropo_missing=tropo_missing,
         iono_method=iono_method,
     )
     he5 = isce3_steps.he5_run_body(f"{geometry}\n{he5_cmd}", isce3_steps.dolphin_he5_plot_commands(dolphin_dir, he5_glob))
@@ -3210,6 +3237,7 @@ def main(iargs: list[str] | None = None) -> int:
                 passthrough = ["--unwrap-options.unwrap-method", args.unwrap_method.upper(), *passthrough]
                 extra_flags = passthrough_cli_flags(passthrough)
             args.tropo_method = normalize_tropo_method(args.tropo_method or context.get("tropo_method") or "auto")
+            args.tropo_missing = _tropo_missing(args.tropo_missing or context.get("tropo_missing"), args.tropo_method)
             if strides_cli is None and context.get("strides"):
                 strides_cli = context["strides"]
                 args.strides_yx = strides_cli
@@ -3329,6 +3357,7 @@ def main(iargs: list[str] | None = None) -> int:
             unwrap_method=getattr(args, "unwrap_method", None),
             dolphin_config=args.dolphin_config_preset if args.dolphin_mode != "opera" else None,
             tropo_method=getattr(args, "tropo_method", None),
+            tropo_missing=getattr(args, "tropo_missing", None),
             iono_method=getattr(args, "iono_method", None),
             download_extent=getattr(args, "download_extent", None),
             download_parallel=getattr(args, "download_parallel", None),

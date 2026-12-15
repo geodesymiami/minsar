@@ -827,6 +827,23 @@ report_failed_step() {
     echo "$(date +"%Y%m%d:%H-%M") Error: step ${current_step} failed${err_file:+ (${err_file#"$work_dir"/})}" >> "$work_dir/log"
 }
 
+# Dates whose tropospheric correction is ERA5 or none (dolphin_tropo.py tropo.log), printed and added to the project log
+report_tropo_gaps() {
+    local tropo_dir log_file era5_dates uncorrected_dates line
+    tropo_dir="$(grep -ho -- '--tropo-dir [^ ]*' "$run_dir"/run_*_dolphin_2_he5 2>/dev/null | awk 'NR == 1 {print $2}')"
+    [[ -n "$tropo_dir" ]] || return 0
+    [[ "$tropo_dir" == /* ]] || tropo_dir="$work_dir/$tropo_dir"
+    log_file="$tropo_dir/tropo.log"
+    [[ -f "$log_file" ]] || return 0
+    era5_dates="$(awk -F': *' '$1 == "era5_dates" {print $2}' "$log_file")"
+    uncorrected_dates="$(awk -F': *' '$1 == "uncorrected_dates" {print $2}' "$log_file")"
+    for line in "${era5_dates:+Tropospheric correction: ERA5 for $era5_dates}" "${uncorrected_dates:+Tropospheric correction: none for $uncorrected_dates}"; do
+        [[ -n "$line" ]] || continue
+        echo "$line"
+        echo "$(date +"%Y%m%d:%H-%M") $line" >> "$work_dir/log"
+    done
+}
+
 current_step=""
 resource_record_dir=""
 record_failed_run() {
@@ -878,3 +895,7 @@ for ((index = start_index; index <= end_index; index++)); do
         check_step_outputs "$ingest_step_start_epoch" "${files[@]}"
     fi
 done
+
+if [[ "$dry_run" != "true" ]] && printf '%s\n' "${stage_names[@]:start_index:end_index-start_index+1}" | grep -qx dolphin_2_he5; then
+    report_tropo_gaps
+fi

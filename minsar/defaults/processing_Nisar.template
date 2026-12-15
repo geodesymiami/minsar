@@ -36,6 +36,7 @@ dolphin.unwrap.method                = whirlwind  #[whirlwind / snaphu / spurt /
 dolphin.strides                      = 6,6        #[Y,X], 30 m pixels from the 5 x 5 m GSLC posting of 40 MHz data
 dolphin.halfWindow                   = 12,12      #[Y,X], phase-linking half-window, 120 m as the Sentinel-1 standard
 dolphin.troposphericDelay.method     = opera      #[opera / era5 / no], auto for opera (OPERA TROPO, ECMWF HRES); era5 through RAiDER
+dolphin.troposphericDelay.missingDates = auto  #[era5 / skip / stop], auto for era5 (opera) or skip (era5); dates without model data: era5 fills OPERA gaps, the rest stay uncorrected
 dolphin.ionosphericDelay.method      = auto       #[gunw / no], auto for gunw (ionosphere phase screens of the GUNW products)
 dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
 ######################################################

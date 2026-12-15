@@ -76,6 +76,7 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 | `dolphin.strides` | `6,6` | 30 m pixels from the 5 x 5 m posting of 40 MHz data; the run stops when the strides do not give square pixels |
 | `dolphin.halfWindow` | `12,12` | phase-linking half-window, 120 m |
 | `dolphin.troposphericDelay.method` | `opera` | as Sentinel-1 |
+| `dolphin.troposphericDelay.missingDates` | `era5` | OPERA gaps filled with ERA5, the rest uncorrected (as Sentinel-1) |
 | `dolphin.ionosphericDelay.method` | `gunw` | `gunw` or `no` (`--iono-method`) |
 
 - Frequency A, HH. The wavelength is read from the GSLC.
