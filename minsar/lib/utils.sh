@@ -635,20 +635,12 @@ minsar_single_node_dispatch() {
     local single_node=0
     local walltime=""
     local queue=""
-    local name=""
     local datasets=0
     local command=("$app")
     local arg
     local NODE_WHERE="" NODE_QUEUE=""
 
     if [[ "${JOB_SUBMISSION_SCHEME:-}" == "singleJob_singleNode" ]]; then single_node=1; fi
-    if [[ "${1-}" == *.template ]]; then
-        name="$(basename "$1" .template)"
-    elif [[ "${1-}" == *:*,* || "${1-}" == POLYGON* ]]; then
-        name="${2-}"
-    else
-        name="$(basename "${1-}" .template)"
-    fi
     while [[ $# -gt 0 ]]; do
         arg="$1"
         case "$arg" in
@@ -675,9 +667,9 @@ minsar_single_node_dispatch() {
     export JOB_SUBMISSION_SCHEME=singleJob_singleNode
     if [[ "$NODE_WHERE" != "login_node" ]]; then return 0; fi
 
-    local job_file="${app%.*}.job"
-    if [[ "$app" == minsarIsce3App.bash ]]; then job_file="minsarIsce3.job"; fi
-    local submit=(submit_single_node_job.py "${app%.*}_${name}" --job-file "$job_file" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
+    local job_name="${app%.*}"
+    if [[ "$app" == minsarIsce3App.bash ]]; then job_name="minsarIsce3"; fi
+    local submit=(submit_single_node_job.py "$job_name" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
     if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
     if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
     "${submit[@]}" -- "${command[@]}"

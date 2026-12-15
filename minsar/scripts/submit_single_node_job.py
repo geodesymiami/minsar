@@ -12,17 +12,16 @@ import sys
 from pathlib import Path
 
 EXAMPLES = """Examples:
-  submit_single_node_job.py minsarApp_GalapagosSenD128 --job-file minsarApp.job --walltime-row minsarApp_singleNode --queue pvc -- minsarApp.bash $TE/GalapagosSenD128.template --single-node
+  submit_single_node_job.py minsarApp --walltime-row minsarApp_singleNode --queue pvc -- minsarApp.bash $TE/GalapagosSenD128.template --single-node
   submit_single_node_job.py run_minsar_GalapagosSenD128 --walltime-row minsarApp_singleNode --datasets 2 --dry-run -- run_minsar.bash GalapagosSenD128 GalapagosSenA106
   submit_single_node_job.py minsarIsce3App_qqdGalapagos --walltime-row minsarIsce3App_singleNode --walltime 24:00:00 -- minsarIsce3App.bash $TE/qqdGalapagos.template
 """
 
 
 def create_parser() -> argparse.ArgumentParser:
-    usage = "%(prog)s [-h] NAME --walltime-row ROW [--job-file FILE] [--walltime T] [--datasets N] [--queue QUEUE] [--workdir DIR] [--dry-run] -- COMMAND ..."
+    usage = "%(prog)s [-h] NAME --walltime-row ROW [--walltime T] [--datasets N] [--queue QUEUE] [--workdir DIR] [--dry-run] -- COMMAND ..."
     parser = argparse.ArgumentParser(usage=usage, description="Submit COMMAND as one job on one node.", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("name", metavar="NAME", help="SLURM job name, also the stem of the .o/.e files")
-    parser.add_argument("--job-file", metavar="FILE", help="job file name in the current directory (Default: NAME.job)")
+    parser.add_argument("name", metavar="NAME", help="SLURM job name; the job file is NAME.job in the current directory")
     parser.add_argument("--walltime-row", metavar="ROW", required=True, help="row of job_defaults.cfg with the default walltime")
     parser.add_argument("--walltime", metavar="T", help="walltime HH:MM[:SS] (Default: c_walltime of ROW times N)")
     parser.add_argument("--datasets", metavar="N", type=int, default=1, help="number of datasets the default walltime is multiplied by (Default: 1)")
@@ -124,7 +123,7 @@ def main(argv: list[str]) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    job_file = cwd / (args.job_file or f"{args.name}.job")
+    job_file = cwd / f"{args.name}.job"
     if args.dry_run:
         print(f"Would submit {job_file}:\n{text}", end="")
         return 0
