@@ -17,6 +17,7 @@ from minsar.utils.system_utils import are_we_on_slurm_system
 
 EXAMPLE = """Examples:
   node_resources.py
+  NODE_SHARE=0.5 node_resources.py
   node_resources.py --shell
   node_resources.py --get queue
 """
@@ -39,13 +40,27 @@ def _meminfo_mb() -> int:
     return 0
 
 
+def _shared(info: dict[str, object]) -> dict[str, object]:
+    """Cores and memory scaled by NODE_SHARE (0-1], so runs that share a node size their steps for their part of it."""
+    value = os.environ.get("NODE_SHARE", "1")
+    try:
+        share = float(value)
+    except ValueError:
+        share = 0.0
+    if not 0 < share <= 1:
+        raise SystemExit(f"NODE_SHARE must be above 0 and at most 1: {value}")
+    info["cores"] = max(1, int(int(info["cores"]) * share))
+    info["memory_mb"] = int(int(info["memory_mb"]) * share)
+    return info
+
+
 def node_resources() -> dict[str, object]:
     """host, where (compute_node, login_node or no_slurm), queue, cores, memory_mb and the job on the node."""
     host = os.uname().nodename.split(".")[0]
     slurm = are_we_on_slurm_system()
     info: dict[str, object] = {"host": host, "where": slurm or "no_slurm", "queue": "", "cores": os.cpu_count() or 1, "memory_mb": _meminfo_mb(), "job_id": "", "job_walltime": "", "job_time_left": ""}
     if slurm != "compute_node":
-        return info
+        return _shared(info)
     node = _run(["scontrol", "show", "node", host]) if shutil.which("scontrol") else ""
     cores = re.search(r"CPUTot=(\d+)", node)
     memory = re.search(r"RealMemory=(\d+)", node)
@@ -61,7 +76,7 @@ def node_resources() -> dict[str, object]:
         info["queue"], info["job_id"], info["job_walltime"], info["job_time_left"] = fields
     elif partitions:
         info["queue"] = partitions.group(1).split(",")[0]
-    return info
+    return _shared(info)
 
 
 def create_parser() -> argparse.ArgumentParser:

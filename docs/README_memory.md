@@ -96,6 +96,8 @@ run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue pvc --single-node
 
 **Sizing.** A run inside the submitted job and a run after ssh to a node use the same code, so they are equally fast. On a compute node the cores, the memory and the queue are read from the node (`node_resources.py`: `scontrol show node`, the queue from the job on the node), not from `queues.cfg` or `--queue`. Each step still gets a job file, which is not submitted: it holds `LAUNCHER_PPN` and `OMP_NUM_THREADS` of the step. The local runner (`run_workflow.bash`, `run_isce3_workflow.bash`) runs that many tasks at once and starts the next task as soon as one ends. `--max-parallel` (`RUN_WORKFLOW_MAX_PARALLEL`) is an upper limit for ISCE2 and replaces the value for ISCE3.
 
+**Several runs on one node.** `NODE_SHARE=0.65` (above 0, at most 1) makes a run size its steps for that share of the cores and memory; give the runs shares that add up to 1, e.g. `NODE_SHARE=0.65 minsarApp.bash $TE/a.template` and `NODE_SHARE=0.35 minsarApp.bash $TE/b.template`. Without it each run sizes for the whole node.
+
 | | Unit of the memory | Depends on |
 |---|---|---|
 | ISCE2 steps on SLCs (`memory_grid = full`) | bursts | number of bursts |
