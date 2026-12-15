@@ -2,14 +2,11 @@
 # If  the data are in $TESTDATA_ISCE, run using
 # minsarApp.bash /work2/05861/tg851601/stampede2/code/rsmas_insar/samples/unittestGalapagosSenD128.template --miaplpy --start dem
 ######################################################
-cleanopt                        = 0   # [ 0 / 1 / 2 / 3 / 4]   0,1: none 2: keep merged,geom_master,SLC 3: keep MINTPY 4: everything
 asf.platform                    = SENTINEL-1A,SENTINEL-1B
 asf.relativeOrbit               = 128
 asf.startDate                   = 20160601
 asf.endDate                     = 20160831
-
 ######################################################
-
 topsStack.subswath              = auto
 topsStack.numConnections        = 3    # comment
 topsStack.azimuthLooks          = 5    # comment
@@ -19,9 +16,7 @@ topsStack.unwMethod             = snaphu  # comment
 topsStack.unwMethod             = whirlwind  # [snaphu icu whirlwind], auto for whirlwind
 topsStack.coregistration        = NESD  # [NESD geometry], auto for NESD
 topsStack.slcDir                = $TESTDATA_ISCE/unittestGalapagosSenDT128/SLC
-
 ######################################################
-
 mintpy.load.autoPath             = yes
 mintpy.compute.cluster           = local #[local / slurm / pbs / lsf / none], auto for none, cluster type
 mintpy.compute.numWorker         = 6 #[int > 1 / all], auto for 4 (local) or 40 (non-local), num of workers
@@ -33,22 +28,19 @@ mintpy.save.hdfEos5              = yes   #[yes / update / no], auto for no, save
 mintpy.save.hdfEos5.update       = yes   #[yes / no], auto for no, put XXXXXXXX as endDate in output filename
 mintpy.save.hdfEos5.subset       = yes   #[yes / no], auto for no, put XXXXXXXX as endDate in output filename
 mintpy.save.kmz                  = yes  #[yes / no], auto for yes, save geocoded velocity to Google Earth KMZ file
-
 ######################################################
-
 miaplpy.load.processor               = isce  
 miaplpy.load.autoPath                = yes
 miaplpy.multiprocessing.numProcessor = 40
+minsar.aoi                           = -0.86:-0.81,-91.19:-91.13    #[S:N,W:E], area downloaded and processed
 miaplpy.subset.lalo                  = -0.86:-0.81,-91.19:-91.13    #[31.5:32.5,130.5:131.0 / no], auto for no
 miaplpy.interferograms.networkType   = single_reference     # [single_reference, sequential, combine, list] default: single_reference
 miaplpy.unwrap.method                = whirlwind         # [snaphu / whirlwind] auto for snaphu
-minsar.miaplpyDir.addition           = SN              #[name / lalo / no ]  auto for no (miaply_$name_startDate_endDate)) 
-minsar.insarmaps_dataset             = DS
-
 mintpy.networkInversion.minTempCoh   = 0.55     # auto for 0.5
 miaplpy.timeseries.minTempCoh        = 0.55     # auto for 0.5
 minsar.product.suffix                = auto  #[auto / no / coherenceThreshold / TAG] auto for no extra suffix
 ######################################################
+minsar.miaplpyDir.addition           = SN              #[name / lalo / no ]  auto for no (miaply_$name_startDate_endDate)) 
 minsar.mintpyDir.addition            = date  #[name / date / lalo / auto] auto for mintpy (mintpy_$name_startDate_endDate)
 minsar.insarmaps_flag                = True
 minsar.upload_flag                   = True
