@@ -33,7 +33,7 @@ mintpy.topographicResidual.excludeDate = no   # [20070321 / txtFile / no], auto 
 ######################################################
 miaplpy.load.autoPath                 = yes   # [yes / no], auto for no, use pre-defined auto path
 miaplpy.load.processor               = isce
-miaplpy.multiprocessing.numProcessor = 40
+miaplpy.multiprocessing.numProcessor = all   # [int / all], all for the cores of the node
 miaplpy.inversion.rangeWindow        = 24   # range window size for searching SHPs, auto for 15
 miaplpy.inversion.azimuthWindow      = 7    # azimuth window size for searching SHPs, auto for 15
 miaplpy.inversion.patchSize          = 150  # patch size (n*n) to divide the image for parallel processing, auto for 200

@@ -58,6 +58,15 @@ RUN_FILES = {'load_data': 'run_01_miaplpy_load_data',
              'invert_network': 'run_08_miaplpy_invert_network',
              'timeseries_correction': 'run_09_mintpy_timeseries_correction'}
 
+MAX_WORKERS_PER_TASK = 48          # numProcessor = all: larger tasks hold more patches each
+
+
+def all_cores_workers(num_cores, num_patches):
+    """Phase-linking workers per task for numProcessor = all: the cores split evenly into tasks of at most
+    MAX_WORKERS_PER_TASK workers, but no more workers than patches."""
+    tasks_per_node = math.ceil(num_cores / MAX_WORKERS_PER_TASK)
+    return max(1, min(num_cores // tasks_per_node, num_patches))
+
 ##########################################################################
 
 
@@ -160,8 +169,10 @@ class miaplpyTimeSeriesAnalysis(TimeSeriesAnalysis):
         if self.text_cmd in [None, 'None']:
             self.text_cmd = ''
 
-        self.num_workers = int(self.template['miaplpy.multiprocessing.numProcessor'])
-        if not self.write_job:
+        num_processor = str(self.template['miaplpy.multiprocessing.numProcessor'])
+        self.all_cores = num_processor.lower() == 'all'
+        self.num_workers = None if self.all_cores else int(num_processor)
+        if not self.write_job and not self.all_cores:
             num_cpu = os.cpu_count()
             if self.num_workers > num_cpu:
                 self.num_workers = num_cpu
@@ -297,6 +308,11 @@ class miaplpyTimeSeriesAnalysis(TimeSeriesAnalysis):
         num_length_patch = math.ceil(self.metadata['LENGTH'] / int(self.template['miaplpy.inversion.patchSize']))
         num_width_patch = math.ceil(self.metadata['WIDTH'] / int(self.template['miaplpy.inversion.patchSize']))
         num_patches = num_length_patch * num_width_patch
+
+        if self.all_cores:
+            num_cores = job_obj.number_of_cores_per_node if job_obj is not None else os.cpu_count()
+            self.num_workers = all_cores_workers(num_cores, num_patches)
+            print('numProcessor = all: {} workers per task ({} cores, {} patches)'.format(self.num_workers, num_cores, num_patches))
 
         number_of_nodes = math.ceil(num_patches / self.num_workers)
         num_bursts = int(self.template['miaplpy.inversion.patchSize'])**2 // 40000
