@@ -672,16 +672,19 @@ minsar_single_node_dispatch() {
     local submit=(submit_single_node_job.py "$job_name" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
     if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
     if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
-    # minsarApp.bash / minsarIsce3App.bash on a template: the command goes to the project log now, not again in the job
-    local project_log=""
+    # minsarApp.bash / minsarIsce3App.bash on a template: job file, .o/.e and the command in the log go to the
+    # project directory now; the job does not log the command again
+    local project_dir=""
     if [[ "$app" == minsarApp.bash || "$app" == minsarIsce3App.bash ]] && [[ "${command[1]-}" == *.template ]]; then
-        project_log="$SCRATCHDIR/$(basename "${command[1]}" .template)/log"
+        project_dir="$SCRATCHDIR/$(basename "${command[1]}" .template)"
+        command[1]="$(cd "$(dirname "${command[1]}")" && pwd)/$(basename "${command[1]}")"
         command=(env MINSAR_COMMAND_LOGGED=1 "${command[@]}")
+        mkdir -p "$project_dir"
     fi
     local return_code=0
-    "${submit[@]}" -- "${command[@]}" || return_code=$?
-    if [[ -n "$project_log" && "$return_code" == 0 ]]; then
-        mkdir -p "$(dirname "$project_log")"
+    (if [[ -n "$project_dir" ]]; then cd "$project_dir"; fi; "${submit[@]}" -- "${command[@]}") || return_code=$?
+    if [[ -n "$project_dir" && "$return_code" == 0 ]]; then
+        local project_log="$project_dir/log"
         local shown=("${command[@]:2}")
         shown[1]="${shown[1]/#${TEMPLATES:-\/nonexistent}/\$TE}"
         shown[1]="${shown[1]/#${SAMPLESDIR:-\/nonexistent}/\$SAMPLESDIR}"
