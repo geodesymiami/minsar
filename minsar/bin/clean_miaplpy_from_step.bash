@@ -137,7 +137,9 @@ clean_step_2() {
 
 clean_step_3() {
     echo "--- step 3 (concatenate_patches) ---"
-    execute_removal "rm -rf '${MIAPLPY_DIR}/inverted'"
+    # PATCHES/ is the step-2 input of concatenate_patches
+    execute_removal "rm -f '${MIAPLPY_DIR}/maskPS.h5' '${MIAPLPY_DIR}/inverted/phase_series.h5'"
+    execute_removal "rm -f '${MIAPLPY_DIR}/inverted/'{amp_dipersion_index,top_eigenvalues,tempCoh_average,tempCoh_full}{,.hdr,.vrt,.xml,.aux.xml}"
     clean_run_logs 3
 }
 
