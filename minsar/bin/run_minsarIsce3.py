@@ -279,7 +279,6 @@ def main(argv: list[str]) -> int:
     scratch = Path(os.environ["SCRATCHDIR"])
     node = node_resources()
     LOG_FILES[:] = sorted({(Path(os.environ["TE"]) / "log").resolve(), Path.cwd().resolve() / "log"})
-    os.environ["MINSAR_PARENT_LOG"] = "1"    # minsarIsce3App.bash leaves the command line to these logs
     try:
         plans = plan_isce3(rest)
         if node["where"] == "login_node":

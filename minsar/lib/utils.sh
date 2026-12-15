@@ -672,8 +672,22 @@ minsar_single_node_dispatch() {
     local submit=(submit_single_node_job.py "$job_name" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
     if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
     if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
-    "${submit[@]}" -- "${command[@]}"
-    exit $?
+    # minsarApp.bash / minsarIsce3App.bash on a template: the command goes to the project log now, not again in the job
+    local project_log=""
+    if [[ "$app" == minsarApp.bash || "$app" == minsarIsce3App.bash ]] && [[ "${command[1]-}" == *.template ]]; then
+        project_log="$SCRATCHDIR/$(basename "${command[1]}" .template)/log"
+        command=(env MINSAR_COMMAND_LOGGED=1 "${command[@]}")
+    fi
+    local return_code=0
+    "${submit[@]}" -- "${command[@]}" || return_code=$?
+    if [[ -n "$project_log" && "$return_code" == 0 ]]; then
+        mkdir -p "$(dirname "$project_log")"
+        local shown=("${command[@]:2}")
+        shown[1]="${shown[1]/#${TEMPLATES:-\/nonexistent}/\$TE}"
+        shown[1]="${shown[1]/#${SAMPLESDIR:-\/nonexistent}/\$SAMPLESDIR}"
+        printf '%s\n%s * %s\n' "#############################################################################################" "$(date +"%Y%m%d:%H-%M")" "${shown[*]}" >> "$project_log"
+    fi
+    exit "$return_code"
 }
 
 # True when we should wrap a script-style run as one SLURM .job (HPC login, not already in a job).

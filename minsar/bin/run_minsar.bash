@@ -55,8 +55,6 @@ MINSAR_SINGLE_NODE_DATASETS="$(grep -vc -- " --stack " <<< "$plan_out" || true)"
 
 LOGS=("$TE/log")
 [[ "$(cd "$TE" && pwd -P)" == "$(pwd -P)" ]] || LOGS+=("$(pwd -P)/log")
-# minsarApp.bash and minsarapp_aoi_entry.py leave the command line to this script's logs
-export MINSAR_PARENT_LOG=1
 log() { printf '%s\n' "$@" | tee -a "${LOGS[@]}"; }
 timestamp="$(date +"%Y%m%d:%H-%M")"
 log "#############################################################################################" "$timestamp * $SCRIPT_NAME $*"

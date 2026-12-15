@@ -167,14 +167,17 @@ elif [[ $template_file_dir == $SAMPLESDIR ]]; then
 else
     template_print_name="$template_file"
 fi
-echo "#############################################################################################" | tee -a "${WORK_DIR}"/log
+# A --single-node submission has already logged the command
+log_target="${WORK_DIR}/log"
+[[ -z "${MINSAR_COMMAND_LOGGED:-}" ]] || log_target=/dev/null
+echo "#############################################################################################" | tee -a "$log_target"
 # AOI runs re-exec with the template path. Log the command the user typed.
 if [[ -n "${cli_command_aoi:-}" ]]; then
     log_invocation="$cli_command_aoi"
 else
     log_invocation="$SCRIPT_NAME $template_print_name ${@:2}"
 fi
-echo "$(date +"%Y%m%d:%H-%M") * $log_invocation" | tee -a "${WORK_DIR}"/log
+echo "$(date +"%Y%m%d:%H-%M") * $log_invocation" | tee -a "$log_target"
 cli_command=$(echo "$SCRIPT_NAME $template_print_name ${@:2}")
 
 #Switches

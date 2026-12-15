@@ -34,7 +34,6 @@ import os
 import re
 import shlex
 import sys
-from datetime import datetime
 from pathlib import Path
 
 
@@ -434,11 +433,6 @@ def run() -> None:
             file=sys.stderr,
         )
         sys.exit(1)
-    if not os.environ.get("MINSAR_PARENT_LOG"):
-        timestamp = datetime.now().strftime("%Y%m%d:%H-%M")
-        with open(tdir / "log", "a", encoding="utf-8") as f:
-            f.write("#############################################################################################\n")
-            f.write(f"{timestamp} * {app_name} {' '.join(raw)}\n")
 
     ct_list, rest, _ns = partition_aoi_bridge_argv(fixed, isce3=isce3)
     if isce3:

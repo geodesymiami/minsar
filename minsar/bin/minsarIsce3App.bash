@@ -600,7 +600,6 @@ cli_template_options=()
 original_args=("$@")
 cli_command_aoi="${MINSAR_CLI_COMMAND_AOI:-}"
 unset MINSAR_CLI_COMMAND_AOI
-invoke_dir="$(pwd -P)"
 export MINSAR_RUN_START_EPOCH="${MINSAR_RUN_START_EPOCH:-$(date +%s)}"
 
 if [[ "${1-}" != "-h" && "${1-}" != "--help" ]]; then
@@ -830,9 +829,8 @@ if [[ "$app_start" == "dolphin_wrapped" && "$explicit_dolphin_dir" != true && "$
 fi
 
 enter_work_dir
-if [[ "$(pwd -P)" != "$invoke_dir" && -z "${MINSAR_PARENT_LOG:-}" ]]; then
-    log_app_command "$invoke_dir" "$work_dir"
-else
+# A --single-node submission has already logged the command
+if [[ -z "${MINSAR_COMMAND_LOGGED:-}" ]]; then
     log_app_command "$work_dir"
 fi
 
@@ -864,7 +862,7 @@ fi
 if [[ "$work_dir" != "${SCRATCHDIR}/${project}" ]]; then
     enter_work_dir
     link_project_dir
-    log_app_command --file-only "$work_dir"
+    [[ -n "${MINSAR_COMMAND_LOGGED:-}" ]] || log_app_command --file-only "$work_dir"
 fi
 if [[ "$dry_run" == true ]]; then
     build_run_step_args
@@ -884,10 +882,6 @@ run_args=()
 build_run_step_args
 run_args+=("${run_step_args[@]}")
 echo "Running: run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}"
-if [[ -n "${MINSAR_PARENT_LOG:-}" ]]; then
-    write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$work_dir"
-else
-    write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$invoke_dir" "$work_dir"
-fi
+write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$work_dir"
 "$RUNNER" "$ISCE3_RUN_DIR_NAME" "${run_args[@]}"
 print_insarmaps_log_summary_if_ingested
