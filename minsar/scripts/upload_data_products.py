@@ -151,7 +151,7 @@ def _is_isce3_upload(inps):
 def _append_isce3_project_logs(scp_list, work_dir):
     """Add project-root log sidecars for rsync to Jetstream project dir."""
     _ensure_insarmaps_log(work_dir)
-    for log_name in ("upload.log", "insarmaps.log", "log"):
+    for log_name in ("upload.log", "insarmaps.log"):
         path = os.path.join(work_dir, log_name)
         if os.path.isfile(path):
             pattern = f"/{log_name}"
