@@ -331,15 +331,8 @@ build_run_step_args() {
     run_step_args=()
     if [[ -n "$app_dostep" ]]; then
         run_step_args+=(--dostep "$app_dostep")
-    elif [[ -n "$app_start" ]]; then
-        run_step_args+=(--start "$app_start")
-        if [[ -n "$app_end" ]]; then
-            run_step_args+=(--end "$app_end")
-        else
-            run_step_args+=(--end "$(resolve_app_end)")
-        fi
     else
-        run_step_args+=(--start download --end upload)
+        run_step_args+=(--start "${app_start:-download}" --end "${app_end:-$(resolve_app_end)}")
     fi
 }
 
@@ -360,13 +353,8 @@ PY
         [[ "$line" == yes ]]
         return
     fi
-    if [[ -n "$app_start" ]]; then
-        effective_start="$app_start"
-        effective_end="${app_end:-$(resolve_app_end)}"
-    else
-        effective_start="download"
-        effective_end="upload"
-    fi
+    effective_start="${app_start:-download}"
+    effective_end="${app_end:-$(resolve_app_end)}"
     line="$(PYTHONPATH="$MINSAR_HOME" python3 - "$final_data_type" "${final_dolphin_mode:-single-run}" "$effective_start" "$effective_end" <<'PY'
 import sys
 from minsar.utils.isce3_steps import selected_stage_names, _workflow_key

@@ -317,6 +317,8 @@ do
             shift
             ;;
         --miaplpy-step)
+            miaplpy_flag=1
+            miaplpy_start_cli_flag=1
             miaplpy_startstep="$2"
             miaplpy_stopstep="$2"
             shift
