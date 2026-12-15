@@ -16,7 +16,7 @@ A dataset whose AOI lies inside the AOI of an earlier dataset of the same orbit 
 
 --single-node runs all datasets in one job on one node: given on a login node, the command is submitted as that job. On a compute node the datasets run there.
 
-A log line for this command, for each minsarApp.bash command and for the result of each dataset is appended to \$TE/log.
+A log line for this command, for each minsarApp.bash command and for the result of each dataset is appended to \$TE/log and to log in the current directory (once if that is \$TE).
 
 options:
   -h, --help             show this help
@@ -53,12 +53,13 @@ plan_out="$(python3 "$planner" plan "$@")"
 source "${SCRIPT_DIR}/../lib/utils.sh" > /dev/null
 MINSAR_SINGLE_NODE_DATASETS="$(grep -vc -- " --stack " <<< "$plan_out" || true)" minsar_single_node_dispatch run_minsar.bash minsarApp_singleNode "$@"
 
-LOG="$TE/log"
+LOGS=("$TE/log")
+[[ "$(cd "$TE" && pwd -P)" == "$(pwd -P)" ]] || LOGS+=("$(pwd -P)/log")
+# minsarApp.bash and minsarapp_aoi_entry.py leave the command line to this script's logs
+export MINSAR_PARENT_LOG=1
+log() { printf '%s\n' "$@" | tee -a "${LOGS[@]}"; }
 timestamp="$(date +"%Y%m%d:%H-%M")"
-{
-    echo "#############################################################################################"
-    echo "$timestamp * $SCRIPT_NAME $*"
-} | tee -a "$LOG"
+log "#############################################################################################" "$timestamp * $SCRIPT_NAME $*"
 
 mapfile -t commands <<< "$plan_out"
 if [[ ${#commands[@]} -eq 0 ]]; then
@@ -90,7 +91,7 @@ if [[ "$overlap_downloads" == 1 ]]; then
         for cmd in "${commands[@]}"; do
             [[ "$cmd" == *" --stack "* ]] && continue
             dataset="$(dataset_of "$cmd")"
-            echo "$(date +"%Y%m%d:%H-%M") * $cmd --dostep download" >> "$LOG"
+            log "$(date +"%Y%m%d:%H-%M") * $cmd --dostep download" > /dev/null
             status=0
             eval "$cmd --dostep download" > "$DOWNLOAD_DIR/$dataset.log" 2>&1 || status=$?
             echo "$status" > "$DOWNLOAD_DIR/$dataset.status"
@@ -113,15 +114,15 @@ for cmd in "${commands[@]}"; do
         done
         status="$(cat "$DOWNLOAD_DIR/$dataset.status" 2>/dev/null || echo 1)"
         if [[ "$status" -ne 0 ]]; then
-            echo "$(date +"%Y%m%d:%H-%M") * $dataset: download failed, exit code $status, see $DOWNLOAD_DIR/$dataset.log" | tee -a "$LOG"
+            log "$(date +"%Y%m%d:%H-%M") * $dataset: download failed, exit code $status, see $DOWNLOAD_DIR/$dataset.log"
             exit "$status"
         fi
         cmd="$(sed -E 's/ --sleep(=| +)[^ ]+//' <<< "$cmd") --start preprocess"
     fi
-    echo "$timestamp * $cmd" | tee -a "$LOG"
+    log "$timestamp * $cmd"
     eval "$cmd" || status=$?
     record="$(ls -t "$SCRATCHDIR/$dataset"/*/pic/walltimes_memory.log "$SCRATCHDIR/$dataset"/*/*/pic/walltimes_memory.log 2>/dev/null | head -n 1 || true)"
-    echo "$(date +"%Y%m%d:%H-%M") * $dataset: start $start, exit code $status, ${record:-no walltimes_memory.log}" | tee -a "$LOG"
+    log "$(date +"%Y%m%d:%H-%M") * $dataset: start $start, exit code $status, ${record:-no walltimes_memory.log}"
     [[ "$status" -eq 0 ]] || exit "$status"
 done
 if [[ "$overlap_downloads" == 1 ]]; then rm -rf "$DOWNLOAD_DIR"; fi

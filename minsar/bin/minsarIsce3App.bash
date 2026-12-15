@@ -45,6 +45,7 @@ options:
   --dolphin-dir DIR     work directory (Default: dolphin)
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
+  --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for era5)
   --iono-method NAME    NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)
   --download EXTENT     NISAR GSLC download: aoi (AOI rows and columns only) or frame (Default: minsar.download, auto for aoi)
   --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 32)
@@ -93,7 +94,7 @@ die() {
 
 is_consume_one() {
     case "$1" in
-        --data-type|--platform|--flight-dir|--track|--stack|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--tropo-method|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
+        --data-type|--platform|--flight-dir|--track|--stack|--relativeOrbit|--frame-id|--queue|--long-queue|--config|--half-window-preset|--burst-count-method|--dolphin-dir|--from-dolphin-dir|--link-project-dir|--unwrap-method|--tropo-method|--tropo-missing|--ministack-size|--dolphin-mode|--dolphin-config|--reference-method|--backend)
             return 0
             ;;
     esac
@@ -550,7 +551,6 @@ log_app_command() {
         seen+=("$real")
         echo "$banner" >> "${real}/log"
         echo "$line" >> "${real}/log"
-        printf '%s\n' "$line" > "${real}/minsar_log"
     done
 }
 
@@ -708,6 +708,12 @@ while [[ $# -gt 0 ]]; do
             gen_args+=("$1" "$2")
             shift 2
             ;;
+        --tropo-missing)
+            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
+            cli_template_options+=("dolphin.troposphericDelay.missingDates" "$2")
+            gen_args+=("$1" "$2")
+            shift 2
+            ;;
         --iono-method)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
             cli_template_options+=("dolphin.ionosphericDelay.method" "$2")
@@ -824,7 +830,7 @@ if [[ "$app_start" == "dolphin_wrapped" && "$explicit_dolphin_dir" != true && "$
 fi
 
 enter_work_dir
-if [[ "$(pwd -P)" != "$invoke_dir" ]]; then
+if [[ "$(pwd -P)" != "$invoke_dir" && -z "${MINSAR_PARENT_LOG:-}" ]]; then
     log_app_command "$invoke_dir" "$work_dir"
 else
     log_app_command "$work_dir"
@@ -878,6 +884,10 @@ run_args=()
 build_run_step_args
 run_args+=("${run_step_args[@]}")
 echo "Running: run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}"
-write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$invoke_dir" "$work_dir"
+if [[ -n "${MINSAR_PARENT_LOG:-}" ]]; then
+    write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$work_dir"
+else
+    write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$invoke_dir" "$work_dir"
+fi
 "$RUNNER" "$ISCE3_RUN_DIR_NAME" "${run_args[@]}"
 print_insarmaps_log_summary_if_ingested

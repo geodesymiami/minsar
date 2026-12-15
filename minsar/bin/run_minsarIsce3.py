@@ -41,6 +41,16 @@ _children: set[subprocess.Popen] = set()
 _children_lock = threading.Lock()
 
 
+LOG_FILES: list[Path] = []
+
+
+def append_log(text: str) -> None:
+    """Append to $TE/log and to log in the directory this command was run from (once if that is $TE)."""
+    for path in LOG_FILES:
+        with open(path, "a") as log:
+            log.write(text)
+
+
 def say(text: str) -> None:
     with _print_lock:
         print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}", flush=True)
@@ -132,8 +142,7 @@ def prepare(dataset: Dataset, scratch: Path, queue: str | None) -> bool:
         return True
     cmd = dataset.command + (["--queue", queue] if queue else []) + ["--no-run"]
     say(f"{dataset.name}: {shlex.join(cmd)}")
-    with open(Path(os.environ["TE"]) / "log", "a") as log:
-        log.write(f"{datetime.now():%Y%m%d:%H-%M} * {shlex.join(cmd)}\n")
+    append_log(f"{datetime.now():%Y%m%d:%H-%M} * {shlex.join(cmd)}\n")
     start = time.time()
     rc, output = run_logged(cmd, scratch, None)
     projects = re.findall(r"^Project:\s*(?:\$SCRATCHDIR/)?(\S+)", output, re.MULTILINE)
@@ -230,8 +239,7 @@ def print_summary(datasets: list[Dataset]) -> None:
         status = f"FAILED at {dataset.failed}" if dataset.failed else "ok"
         print(f"{dataset.name}: {status}, total {total:.1f}: " + ", ".join(parts))
         records = sorted(dataset.project_dir.glob("*/pic/walltimes_memory.log"), key=lambda path: path.stat().st_mtime)
-        with open(Path(os.environ["TE"]) / "log", "a") as log:
-            log.write(f"{datetime.now():%Y%m%d:%H-%M} * {dataset.name}: {status}, {total:.1f} min, {records[-1] if records else 'no walltimes_memory.log'}\n")
+        append_log(f"{datetime.now():%Y%m%d:%H-%M} * {dataset.name}: {status}, {total:.1f} min, {records[-1] if records else 'no walltimes_memory.log'}\n")
     sys.stdout.flush()
 
 
@@ -270,10 +278,10 @@ def main(argv: list[str]) -> int:
 
     scratch = Path(os.environ["SCRATCHDIR"])
     node = node_resources()
+    LOG_FILES[:] = sorted({(Path(os.environ["TE"]) / "log").resolve(), Path.cwd().resolve() / "log"})
+    os.environ["MINSAR_PARENT_LOG"] = "1"    # minsarIsce3App.bash leaves the command line to these logs
     try:
         plans = plan_isce3(rest)
-        with open(Path(os.environ["TE"]) / "log", "a") as log:
-            log.write("#" * 93 + f"\n{datetime.now():%Y%m%d:%H-%M} * run_minsarIsce3.py {shlex.join(argv)}\n")
         if node["where"] == "login_node":
             if not (own.single_node or os.environ.get("JOB_SUBMISSION_SCHEME") == SINGLE_NODE_SCHEME):
                 raise ValueError("on a login node: use --single-node")
@@ -285,6 +293,7 @@ def main(argv: list[str]) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    append_log("#" * 93 + f"\n{datetime.now():%Y%m%d:%H-%M} * run_minsarIsce3.py {shlex.join(argv)}\n")
     datasets = [Dataset(plan, scratch) for plan in plans]
     os.environ["JOB_SUBMISSION_SCHEME"] = SINGLE_NODE_SCHEME    # job files of the steps are sized for this node
     os.environ.setdefault("MINSAR_RUN_START_EPOCH", str(int(time.time())))    # Total line of walltimes_memory.log

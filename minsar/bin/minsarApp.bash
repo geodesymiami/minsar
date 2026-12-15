@@ -168,7 +168,6 @@ else
     template_print_name="$template_file"
 fi
 echo "#############################################################################################" | tee -a "${WORK_DIR}"/log
-echo "# $("${MINSAR_HOME}/minsar/scripts/minsar_version.bash" --one-line 2>/dev/null || echo "minsar unknown")" >> "${WORK_DIR}"/log
 # AOI runs re-exec with the template path. Log the command the user typed.
 if [[ -n "${cli_command_aoi:-}" ]]; then
     log_invocation="$cli_command_aoi"

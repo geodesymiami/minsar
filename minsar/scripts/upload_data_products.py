@@ -102,26 +102,16 @@ def _is_dolphin_dir(path):
     return base == "dolphin" or base.startswith("dolphin_")
 
 
-def _ensure_minsar_log(work_dir):
-    """Ensure project minsar_log exists (last minsarIsce3App command line)."""
-    src = os.path.join(work_dir, "minsar_log")
-    if os.path.isfile(src):
-        return src
-    log_path = os.path.join(work_dir, "log")
-    if os.path.isfile(log_path):
-        with open(log_path, encoding="utf-8", errors="replace") as fh:
-            matches = [ln for ln in fh if "minsarIsce3App" in ln]
-        if matches:
-            with open(src, "w", encoding="utf-8") as fh:
-                fh.write(matches[-1].rstrip("\n") + "\n")
-    return src if os.path.isfile(src) else None
-
-
 def _copy_minsar_log_to_pic(pic_dir, work_dir):
-    """Copy project minsar_log into pic/ for Jetstream gallery."""
-    src = _ensure_minsar_log(work_dir)
-    if src:
-        shutil.copy2(src, os.path.join(pic_dir, "minsar_log"))
+    """Write the last minsarIsce3App command of the project log to pic/minsar_log for the Jetstream gallery."""
+    log_path = os.path.join(work_dir, "log")
+    if not os.path.isfile(log_path):
+        return
+    with open(log_path, encoding="utf-8", errors="replace") as fh:
+        matches = [ln for ln in fh if "minsarIsce3App" in ln]
+    if matches:
+        with open(os.path.join(pic_dir, "minsar_log"), "w", encoding="utf-8") as fh:
+            fh.write(matches[-1].rstrip("\n") + "\n")
 
 
 def _ensure_insarmaps_log(work_dir):
@@ -160,9 +150,8 @@ def _is_isce3_upload(inps):
 
 def _append_isce3_project_logs(scp_list, work_dir):
     """Add project-root log sidecars for rsync to Jetstream project dir."""
-    _ensure_minsar_log(work_dir)
     _ensure_insarmaps_log(work_dir)
-    for log_name in ("upload.log", "insarmaps.log", "minsar_log"):
+    for log_name in ("upload.log", "insarmaps.log", "log"):
         path = os.path.join(work_dir, log_name)
         if os.path.isfile(path):
             pattern = f"/{log_name}"
