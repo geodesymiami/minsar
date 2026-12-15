@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Submit one job on one node that runs a whole command (job scheme singleJob_singleNode).
 
-The job file is written to $SCRATCHDIR. Its walltime is the c_walltime of ROW in job_defaults.cfg
+The job file and the job's .o/.e files are written to the current directory. Its walltime is the c_walltime of ROW in job_defaults.cfg
 times the number of datasets, or --walltime; never more than MAX_WALLTIME of the queue.
 """
 import argparse
@@ -12,21 +12,22 @@ import sys
 from pathlib import Path
 
 EXAMPLES = """Examples:
-  submit_single_node_job.py minsarApp_GalapagosSenD128 --walltime-row minsarApp_singleNode --queue pvc -- minsarApp.bash $TE/GalapagosSenD128.template --single-node
+  submit_single_node_job.py minsarApp_GalapagosSenD128 --job-file minsarApp.job --walltime-row minsarApp_singleNode --queue pvc -- minsarApp.bash $TE/GalapagosSenD128.template --single-node
   submit_single_node_job.py run_minsar_GalapagosSenD128 --walltime-row minsarApp_singleNode --datasets 2 --dry-run -- run_minsar.bash GalapagosSenD128 GalapagosSenA106
   submit_single_node_job.py minsarIsce3App_qqdGalapagos --walltime-row minsarIsce3App_singleNode --walltime 24:00:00 -- minsarIsce3App.bash $TE/qqdGalapagos.template
 """
 
 
 def create_parser() -> argparse.ArgumentParser:
-    usage = "%(prog)s [-h] NAME --walltime-row ROW [--walltime T] [--datasets N] [--queue QUEUE] [--workdir DIR] [--dry-run] -- COMMAND ..."
+    usage = "%(prog)s [-h] NAME --walltime-row ROW [--job-file FILE] [--walltime T] [--datasets N] [--queue QUEUE] [--workdir DIR] [--dry-run] -- COMMAND ..."
     parser = argparse.ArgumentParser(usage=usage, description="Submit COMMAND as one job on one node.", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("name", metavar="NAME", help="job name; the job file is $SCRATCHDIR/NAME.job")
+    parser.add_argument("name", metavar="NAME", help="SLURM job name, also the stem of the .o/.e files")
+    parser.add_argument("--job-file", metavar="FILE", help="job file name in the current directory (Default: NAME.job)")
     parser.add_argument("--walltime-row", metavar="ROW", required=True, help="row of job_defaults.cfg with the default walltime")
     parser.add_argument("--walltime", metavar="T", help="walltime HH:MM[:SS] (Default: c_walltime of ROW times N)")
     parser.add_argument("--datasets", metavar="N", type=int, default=1, help="number of datasets the default walltime is multiplied by (Default: 1)")
     parser.add_argument("--queue", metavar="QUEUE", help="SLURM queue (Default: $QUEUENAME)")
-    parser.add_argument("--workdir", metavar="DIR", type=Path, help="directory the job starts in (Default: $SCRATCHDIR)")
+    parser.add_argument("--workdir", metavar="DIR", type=Path, help="directory the job starts in (Default: current directory)")
     parser.add_argument("--dry-run", action="store_true", help="print the job file, do not submit")
     return parser
 
@@ -86,7 +87,7 @@ def job_walltime(row_name: str, datasets: int, walltime: str | None, max_walltim
     return hms(wanted)
 
 
-def job_text(name: str, command: list[str], queue: str, walltime: str, workdir: Path, scratch: Path) -> str:
+def job_text(name: str, command: list[str], queue: str, walltime: str, workdir: Path, log_dir: Path) -> str:
     row = queue_row(queue)
     account = os.environ.get("JOBSCHEDULER_PROJECTNAME", "")
     if not account:
@@ -97,8 +98,8 @@ def job_text(name: str, command: list[str], queue: str, walltime: str, workdir: 
         f"#SBATCH -A {account}\n"
         "#SBATCH -N 1\n"
         f"#SBATCH -n {row['CPUS_PER_NODE']}\n"
-        f"#SBATCH -o {scratch}/{name}_%J.o\n"
-        f"#SBATCH -e {scratch}/{name}_%J.e\n"
+        f"#SBATCH -o {log_dir}/{name}_%J.o\n"
+        f"#SBATCH -e {log_dir}/{name}_%J.e\n"
         f"#SBATCH -p {queue}\n"
         f"#SBATCH -t {walltime}\n"
         f"cd {shlex.quote(str(workdir))}\n"
@@ -116,14 +117,14 @@ def main(argv: list[str]) -> int:
         queue = args.queue or os.environ.get("QUEUENAME", "")
         if not queue:
             raise ValueError("no queue: give --queue or set QUEUENAME")
-        scratch = Path(os.environ["SCRATCHDIR"])
+        cwd = Path.cwd()
         walltime = job_walltime(args.walltime_row, args.datasets, args.walltime, queue_row(queue)["MAX_WALLTIME"])
-        text = job_text(args.name, command, queue, walltime, args.workdir or scratch, scratch)
+        text = job_text(args.name, command, queue, walltime, (args.workdir or cwd).resolve(), cwd)
     except (ValueError, KeyError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 
-    job_file = scratch / f"{args.name}.job"
+    job_file = cwd / (args.job_file or f"{args.name}.job")
     if args.dry_run:
         print(f"Would submit {job_file}:\n{text}", end="")
         return 0
