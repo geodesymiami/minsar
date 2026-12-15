@@ -90,6 +90,7 @@ When famelung (user `tg851601`) asks for a processing report:
 - Make the images with insarmaps (`bin/insarmaps_screenshot.py`). Put each image and its insarmaps URL into the report.
 - Start with a `Summary` section (1-3 sentences), followed by a short `Conclusion` section.
 - End with a `Detailed conclusions` section: what each run showed, how the runs compare, open questions.
+- When a report compares runs of the same dataset, use the same color scale in all its insarmaps images.
 - Show the commands that were run, with no comments between them; the differences in the arguments speak for themselves. Put a one-sentence summary of how the commands differ right before them.
 
 ## Code style
