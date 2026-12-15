@@ -77,8 +77,8 @@ in one round. NCalif D169 frame 2800, full-size WBD granules of 56.7 GiB, each f
 2. **At 32 the streams slow each other down.** Most ran at exactly 37 MiB/s, together about
    1180 MiB/s, which is close to 10 Gbit/s. That suggests a limit of the node's connection, reached with
    about 22 streams of 53 MiB/s. Not confirmed.
-3. **A few slow streams set the total time:** 1 of 8, 2 of 16 and at least 8 of 32 ran at less than
-   about half the normal rate. Without them 8 and 16 frames would have taken about 35 to 50 min.
+3. **A few slow streams set the total time:** 1 of 8, 2 of 16 and 7 of 32 ran at less than
+   half the median rate. Without them 8 and 16 frames would have taken about 30 and 45 min.
 4. **The 110-125 MiB/s cap of compute nodes found in November did not appear.** Those jobs ran on
    c454/c455 nodes, these on pvc nodes; whether the node type is the reason was not tested.
 
