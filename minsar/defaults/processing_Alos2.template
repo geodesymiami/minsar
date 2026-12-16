@@ -5,7 +5,7 @@ asf.platform                         = ALOS2  #[ALOS2 / ALOS-2], download and st
 asf.relativeOrbit                    = 0  #[int], filled from coverage for the AOI
 asf.startDate                        = 20150208  #[YYYYMMDD], auto for no start limit; earlier ScanSAR has no burst overlap with later dates
 asf.endDate                          = auto  #[YYYYMMDD], auto for today
-asf.parallel                         = 6  #[int], auto for 6, parallel download queries
+asf.parallel                         = 32  #[int], auto for 6, parallel download queries
 #asf.excludeSeason                    = 1015-0615  # MMDD-MMDD, exclude data between Oct 15 and June 15
 #asf.beamMode                         = SM3  #[SM1 / SM2 / SM3 / WD1 / ...], omit to search all beam modes
 ######################################################
