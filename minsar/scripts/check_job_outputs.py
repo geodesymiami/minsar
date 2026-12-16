@@ -13,6 +13,8 @@ from pathlib import Path
 from natsort import natsorted
 
 PAIRS_MISREG_JOB_MARKER = "_pairs_misreg_"
+# alosStack steps that write psfilt progress or blank lines to *.e
+ALOS2_STEPS_WITH_PROGRESS_LINES = ('diff_look_filt', 'ion_correct_filt', 'ion_subband', 'resample_common_grid', 'mosaic_interferogram')
 # argparse usage errors: the command never ran (e.g. geocode.py -bbox with a negative latitude, FA 11/2026)
 ARGPARSE_ERROR_STRINGS = [
     'error: argument',
@@ -176,7 +178,7 @@ def main(iargs=None):
        # preprocess *.e files
        if 'filter_coherence' in job_name or 'run_09_igram' in job_name or 'miaplpy_generate_ifgram' in job_name:               # run_09_igram is for stripmap
            putils.remove_line_counter_lines_from_error_files(run_file=job_name)
-       if 'diff_look_filt' in job_name or 'ion_correct_filt' in job_name:
+       if any(step in job_name for step in ALOS2_STEPS_WITH_PROGRESS_LINES):
            putils.remove_filter_progress_lines_from_error_files(run_file=job_name)
        if 'smallbaseline_wrapper' in job_name or 'miaplpy_invert_network' in job_name or 'mintpy_timeseries_correction' in job_name:   # dask errors
            putils.remove_dask_error_lines_from_error_files(run_file=job_name)

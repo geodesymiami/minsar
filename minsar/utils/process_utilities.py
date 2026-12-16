@@ -1106,7 +1106,8 @@ def remove_processing_line_from_error_files(run_file):
 def remove_filter_progress_lines_from_error_files(run_file):
     """Drop psfilt header, progress and blank lines from *.e files (alos2Stack filt.py)."""
 
-    noise = re.compile(r"^\s*$|^\*\*\* Weighted power spectrum interferogram filter|^#lines in the interferogram file:|^\s*progress:\s*\d+%\s*$")
+    # the header can follow the progress on the same line
+    noise = re.compile(r"^\s*(progress:\s*\d+%)?\s*(\*\*\* Weighted power spectrum interferogram filter.*|#lines in the interferogram file:.*)?$")
     error_files = natsorted(glob.glob(run_file + '*.e*'))
     for item in error_files:
         with open(item, 'r') as f:
