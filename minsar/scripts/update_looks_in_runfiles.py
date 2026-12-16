@@ -86,9 +86,9 @@ def set_looks_in_alos2_text(text, looks, looks1, old):
 
 
 def alos2_looks_files(work_dir, first_step):
-    """Run files and task scripts of the steps from first_step on (no job, log or output files)."""
+    """Run files, their launcher files (run_NN_name_N, the ones executed) and task scripts from first_step on (no job, log or output files)."""
     run_dir = work_dir / "run_files"
-    paths = [path for path in sorted(run_dir.glob("run_[0-9][0-9]_*")) if re.fullmatch(r"run_\d\d_[A-Za-z_]+?", path.name)]
+    paths = [path for path in sorted(run_dir.glob("run_[0-9][0-9]_*")) if re.fullmatch(r"run_\d\d_[A-Za-z_]+?(_\d+)?", path.name)]
     paths += sorted((run_dir / "tasks").glob("run_[0-9][0-9]_*.bash"))
     return [path for path in paths if path.is_file() and int(path.name.split("_")[1]) >= first_step]
 
