@@ -26,7 +26,7 @@ import subprocess
 import threading
 import time
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
 
 TIMING_FILE = 'download_timing.txt'
@@ -34,6 +34,7 @@ ARCHIVE_DIR = 'ARCHIVED_FILES'
 PROGRESS_INTERVAL = 60        # seconds between lines in X.download.log
 CHUNK_SIZE = 1024 * 1024
 MAX_ATTEMPTS = 3
+DEFAULT_PARALLEL_UNPACK = 8   # unpacking is limited by the disk: more at once is not faster
 # download_timing.txt columns after the granule name: (header, width); note is free text and comes last
 TIMING_COLUMNS = [('status', 11), ('download_s', 10), ('GB', 6), ('MB/s', 6), ('unpack_s', 8), ('tries', 5)]
 MB = 1024 * 1024
@@ -316,33 +317,41 @@ def run_post_command(post_cmd, directory, name, stop_event, timing):
     return ok
 
 
-def process_granule(product, directory, post_cmd, session_factory, stop_event, timing):
-    """Take one granule as far as it can go. Returns 'done', 'failed' or 'interrupted'."""
+def download_granule(product, directory, session_factory, stop_event, timing):
+    """Download one granule. Returns 'done', 'post' (complete, not unpacked), 'failed' or 'interrupted'."""
     name, url, expected = product_name_url_bytes(product)
     try:
         state, _ = classify(directory, name, expected)
-        if state == 'done':
-            return 'done'
-        if state in ('download', 'resume'):
-            session = session_factory()
-            for attempt in range(1, MAX_ATTEMPTS + 1):
-                if stop_event.is_set():
-                    raise Interrupted()
-                if download_once(session, url, directory, name, expected, stop_event, timing, attempt):
-                    break
-                if stop_event.wait(10):
-                    raise Interrupted()
-            else:
-                print(f'FAILED download: {name}', flush=True)
-                return 'failed'
-            print(f'{_now()} downloaded: {name}', flush=True)
-        if post_cmd:
+        if state in ('done', 'post'):
+            return state
+        session = session_factory()
+        for attempt in range(1, MAX_ATTEMPTS + 1):
             if stop_event.is_set():
                 raise Interrupted()
-            if not run_post_command(post_cmd, directory, name, stop_event, timing):
-                print(f'FAILED post-download command: {name}', flush=True)
-                return 'failed'
-            print(f'{_now()} unpacked: {name}', flush=True)
+            if download_once(session, url, directory, name, expected, stop_event, timing, attempt):
+                print(f'{_now()} downloaded: {name}', flush=True)
+                return 'post'
+            if stop_event.wait(10):
+                raise Interrupted()
+        print(f'FAILED download: {name}', flush=True)
+        return 'failed'
+    except Interrupted:
+        return 'interrupted'
+    except Exception as e:
+        print(f'FAILED {name}: {type(e).__name__}: {e}', flush=True)
+        return 'failed'
+
+
+def unpack_granule(product, directory, post_cmd, stop_event, timing):
+    """Run post_cmd on one downloaded granule. Returns 'done', 'failed' or 'interrupted'."""
+    name = product_name_url_bytes(product)[0]
+    try:
+        if stop_event.is_set():
+            raise Interrupted()
+        if not run_post_command(post_cmd, directory, name, stop_event, timing):
+            print(f'FAILED post-download command: {name}', flush=True)
+            return 'failed'
+        print(f'{_now()} unpacked: {name}', flush=True)
         return 'done'
     except Interrupted:
         return 'interrupted'
@@ -384,9 +393,10 @@ def _print_summary(products, results, timing):
     print(f'Timing of every attempt: {timing.path}', flush=True)
 
 
-def run_pipeline(products, directory, post_cmd, parallel, session_factory):
+def run_pipeline(products, directory, post_cmd, parallel, session_factory, parallel_unpack=DEFAULT_PARALLEL_UNPACK):
     """
-    Download every product and run post_cmd on each as soon as it is complete.
+    Download every product (parallel at once) and run post_cmd on each complete one (parallel_unpack at once).
+    The two have separate slots, so that an unpack does not hold up the next download.
     Returns the number of granules that are not finished (0 = all done).
     """
     directory = os.path.abspath(directory)
@@ -407,15 +417,22 @@ def run_pipeline(products, directory, post_cmd, parallel, session_factory):
         for sig in (signal.SIGTERM, signal.SIGINT):
             old_handlers[sig] = signal.signal(sig, handler)
     try:
-        with ThreadPoolExecutor(max_workers=max(int(parallel), 1)) as pool:
-            futures = [pool.submit(process_granule, p, directory, post_cmd, session_factory, stop_event, timing)
-                       for p in products]
-            while not all(f.done() for f in futures):
-                time.sleep(0.5)
-                if stop_event.is_set():
-                    for f in futures:
-                        f.cancel()
-            results = ['interrupted' if f.cancelled() else f.result() for f in futures]
+        with ThreadPoolExecutor(max_workers=max(int(parallel), 1)) as download_pool, \
+                ThreadPoolExecutor(max_workers=max(int(parallel_unpack), 1)) as unpack_pool:
+            downloads = {download_pool.submit(download_granule, p, directory, session_factory, stop_event, timing): i
+                         for i, p in enumerate(products)}
+            results = ['interrupted'] * len(products)
+            unpacks = {}
+            for future in as_completed(downloads):
+                i = downloads[future]
+                results[i] = future.result()
+                if results[i] == 'post':
+                    if post_cmd:
+                        unpacks[i] = unpack_pool.submit(unpack_granule, products[i], directory, post_cmd, stop_event, timing)
+                    else:
+                        results[i] = 'done'
+            for i, future in unpacks.items():
+                results[i] = future.result()
     finally:
         for sig, old in old_handlers.items():
             signal.signal(sig, old)

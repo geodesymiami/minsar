@@ -94,9 +94,11 @@ frames at other times.
   skipped and partial ones are resumed.
 - Expect about 5.5 minutes per granule overall for download plus unpack: about 1.5 hours
   for a year of 16–18 granules.
-- The six parallel unpack processes are the only real load on the shared login node.
-  If that becomes a problem, lower `--parallel` to 3 or 4; the download rate drops in
-  proportion, to about 160–215 MiB/s, which is still above what a compute node reaches.
+- Downloads and unpacks have separate slots (`--parallel`, `--parallel-unpack`, default 8), so an unpack
+  does not hold up the next download. Unpacking is limited by the disk, at about 1 to 1.5 frames per minute
+  whether 8, 16 or 32 run at once.
+- The unpack processes are the only real load on the shared login node.
+  If that becomes a problem, lower `--parallel-unpack` to 3 or 4.
 
 ## If it has to run as a job
 

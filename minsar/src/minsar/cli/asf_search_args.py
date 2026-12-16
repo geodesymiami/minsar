@@ -66,6 +66,7 @@ def create_parser(iargs=None, namespace=None):
                              '(ALOS-2: one frame per date instead of every frame that touches the AOI)')
     parser.add_argument('--platform', nargs='?', default='S1', metavar='SENTINEL1, ALOS2, NISAR', help='Platform to search')
     parser.add_argument('--parallel', type=int, default=6, help='Number of parallel downloads (Default: 6)')
+    parser.add_argument('--parallel-unpack', type=int, default=8, metavar='N', help='Number of --post-download-cmd run at once (Default: 8)')
     parser.add_argument('--print', dest='print', action='store_true', help='Print the whole search results')
     parser.add_argument('--download', action='store_true', help='Download the data')
     parser.add_argument('--dir', metavar='FOLDER', help='Specify path to download the data, if not specified, the data will be downloaded in SCRATCHDIR directory')
@@ -403,7 +404,8 @@ def main(iargs=None, namespace=None):
             return result_list
         if inps.post_download_cmd or inps.timing:
             from minsar.utils.granule_pipeline import run_pipeline
-            unfinished = run_pipeline(result_list, inps.dir, inps.post_download_cmd, inps.parallel, asf.ASFSession)
+            unfinished = run_pipeline(result_list, inps.dir, inps.post_download_cmd, inps.parallel, asf.ASFSession,
+                                      parallel_unpack=inps.parallel_unpack)
             if unfinished:
                 raise SystemExit(1)
             print("Done")
