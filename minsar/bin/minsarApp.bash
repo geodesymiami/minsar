@@ -62,6 +62,7 @@ helptext="                                                                      
    --miaplpy.subset.lalo S:N,W:E  MiaplPy area; default: mintpy.subset.lalo, else minsar.aoi \n\
    --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
                          (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
+   --isce-stop N         last ISCE step, without MintPy. ALOS-2 default: the step before geocode; give the geocode step number to run it \n\
    --suffix [TAG | auto]   pass --suffix to ingest_insarmaps (bare --suffix: auto from minTempCoh) \n\
                                                                                  \n\
    --mintpy              use smallbaselineApp.py for time series [default]       \n\
@@ -1111,6 +1112,10 @@ if [[ $ifgram_flag == "1" ]]; then
     else
        if platform_is_alos2 "$platform_str" && [[ "$isce_stop_cli_flag" != "1" && -f "$WORK_DIR/run_files_list" ]] && [[ "$no_mintpy_cli_flag" != "1" || "$isce_start" -gt "$alos2_partial_isce_run_stop" ]]; then
            isce_stop=$(wc -l < "$WORK_DIR/run_files_list" | tr -d ' ')
+           # MintPy reads the radar-coordinate files, not the *.geo files of the geocode step
+           if [[ "$(tail -n 1 "$WORK_DIR/run_files_list")" == *_geocode && "$isce_start" -lt "$isce_stop" ]]; then
+               isce_stop=$((isce_stop - 1))
+           fi
        fi
        # run files of a stack update have fewer steps than those of a new stack
        if [[ $platform_str == *"SENTINEL-1"* && -f "$WORK_DIR/run_files_list" ]] && ! grep -q "unpack_topo_reference" "$WORK_DIR/run_files_list"; then
