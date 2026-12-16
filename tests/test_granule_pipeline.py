@@ -208,7 +208,7 @@ class GranulePipelineTest(unittest.TestCase):
         session = FakeSession(self.content)
         response = FakeResponse(200, self.content, 'https://cdn.example/x', stop_after=40000, stop_event=stop)
         session.get = lambda *a, **k: response
-        result = gp.process_granule(self.product, self.dir, self.post, lambda: session, stop, timing)
+        result = gp.download_granule(self.product, self.dir, lambda: session, stop, timing)
         self.assertEqual(result, 'interrupted')
         self.assertEqual(os.path.getsize(self.final + '.part'), 40000)
         self.assertFalse(os.path.exists(self.final))
