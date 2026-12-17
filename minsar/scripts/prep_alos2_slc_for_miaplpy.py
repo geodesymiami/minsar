@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from minsar.scripts.add_alos2_track_number import insert_track_number, template_track_number
 from minsar.utils.template_looks import _active_value
 
 MARGIN_ROWS, MARGIN_COLS = 2, 20   # looks 1 pixels around the area
@@ -178,9 +179,9 @@ def write_image_header(path, length, width, kind, bands=1):
     image.renderHdr()
 
 
-def write_cropped_track(track_xml, out_xml, first_line, first_col):
-    """Copy the track xml with start range and sensing start of the cropped area. Text edit keeps the comments."""
-    text = track_xml.read_text()
+def write_cropped_track(track_xml, out_xml, first_line, first_col, track_number):
+    """Copy the track xml with start range and sensing start of the cropped area, and the track number (needed by save_hdfeos5)."""
+    text = insert_track_number(track_xml.read_text(), track_number, track_xml)
     line_interval = float(xml_value(track_xml, "azimuthlineinterval"))
     range_pixel_size = float(xml_value(track_xml, "rangepixelsize"))
     start = datetime.datetime.strptime(xml_value(track_xml, "sensingstart"), "%Y-%m-%d %H:%M:%S.%f")
@@ -206,6 +207,7 @@ def write_baseline_files(baseline_center, out_dir):
 def main(argv=None):
     args = create_parser().parse_args(argv)
     work = args.work_dir.resolve()
+    track_number = template_track_number(args.template)
     try:
         snwe = subset_snwe(Path(args.template).read_text())
         ref = xml_value(work / "alosStack.xml", "reference date of the stack")
@@ -270,7 +272,7 @@ def main(argv=None):
         shutil.rmtree(merged / name, ignore_errors=True)
     write_baseline_files(work / "baseline" / "baseline_center.txt", merged / "baselines")
 
-    range_pixel_size = write_cropped_track(track_xml, merged / "reference" / track_xml.name, line0, col0)
+    range_pixel_size = write_cropped_track(track_xml, merged / "reference" / track_xml.name, line0, col0, track_number)
     for frame_xml in (resampled / ref).glob(f"f*_*/{ref}.frame.xml"):
         (merged / "reference" / frame_xml.parent.name).mkdir()
         shutil.copy(frame_xml, merged / "reference" / frame_xml.parent.name)

@@ -9,6 +9,24 @@ from pathlib import Path
 COMMENT_RE = re.compile(r"<!--\s*minsar\.trackNumber=\d+\s*-->")
 
 
+def insert_track_number(text, track_number, track_xml):
+    """Track XML text with the trackNumber comment added or replaced."""
+    comment = f"<!-- minsar.trackNumber={track_number} -->"
+    if COMMENT_RE.search(text):
+        return COMMENT_RE.sub(comment, text, count=1)
+    needle = "<productmanager_name>\n"
+    if needle not in text:
+        raise SystemExit(f"unrecognized track XML (no productmanager root): {track_xml}")
+    return text.replace(needle, needle + comment + "\n", 1)
+
+
+def template_track_number(template_file):
+    """asf.relativeOrbit of the template."""
+    from minsar.objects.dataset_template import Template
+
+    return _required_int(Template(str(template_file)).get_options(), "asf.relativeOrbit")
+
+
 def add_alos2_track_number(template_file, work_dir):
     """Insert ``<!-- minsar.trackNumber=N -->`` into the reference track XML.
 
@@ -26,15 +44,8 @@ def add_alos2_track_number(template_file, work_dir):
     if not track_xml.is_file():
         raise SystemExit(f"reference track XML not found: {track_xml}")
 
-    comment = f"<!-- minsar.trackNumber={track_number} -->"
     text = track_xml.read_text()
-    if COMMENT_RE.search(text):
-        updated = COMMENT_RE.sub(comment, text, count=1)
-    else:
-        needle = "<productmanager_name>\n"
-        if needle not in text:
-            raise SystemExit(f"unrecognized track XML (no productmanager root): {track_xml}")
-        updated = text.replace(needle, needle + comment + "\n", 1)
+    updated = insert_track_number(text, track_number, track_xml)
 
     if updated != text:
         track_xml.write_text(updated)
