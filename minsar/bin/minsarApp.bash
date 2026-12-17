@@ -1248,10 +1248,13 @@ if [[ $miaplpy_flag == "1" ]]; then
        run_command "create_jobfile_to_generate_miaplpy_jobfiles.py $template_file $miaplpy_dir_name"
        run_command "run_workflow.bash $template_file --jobfile $PWD/create_miaplpy_jobfiles.job"
 
+       [[ "$miaplpy_startstep" -gt 1 ]] && check_miaplpy_attributes "$miaplpy_dir_name" "$network_dir"
+
        # Resize run_05 unwrap packing when start <= 5 (before unwrap).
        if [[ "$miaplpy_startstep" -le 5 ]]; then
            if [[ "$miaplpy_startstep" -eq 1 ]]; then
                run_command "run_workflow.bash $template_file --dir $miaplpy_dir_name --start 1 --stop 1"
+               check_miaplpy_attributes "$miaplpy_dir_name" "$network_dir"
                run_command "resize_miaplpy_unwrap_jobfiles.py $miaplpy_dir_name"
                if [[ "$miaplpy_stopstep" != "1" ]]; then
                    run_command "run_workflow.bash $template_file --dir $miaplpy_dir_name --start 2 --stop $miaplpy_stopstep"
@@ -1265,8 +1268,6 @@ if [[ $miaplpy_flag == "1" ]]; then
        fi
     fi
 
-    # add missing ORBIT_DIRECTION / relative_orbit to inputs H5 (for saarvey / upload)
-    run_command "add_missing_attributes.py ${miaplpy_dir_name}/inputs/slcStack.h5 ${miaplpy_dir_name}/inputs/geometryRadar.h5"
     if [[ $platform_str == *"SENTINEL-1"* ]]; then
         run_command "flip_sign_bperp.py ${miaplpy_dir_name}/inputs/slcStack.h5"
     fi

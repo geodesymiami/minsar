@@ -7,12 +7,13 @@ slcStack.h5 and/or geometryRadar.h5 when missing.
 import argparse
 import sys
 
-from minsar.src.minsar.add_missing_attributes import process_file
+from minsar.src.minsar.add_missing_attributes import missing_required_attributes, process_file
 
 EXAMPLE = """
 Examples:
   add_missing_attributes.py inputs/slcStack.h5 inputs/geometryRadar.h5
   add_missing_attributes.py --dry-run inputs/slcStack.h5
+  add_missing_attributes.py --check inputs/slcStack.h5 inputs/geometryRadar.h5
   add_missing_attributes.py inputs/slcStack.h5 --orbit-number 45000 --platform S1
 """
 
@@ -33,6 +34,16 @@ def create_parser():
         "--dry-run",
         action="store_true",
         help="Print what would be added, do not write",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit 1 if an attribute needed by save_hdfeos5.py is still missing",
+    )
+    parser.add_argument(
+        "--template",
+        metavar="FILE",
+        help="With --check: template that may give attributes (e.g. unavco.relative_orbit)",
     )
     parser.add_argument(
         "--orbit-number",
@@ -69,7 +80,15 @@ def main(iargs=None):
             platform_cli=inps.platform,
         ):
             ok += 1
-    return 0 if ok >= 0 else 1
+
+    status = 0
+    if inps.check:
+        for path in inps.files:
+            missing = missing_required_attributes(path, inps.template)
+            if missing:
+                print(f"ERROR: {path} has no {', '.join(missing)} (needed by save_hdfeos5.py)", file=sys.stderr)
+                status = 1
+    return status
 
 
 if __name__ == "__main__":

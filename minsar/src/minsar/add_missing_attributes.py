@@ -236,6 +236,24 @@ def process_file(path, dry_run=False, orbit_number_cli=None, platform_cli=None):
         return False
 
 
+# read without a default by save_hdfeos5.py, the last step of a run
+REQUIRED_ATTRIBUTES = ["relative_orbit", "beam_mode", "ANTENNA_SIDE", "WAVELENGTH"] + [
+    f"{name}_REF{corner}" for name in ("LAT", "LON") for corner in (1, 2, 3, 4)]
+
+
+def missing_required_attributes(path, template_file=None):
+    """Names of the attributes that save_hdfeos5.py needs and neither the file nor the template has."""
+    atr = readfile.read_attribute(path)
+    if template_file:
+        atr.update(readfile.read_template(template_file))
+    present = {key for key, value in atr.items() if str(value).strip()}
+    present |= {key.split(".", 1)[1] for key in present if key.startswith(("unavco.", "hdfeos5."))}
+    missing = [key for key in REQUIRED_ATTRIBUTES if key not in present]
+    if not present & {"mission", "PLATFORM"}:
+        missing.insert(0, "PLATFORM")
+    return missing
+
+
 def add_missing_attributes_for_upload(work_dir, data_dirs):
     """
     If miaplpy*/inputs is in data_dirs and slcStack.h5 exists there, run

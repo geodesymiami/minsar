@@ -264,6 +264,17 @@ function alos2_dem_snwe_opt() {
 }
 
 ###########################################
+# Stop before the long MiaplPy steps if an attribute needed by save_hdfeos5.py is missing. $1: miaplpy dir, $2: network dir.
+function check_miaplpy_attributes() {
+    local files="$1/inputs/slcStack.h5 $1/inputs/geometryRadar.h5"
+    local file
+    for file in "$2/inputs/ifgramStack.h5" "$2/timeseries.h5"; do
+        [[ -f "$file" ]] && files+=" $file"
+    done
+    run_command "add_missing_attributes.py --check --template $template_file $files"
+}
+
+###########################################
 # Flattened SLCs and geometry for MiaplPy, as a job (writes about 1 GB per date for a large subset). $1: swath or "-".
 function run_alos2_miaplpy_prep_job() {
     local swath_opt=""
