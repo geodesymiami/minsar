@@ -19,6 +19,8 @@ both templates exist before the nested run (equivalent to listing both direction
 sent to the command that accepts it. ``--exclude-dates`` and ``--minsar.excludeDates`` are
 copied to both. ``create_template.py --help`` lists the template options.
 
+With ``--stack PROJECT`` the platform, flight direction and orbit are those of PROJECT.
+
 ``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` or ``minsarIsce3App.bash``
 (set by the shell before ``exec``). For ``minsarIsce3App.bash`` NAME gets the data-type token
 (qqAlcedo -> qqAlcedoSAFESenD128; none for NISAR GSLC), one ``--flight-dir`` is required and no option is shared. AOI runs write the template under ``TE`` (or ``TEMPLATES``).
@@ -349,6 +351,28 @@ def partition_aoi_bridge_argv(
     return ct_list, minsar_list, ns
 
 
+_STACK_NAME = re.compile(r"(Sen|Alos2)([AD])(\d+)$")
+
+
+def stack_template_args(ct_list: list[str], rest: list[str]) -> list[str]:
+    """Platform, direction and orbit of the ``--stack`` project (from its name, e.g. GrahamAlos2D169), unless given."""
+    if "--stack" not in rest:
+        return []
+    match = _STACK_NAME.search(Path(rest[rest.index("--stack") + 1]).name)
+    if not match:
+        return []
+    sensor, direction, orbit = match.groups()
+    given = {_option_name(tok) for tok in ct_list}
+    out: list[str] = []
+    if "--platform" not in given:
+        out += ["--platform", {"Sen": "S1", "Alos2": "ALOS2"}[sensor]]
+    if not given & {"--asf.relativeOrbit", "--relative-orbit", "--path"}:
+        out += ["--asf.relativeOrbit", orbit]
+        if "--flight-dir" not in given:
+            out += ["--flight-dir", "asc" if direction == "A" else "desc"]
+    return out
+
+
 ISCE3_APP_NAME = "minsarIsce3App.bash"
 
 
@@ -438,6 +462,7 @@ def run() -> None:
     if isce3:
         _isce3_template_args(ct_list, rest, _ns)
         _exec_isce3_app(mapp, ct_list, rest, raw, tdir)
+    ct_list += stack_template_args(ct_list, rest)
     try:
         os.chdir(tdir)
     except OSError as exc:
