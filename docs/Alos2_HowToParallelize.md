@@ -131,6 +131,14 @@ Whirlwind is the default unwrapper (`alos2Stack.unwMethod = auto` or `whirlwind`
 
 `alos2Stack.rangeLooks` and `alos2Stack.azimuthLooks` are the final looks. `auto` gives 20 x 112 (`minsar_template_defaults.cfg`), about 240-360 m ground range (far to near swath) by 290 m azimuth. MinSAR keeps looks 1 at 1 x 14 and writes looks 2 = final / looks 1 to `alosStack.xml`, so `azimuthLooks` is a multiple of 14. Example: 2 and 14 give about 25-35 m by 36 m.
 
+`minsarApp.bash --resolution NAME` writes the looks and the MiaplPy window (range x azimuth) into the template:
+
+| NAME | Looks | MiaplPy window |
+|---|---|---|
+| `vfine` | 10 x 56 | 7 x 25 |
+| `fine` | 12 x 70 | 10 x 35 |
+| `coarse` (same as the defaults) | 20 x 112 | 11 x 77 |
+
 ## Ionosphere correction
 
 `alos2Stack.ionosphere = yes` selects a 24-file layout. `run_01` to `run_11` are the same, with `-subband` added to `resample_common_grid.py`. `cmd_3.sh` supplies `run_13` to `run_19` and `ion_correct.py`.

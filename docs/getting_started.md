@@ -116,6 +116,7 @@ For common options there are shortcuts:
 | `--exclude-dates 20240619,20240701` | `minsar.excludeDates` |
 | `--download-method slc` | `minsar.downloadMethod` (the option is not written into the template; it wins over the key) |
 | `--range-looks`, `--azimuth-looks` | `topsStack.rangeLooks`, `topsStack.azimuthLooks` (`alos2Stack.*` for ALOS-2) |
+| `--resolution vfine`, `fine` or `coarse` (ALOS-2) | `alos2Stack.rangeLooks`, `alos2Stack.azimuthLooks`, `miaplpy.inversion.rangeWindow`, `miaplpy.inversion.azimuthWindow`; with `--start miaplpy` only the window |
 | `--coregistration geometry` (AOI only) | `topsStack.coregistration` |
 | `--tropo no` (AOI only) | `mintpy.troposphericDelay.method` |
 | `--insarmaps-dataset DS` (AOI only) | `minsar.insarmaps_dataset` |

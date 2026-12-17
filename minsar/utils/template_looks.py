@@ -12,6 +12,15 @@ RANGE_OPTIONS = ("--rangeLooks", "--range-looks", "--topsStack.rangeLooks", "--a
 AZIMUTH_OPTIONS = ("--azimuthLooks", "--azimuth-looks", "--topsStack.azimuthLooks", "--alos2Stack.azimuthLooks")
 ALOS2_AZIMUTH_LOOKS1 = 14
 
+# --resolution NAME, per stack prefix: final looks (MintPy) and MiaplPy SHP window, each (range, azimuth)
+RESOLUTION_PRESETS = {
+    "alos2Stack": {
+        "vfine": {"looks": (10, 56), "window": (7, 25)},
+        "fine": {"looks": (12, 70), "window": (10, 35)},
+        "coarse": {"looks": (20, 112), "window": (11, 77)},
+    },
+}
+
 
 def add_looks_arguments(parser):
     """Add --rangeLooks / --azimuthLooks with all accepted spellings (dest range_looks, azimuth_looks)."""
@@ -55,6 +64,24 @@ def _set_assignment(text, key, value):
         return text + f"{key} = {value}\n"
     last = matches[-1]
     return text[:last.start()] + last.group(1) + str(value) + text[last.end():]
+
+
+def resolution_preset(prefix, name):
+    """Return {'looks': (range, azimuth), 'window': (range, azimuth)}. ValueError when the stack has no such preset."""
+    presets = RESOLUTION_PRESETS.get(prefix)
+    if presets is None:
+        raise ValueError(f"--resolution is not defined for {prefix} (only for {', '.join(RESOLUTION_PRESETS)})")
+    if name not in presets:
+        raise ValueError(f"--resolution must be one of {', '.join(presets)}, got {name}")
+    return presets[name]
+
+
+def set_window_in_template_text(text, window):
+    """Write the MiaplPy SHP window (range, azimuth). Return (new text, {key: value})."""
+    changed = dict(zip(("miaplpy.inversion.rangeWindow", "miaplpy.inversion.azimuthWindow"), window))
+    for key, value in changed.items():
+        text = _set_assignment(text, key, value)
+    return text, changed
 
 
 def set_looks_in_template_text(text, range_looks=None, azimuth_looks=None):

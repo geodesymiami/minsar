@@ -307,6 +307,7 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--miaplpy.load.endDate",
         "--stack",
         "--walltime",
+        "--resolution",
         "--range-window",
         "--azimuth-window",
     ),

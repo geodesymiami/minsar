@@ -51,6 +51,8 @@ helptext="                                                                      
    --miaplpy.load.startDate | endDate DATE  YYYYMMDD or auto; sets only the MiaplPy load window; the other load date keeps the template value \n\
    --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
                          also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
+   --resolution vfine|fine|coarse   ALOS-2 looks and MiaplPy window (range x azimuth): vfine 10x56, 7x25; fine 12x70, 10x35; coarse 20x112, 11x77 \n\
+                         writes the numbers into the template; --start miaplpy: window only; the looks and window options win \n\
    --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
    --stack PROJECT       run MiaplPy for the AOI on the processed stack of PROJECT, without an own download or ISCE run \n\
                          Sentinel-1: links reference, coreg_secondarys, merged, baselines when the stack bounding box contains the AOI \n\
@@ -199,6 +201,7 @@ cli_miaplpy_load_end=""
 cli_start_date=""
 cli_end_date=""
 cli_looks_args=()
+cli_resolution=""
 cli_template_options=()
 
 # set defaults steps (insarmaps_flag and upload_flag are set to 0 if not given on command line or in template file )
@@ -435,6 +438,12 @@ do
             cli_template_options+=("alos2Stack.cropAzimuth" "yes")
             shift
             ;;
+        --resolution)
+            [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: --resolution requires vfine, fine or coarse." >&2; exit 1; }
+            cli_looks_args+=("$1" "$2")
+            cli_resolution="$2"
+            shift 2
+            ;;
         --range-window|--azimuth-window)
             [[ $# -ge 2 && "$2" != -* ]] || { echo "Error: $1 requires a window size." >&2; exit 1; }
             [[ "$1" == "--range-window" ]] && cli_template_options+=("miaplpy.inversion.rangeWindow" "$2") || cli_template_options+=("miaplpy.inversion.azimuthWindow" "$2")
@@ -575,6 +584,11 @@ if [[ ( -n "$cli_start_date" || -n "$cli_end_date" ) && "$date_stage" != "miaplp
         run_command "set_template_assignment \"${template_file}\" ${date_prefix}.endDate ${cli_end_date}"
     fi
 fi
+if [[ -n "$cli_resolution" && "$date_stage" == "mintpy" ]]; then
+    echo "USER ERROR: --resolution changes the ISCE looks: use --isce-start looks, not --start mintpy" >&2
+    exit 1
+fi
+[[ -n "$cli_resolution" && "$date_stage" == "miaplpy" ]] && cli_looks_args+=("--window-only")   # ISCE does not run
 [[ ${#cli_looks_args[@]} -gt 0 ]] && run_command "set_template_looks.py \"${template_file}\" ${cli_looks_args[*]}"
 # Explicit --<family>.key value options are written last, so they win over the custom options file and the shortcuts.
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
