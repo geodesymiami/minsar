@@ -114,6 +114,28 @@ def corners_to_wkt_polygon(footprint_corners):
     return polygon
 
 ###############################################
+def valid_corners(lat_data, lon_data):
+    """(lat, lon) of the four image corners, clockwise from top-left.
+
+    A corner without geometry (NaN, e.g. not covered by a burst) is taken from the nearest pixel that has it.
+    """
+    last_row, last_col = lat_data.shape[0] - 1, lat_data.shape[1] - 1
+    valid = np.isfinite(lat_data) & np.isfinite(lon_data)
+    if not valid.any():
+        raise ValueError('no valid latitude / longitude in the geometry file')
+    rows = cols = None
+    corners = []
+    for row, col in ((0, 0), (0, last_col), (last_row, last_col), (last_row, 0)):
+        if not valid[row, col]:
+            if rows is None:
+                rows, cols = np.nonzero(valid)
+            nearest = np.argmin((rows - row) ** 2 + (cols - col) ** 2)
+            row, col = rows[nearest], cols[nearest]
+        corners.append((lat_data[row, col], lon_data[row, col]))
+    return corners
+
+
+###############################################
 def polygon_corners_string(polygon_str: str) -> str:
     """
     Return corners from the polygon as S0081W09112_S0081W09130_S0100W09130_S0100W09112
@@ -273,14 +295,7 @@ def metadata_mintpy2unavco(meta_in, dateList, geom_file):
             # W, E = np.nanmin(lon_data), np.nanmax(lon_data)
             # unavco_meta['data_footprint'] = ut.snwe_to_wkt_polygon([S, N, W, E])
 
-            # Get the four corners of the latitude and longitude arrays
-            footprint_corners = [
-                (lat_data[0, 0], lon_data[0, 0]),           # top-left
-                (lat_data[0, -1], lon_data[0, -1]),         # top-right
-                (lat_data[-1, -1], lon_data[-1, -1]),       # bottom-right
-                (lat_data[-1, 0], lon_data[-1, 0]),         # bottom-left
-                (lat_data[0, 0], lon_data[0, 0])            # close the polygon
-            ]
+            footprint_corners = valid_corners(lat_data, lon_data)
             unavco_meta['data_footprint'] = corners_to_wkt_polygon(footprint_corners)
             unavco_meta['scene_footprint'] = corners_to_wkt_polygon(footprint_corners)
 
