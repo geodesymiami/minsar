@@ -88,7 +88,7 @@ bash tests/run_bash_tests.bash test_run_workflow.bash
 When famelung (user `tg851601`) asks for a processing report:
 
 - Create it in the `processing_reports` repo (`tools/processing_reports`), under `famelung/<Project>_<topic>/`, and add a row to the repo's `README.md` index.
-- Make the images with insarmaps (`bin/insarmaps_screenshot.py`). Put each image and its insarmaps URL into the report.
+- Make the images with insarmaps (`bin/insarmaps_screenshot.py`). Make each image a clickable link to its insarmaps URL (`[![](image.jpg)](url)`); no separate link under the image.
 - Start with a `Summary` section (1-3 sentences), followed by a short `Conclusion` section.
 - End with a `Detailed conclusions` section: what each run showed, how the runs compare, open questions.
 - When a report compares runs of the same dataset, use the same color scale in all its insarmaps images.
