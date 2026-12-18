@@ -243,17 +243,24 @@ def _nisar_release_rank(collection_name):
     return 0 if '_BETA_' in name else 1 if '_PROVISIONAL_' in name else 2
 
 
+def _nisar_mode(file_name):
+    """Bandwidth mode and polarization field of a NISAR file name (GSLC 4005_DHDH, GUNW 4000_SH), or ''."""
+    match = re.search(r'_(\d{4}_[A-Z]{2,4})_', str(file_name))
+    return match.group(1) if match else ''
+
+
 def _keep_one_nisar_version(products):
-    """Keep one NISAR product per track, frame and date (GSLC) or date pair (GUNW).
+    """Keep one NISAR product per track, frame, mode and date (GSLC) or date pair (GUNW).
 
     The ASF holds several versions (beta, provisional, validated, urgent response).
     Standard production wins over urgent response, then validated over provisional over beta,
-    then the latest processing date.
+    then the latest processing date. The mode is in the key because a frame can be split into
+    granules of different modes on one date (track 42 frame 71: 4005_DHDH north, 0005_NADV south).
     """
     best = {}
     for product in products:
         props = product.properties
-        key = (props.get('pathNumber'), props.get('frameNumber'), str(props.get('startTime'))[:10], str(props.get('stopTime'))[:10])
+        key = (props.get('pathNumber'), props.get('frameNumber'), _nisar_mode(props.get('fileName')), str(props.get('startTime'))[:10], str(props.get('stopTime'))[:10])
         rank = (props.get('productionConfiguration') != 'UR', _nisar_release_rank(props.get('collectionName')), str(props.get('processingDate')))
         if key not in best or rank > best[key][0]:
             best[key] = (rank, product)

@@ -542,9 +542,13 @@ def with_frequency_a(products: list, track) -> list:
     if not kept:
         modes = sorted({" ".join(mode_and_polarization(product)) for product in dropped})
         raise RuntimeError(f"No NISAR GSLC with frequency A on track {track} (mode, polarization: {', '.join(modes)}); choose another track")
-    if dropped:
-        dates = sorted(nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in dropped)
-        print(f"No frequency A, left out: {' '.join(dates)}")
+    def frame_date(product):
+        return product.properties["frameNumber"], nisar_gslc.gslc_date(Path(product.properties["fileName"]))
+
+    # a frame split into granules of two modes keeps its date through the frequency-A granule
+    lost = sorted({frame_date(product) for product in dropped} - {frame_date(product) for product in kept})
+    if lost:
+        print(f"No frequency A, left out (frame date): {', '.join(f'{frame} {date}' for frame, date in lost)}")
     return kept
 
 
