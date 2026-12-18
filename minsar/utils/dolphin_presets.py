@@ -90,8 +90,8 @@ NISAR_RESOLUTION_PRESETS: dict[str, dict[str, tuple[int, int]]] = {
     "vvfine": {"strides": (1, 1), "half_window": (6, 6)},
     "vfine": {"strides": (3, 3), "half_window": (6, 6)},
     "fine": {"strides": (6, 6), "half_window": (12, 12)},
-    "coarse": {"strides": (20, 20), "half_window": (40, 40)},
-    "vcoarse": {"strides": (40, 40), "half_window": (40, 40)},
+    "coarse": {"strides": (20, 20), "half_window": (12, 12)},
+    "vcoarse": {"strides": (40, 40), "half_window": (12, 12)},
 }
 
 
