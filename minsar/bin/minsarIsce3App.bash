@@ -52,7 +52,8 @@ options:
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
   --resolution NAME     NISAR dolphin.strides and dolphin.halfWindow (pixel, window): vvfine 1,1 6,6 (5 m, 65 m); vfine 3,3 6,6 (15 m, 65 m);
-                        fine 6,6 12,12 (30 m, 125 m); coarse 20,20 40,40 (100 m, 405 m); --stride and --half-window win
+                        fine 6,6 12,12 (30 m, 125 m); coarse 20,20 40,40 (100 m, 405 m); vcoarse 40,40 40,40 (200 m, 405 m);
+                        --stride and --half-window win
   --half-window-preset {standard,dry,wet,arctic}
                         phase-linking half-window: standard 6x12, dry 5x11, wet 9x18, arctic 9x19 (Default: standard)
   --dolphin-mode MODE   {single-run,opera} (one Dolphin stack or local DISP-S1; not for disp-s1) (Default: single-run)
@@ -731,7 +732,7 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --resolution)
-            [[ $# -ge 2 && "$2" != -* ]] || die "$1 requires vvfine, vfine, fine or coarse"
+            [[ $# -ge 2 && "$2" != -* ]] || die "$1 requires vvfine, vfine, fine, coarse or vcoarse"
             has_science=true
             cli_resolution="$2"
             shift 2

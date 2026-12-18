@@ -23,7 +23,7 @@ def create_parser():
                                      epilog=EXAMPLE, formatter_class=argparse.RawTextHelpFormatter, allow_abbrev=False)
     parser.add_argument("template", metavar="TEMPLATE", help="template file, edited in place")
     add_looks_arguments(parser)
-    parser.add_argument("--resolution", metavar="NAME", default=None, help="ALOS-2: vfine, fine or coarse (looks, MiaplPy window); NISAR: vvfine, vfine, fine or coarse (dolphin strides, half-window)")
+    parser.add_argument("--resolution", metavar="NAME", default=None, help="ALOS-2: vfine, fine or coarse (looks, MiaplPy window); NISAR: vvfine, vfine, fine, coarse or vcoarse (dolphin strides, half-window)")
     parser.add_argument("--window-only", action="store_true", help="with --resolution: write the MiaplPy window, not the looks")
     return parser
 
