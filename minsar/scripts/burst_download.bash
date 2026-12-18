@@ -645,38 +645,29 @@ _remove_slc_products_for_ymd() {
     shopt -u nullglob
 }
 
-_log_removed_bursts_missing() {
-    local line="$1"
-    local reason="${2:-}"
-    line="$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    [[ "$line" =~ ^[0-9]{8} ]] || return 0
-    local ymd="${line:0:8}"
-    if [[ "$line" != *missing=* ]]; then
-        line="${ymd} missing=unknown"
-    fi
-    local log_file="$slc_dir/removed_bursts_missing.txt"
-    if [[ -f "$log_file" ]] && grep -q "^${ymd} " "$log_file" 2>/dev/null; then
-        return 0
-    fi
-    if [[ -n "$reason" ]]; then
-        echo "$line  # $reason" >> "$log_file"
-    else
-        echo "$line" >> "$log_file"
-    fi
-}
+# Every date dropped before stacking, one line each: YYYYMMDD  REASON  DETAIL
+excluded_file="$slc_dir/dates_excluded_from_stack.txt"
+coverage_check_dir="$slc_dir/coverage_check"
+: > "$excluded_file"
+mkdir -p "$coverage_check_dir"
 
-_remove_dates_from_coverage_file() {
-    local file="$1"
+# Exclude the dates of a coverage-check file: log them with REASON and delete their SLC products
+_exclude_dates_in_check_file() {
+    local check_file="$1"
     local reason="$2"
-    [[ -f "$file" && -s "$file" ]] || return 0
+    [[ -s "$check_file" ]] || return 0
+    local line ymd detail num_excluded=0
     while IFS= read -r line || [[ -n "$line" ]]; do
-        local ymd
-        ymd="$(echo "$line" | sed -E 's/^([0-9]{8}).*/\1/')"
-        [[ "$ymd" =~ ^[0-9]{8}$ ]] || continue
-        echo "Removing SLC products for date $ymd ($reason)"
-        _log_removed_bursts_missing "$line" "$reason"
+        [[ "$line" =~ ^[0-9]{8} ]] || continue
+        ymd="${line:0:8}"
+        detail="$(echo "${line:8}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        grep -q "^${ymd} " "$excluded_file" 2>/dev/null && continue
+        printf '%s  %-17s %s\n' "$ymd" "$reason" "$detail" | sed 's/[[:space:]]*$//' >> "$excluded_file"
         _remove_slc_products_for_ymd "$ymd"
-    done < "$file"
+        num_excluded=$((num_excluded + 1))
+    done < "$check_file"
+    (( num_excluded > 0 )) && echo "Excluded $num_excluded date(s) from stack ($reason): $excluded_file"
+    return 0
 }
 
 # Lines of the missing-subswath file whose missing IW has no burst of that date in LISTING
@@ -756,10 +747,9 @@ _run_burst2stack_rerun_file() {
 }
 
 extent_stack="$extent"
-missing_subswath_file="$slc_dir/dates_missing_subswath.txt"
-inconsistent_burst_file="$slc_dir/dates_inconsistent_burst_count.txt"
-extra_azimuth_file="$slc_dir/dates_extra_azimuth_bursts.txt"
-unfixable_subswath_file="$slc_dir/dates_unfixable_partial_swath.txt"
+missing_subswath_file="$coverage_check_dir/missing_subswath.txt"
+burst_count_file="$coverage_check_dir/burst_count.txt"
+extra_azimuth_file="$coverage_check_dir/extra_azimuth_bursts.txt"
 
 # 9–11. Subswath coverage audit, lon-only repair, azimuth/burst-count homogenization
 if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
@@ -796,9 +786,9 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
         _refetch_listing_with_extended_aoi "$wide_polygon" "$wide_listing"
         asf_gap_lines=$(_dates_without_asf_bursts "$missing_subswath_file" "$wide_listing")
         if [[ -n "$asf_gap_lines" ]]; then
-            gap_file="$slc_dir/dates_no_burst_at_asf.txt"
+            gap_file="$coverage_check_dir/no_burst_at_asf.txt"
             echo "$asf_gap_lines" > "$gap_file"
-            _remove_dates_from_coverage_file "$gap_file" "no burst of the missing subswath at ASF; excluding from stack"
+            _exclude_dates_in_check_file "$gap_file" no_burst_at_asf
             _run_coverage_check
         fi
     fi
@@ -844,27 +834,22 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
 
     mapfile -t unfixed_ymds < <(_extract_coverage_dates "$missing_subswath_file")
     if [[ -s "$missing_subswath_file" ]]; then
-        cp "$missing_subswath_file" "$unfixable_subswath_file"
-        echo "Warning: partial subswath coverage remains after $lon_iteration lon extension(s). See $unfixable_subswath_file." >&2
-        _remove_dates_from_coverage_file "$unfixable_subswath_file" "unfixable partial subswath; excluding from stack"
+        _exclude_dates_in_check_file "$missing_subswath_file" missing_subswath
         _run_coverage_check
-    elif [[ -f "$unfixable_subswath_file" ]]; then
-        : > "$unfixable_subswath_file"
     fi
-    [[ -n "$asf_gap_lines" ]] && echo "$asf_gap_lines" >> "$unfixable_subswath_file"
     # Widening that fixed no date leaves the other dates as downloaded
     if [[ ${#unfixed_ymds[@]} -eq ${#widened_ymds[@]} ]]; then
         extent_stack="$extent"
     fi
 
-    echo "$extent_stack" > "$slc_dir/extent_stack.txt"
+    echo "$extent_stack" > "$slc_dir/burst2stack_extent.txt"
 
     # Re-stack dates with inconsistent burst counts, and after an extent extension also dates with
     # extra along-track bursts. Without an extension the re-stack would repeat the same download.
     extent_final="$extent_stack"
     mapfile -t trim_ymds < <(
         {
-            _extract_coverage_dates "$inconsistent_burst_file"
+            _extract_coverage_dates "$burst_count_file"
             if [[ "$extent_final" != "$extent_orig" ]]; then
                 _extract_coverage_dates "$extra_azimuth_file"
             fi
@@ -882,21 +867,9 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
         _run_coverage_check
     fi
 
-    # Still fewer bursts than the modal stack after homogenization: ASF has no extra
-    # bursts in the AOI — drop these dates (same cleanup path as partial subswath).
-    if [[ -s "$inconsistent_burst_file" ]]; then
-        echo "Warning: burst count still inconsistent after homogenization; excluding date(s) from stack. See $inconsistent_burst_file" >&2
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            ymd="$(echo "$line" | sed -E 's/^([0-9]{8}).*/\1/')"
-            [[ "$ymd" =~ ^[0-9]{8}$ ]] || continue
-            if ! grep -q "^${ymd} " "$unfixable_subswath_file" 2>/dev/null; then
-                echo "${ymd} missing=inconsistent_burst_count" >> "$unfixable_subswath_file"
-            fi
-        done < "$inconsistent_burst_file"
-        _remove_dates_from_coverage_file "$inconsistent_burst_file" "inconsistent burst count after homogenization"
-        : > "$inconsistent_burst_file"
-        _run_coverage_check
-    fi
+    # Burst count in the AOI still differs from the modal count after re-stacking: ASF has no
+    # other bursts in the AOI for these dates
+    _exclude_dates_in_check_file "$burst_count_file" burst_count
 
     if command -v check_file_size.py &>/dev/null || [[ -f "$SCRIPT_DIR/check_file_size.py" ]]; then
         size_check_rc=0
@@ -932,8 +905,7 @@ if [[ "$skip_check_include_aoi" -eq 0 ]]; then
     # overlap-extension. Extension widens --extent for stacking only; burst footprints
     # need not cover the padded margin.
     #
-    # This writes $slc_dir/dates_not_including_AOI.txt (one YYYYMMDD per line) and then
-    # removes matching paths under $slc_dir (GeoTIFFs + SAFEs) by deleting *${ymd}T*.
+    # This writes $coverage_check_dir/aoi_not_covered.txt (one YYYYMMDD per line).
     if [[ -z "${bbox_sn_we:-}" ]]; then
         bbox_sn_we=$(_bbox_sn_we_from_extent "$extent_orig") || {
             echo "ERROR: could not derive bbox from extent '$extent_orig' for AOI pruning." >&2
@@ -942,18 +914,5 @@ if [[ "$skip_check_include_aoi" -eq 0 ]]; then
     fi
 
     check_if_bursts_includeAOI.py "$bbox_sn_we" "$slc_dir"/*.tif* || true
-    ndates_file="$slc_dir/dates_not_including_AOI.txt"
-    if [[ -f "$ndates_file" ]]; then
-        shopt -s nullglob
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            ymd="$(echo "$line" | tr -d '[:space:]')"
-            [[ -z "$ymd" ]] && continue
-            [[ "$ymd" =~ ^[0-9]{8}$ ]] || continue
-            echo "Removing products for date $ymd (AOI not fully covered)"
-            for f in "$slc_dir"/*"${ymd}"T*; do
-                rm -rf "$f"
-            done
-        done < "$ndates_file"
-        shopt -u nullglob
-    fi
+    _exclude_dates_in_check_file "$coverage_check_dir/aoi_not_covered.txt" aoi_not_covered
 fi

@@ -943,8 +943,8 @@ if [[ $download_flag == "1" ]]; then
        done
     fi
 
-    # Drop partial-subswath dates flagged by burst_download (cannot be fixed by lon extension)
-    remove_unfixable_partial_swath_dates "$download_dir"
+    # Drop dates burst_download excluded from the stack
+    remove_excluded_dates_from_stack "$download_dir"
 fi
 
 # preprocess SLCs for non-Sentinel-1 platforms and burst2safe. No preprocessing needed for slc and burst2stack.
@@ -1055,7 +1055,7 @@ if [[ $jobfiles_flag == "1" ]]; then
        run_command "run_download_orbits_asf.bash"
     fi
 
-    remove_unfixable_partial_swath_dates "$download_dir"
+    remove_excluded_dates_from_stack "$download_dir"
 
     pwd=`pwd`; echo "DIR: $pwd"
     reference_date_opt=""
@@ -1116,7 +1116,7 @@ fi
 
 if [[ $ifgram_flag == "1" ]]; then
 
-    remove_unfixable_partial_swath_dates "$download_dir"
+    remove_excluded_dates_from_stack "$download_dir"
 
     if [[ $template_file =~ (Tsx|Csk|Env) ]]; then
         OLD_PATH="$PATH"

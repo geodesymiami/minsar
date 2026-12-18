@@ -1645,25 +1645,14 @@ def compute_rerun_walltime_and_queue(job_file_path, config_file='job_defaults.cf
 
 ##########################################################################
 
-def log_removed_bursts_missing(slc_dir, line, reason=None):
-    """Append removed date + missing bursts to removed_bursts_missing.txt in the download dir (dedup by date)."""
-    line = (line or '').strip()
-    if len(line) < 8 or not line[:8].isdigit():
-        return
-    date = line[:8]
-    if 'missing=' not in line:
-        line = '{} missing=unknown'.format(date)
-    log_path = os.path.join(slc_dir, 'removed_bursts_missing.txt')
+def log_excluded_date(log_path, date, reason, detail=''):
+    """Append 'YYYYMMDD  REASON  DETAIL' to log_path unless the date is already listed."""
     if os.path.isfile(log_path):
         with open(log_path) as f:
-            for existing in f:
-                if existing.startswith(date + ' ') or existing.startswith(date + '\t'):
-                    return
+            if any(line.startswith(date + ' ') for line in f):
+                return
     with open(log_path, 'a') as f:
-        if reason:
-            f.write('{}  # {}\n'.format(line, reason))
-        else:
-            f.write(line + '\n')
+        f.write('{}  {:<17} {}'.format(date, reason, detail).rstrip() + '\n')
 
 
 def infer_missing_iw_from_error_file(error_file):

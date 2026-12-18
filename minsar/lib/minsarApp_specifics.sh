@@ -1336,122 +1336,84 @@ generate_upload_script() {
 
 ###########################################
 # Remove date from run_files from start_run_file onward (bash equivalent of remove_date_from_run_files.py).
+# Prints the number of run files changed.
 function _remove_date_from_run_files_bash() {
     local run_files_dir="$1"
     local date="$2"
     local start_run_file="$3"
-    [[ -d "$run_files_dir" ]] || return 0
-
-    local run_file
-    while IFS= read -r run_file; do
-        [[ -n "$run_file" ]] || continue
-        local base step
-        base="$(basename "$run_file")"
-        step="${base#run_}"
-        step="${step%%_*}"
-        step=$((10#$step))
-        [[ "$step" -lt "$start_run_file" ]] && continue
-        if grep -q "$date" "$run_file"; then
-            grep -v "$date" "$run_file" > "${run_file}.tmp" || true
-            if [[ -s "${run_file}.tmp" ]]; then
-                mv "${run_file}.tmp" "$run_file"
-            else
-                rm -f "${run_file}.tmp" "$run_file" "${run_file}.job"
-            fi
-        fi
-    done < <(find "$run_files_dir" -maxdepth 1 -type f -name 'run_[0-9][0-9]_*' \
-        ! -name '*.job' ! -name '*.o' ! -name '*.e' ! -name '*.time_log' ! -name '*error_matches*' \
-        ! -regex '.*/run_[0-9][0-9]_.*_[0-9]{8}_.*' | sort -V)
-}
-
-###########################################
-# Append removed date + missing bursts to SLC/removed_bursts_missing.txt (dedup by date).
-function log_removed_bursts_missing() {
-    local slc_dir="${1:-SLC}"
-    local line="$2"
-    local reason="${3:-}"
-    line="$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    [[ "$line" =~ ^[0-9]{8} ]] || return 0
-    local ymd="${line:0:8}"
-    if [[ "$line" != *missing=* ]]; then
-        line="${ymd} missing=unknown"
-    fi
-    local log_file="$slc_dir/removed_bursts_missing.txt"
-    if [[ -f "$log_file" ]] && grep -q "^${ymd} " "$log_file" 2>/dev/null; then
-        return 0
-    fi
-    if [[ -n "$reason" ]]; then
-        echo "$line  # $reason" >> "$log_file"
-    else
-        echo "$line" >> "$log_file"
-    fi
-}
-
-###########################################
-# Remove dates listed in SLC/dates_unfixable_partial_swath.txt from SLC and any
-# stack products/run_files already created (e.g. re-run with --start ifgram).
-function remove_unfixable_partial_swath_dates() {
-    local slc_dir="${1:-SLC}"
-    local unfixable_file coverage_file
-    local -a coverage_files=(
-        "$slc_dir/dates_unfixable_partial_swath.txt"
-        "$slc_dir/dates_inconsistent_burst_count.txt"
-    )
-    local found=0
-    for coverage_file in "${coverage_files[@]}"; do
-        [[ -s "$coverage_file" ]] && found=1
-    done
-    [[ $found -eq 1 ]] || return 0
-
-    local -a stack_date_dirs=(secondarys coreg_secondarys coarse_interferograms interferograms merged)
-
-    for unfixable_file in "${coverage_files[@]}"; do
-        [[ -s "$unfixable_file" ]] || continue
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            local ymd
-            ymd="$(echo "$line" | sed -E 's/^([0-9]{8}).*/\1/')"
-            [[ "$ymd" =~ ^[0-9]{8}$ ]] || continue
-            echo "Removing unfixable-stack date $ymd (see $unfixable_file)"
-            log_removed_bursts_missing "$slc_dir" "$line" "excluded from stack (partial subswath or inconsistent burst count)"
-
-            shopt -s nullglob
-            local f
-            for f in "$slc_dir"/*"${ymd}"T*; do
-                rm -rf "$f"
-            done
-
-            local d
-            for d in "${stack_date_dirs[@]}"; do
-                [[ -d "$d/$ymd" ]] && rm -rf "$d/$ymd"
-            done
-
-            if [[ -d configs ]]; then
-                for f in configs/*"${ymd}"*; do
-                    rm -f "$f"
-                done
-            fi
-            if [[ -d baselines ]]; then
-                for f in baselines/*"${ymd}"*; do
-                    rm -rf "$f"
-                done
-            fi
-            shopt -u nullglob
-
-            if [[ -d run_files ]]; then
-                _remove_date_from_run_files_bash run_files "$ymd" 2
-                shopt -s nullglob
-                for f in run_files/run_*_"${ymd}"_*.{e,o,time_log}; do
-                    rm -f "$f"
-                done
-                if [[ -d run_files/stdout_run_04_fullBurst_geo2rdr ]]; then
-                    for f in run_files/stdout_run_04_fullBurst_geo2rdr/*"${ymd}"*; do
-                        rm -f "$f"
-                    done
+    local num_changed=0
+    if [[ -d "$run_files_dir" ]]; then
+        local run_file
+        while IFS= read -r run_file; do
+            [[ -n "$run_file" ]] || continue
+            local base step
+            base="$(basename "$run_file")"
+            step="${base#run_}"
+            step="${step%%_*}"
+            step=$((10#$step))
+            [[ "$step" -lt "$start_run_file" ]] && continue
+            if grep -q "$date" "$run_file"; then
+                grep -v "$date" "$run_file" > "${run_file}.tmp" || true
+                if [[ -s "${run_file}.tmp" ]]; then
+                    mv "${run_file}.tmp" "$run_file"
+                else
+                    rm -f "${run_file}.tmp" "$run_file" "${run_file}.job"
                 fi
-                shopt -u nullglob
+                num_changed=$((num_changed + 1))
             fi
-        done < "$unfixable_file"
-    done
+        done < <(find "$run_files_dir" -maxdepth 1 -type f -name 'run_[0-9][0-9]_*' \
+            ! -name '*.job' ! -name '*.o' ! -name '*.e' ! -name '*.time_log' ! -name '*error_matches*' \
+            ! -regex '.*/run_[0-9][0-9]_.*_[0-9]{8}_.*' | sort -V)
+    fi
+    echo "$num_changed"
+}
+
+###########################################
+# Delete what is left of the dates in <download_dir>/dates_excluded_from_stack.txt (written by
+# burst_download.bash): SLC products, stack directories, configs, baselines and run_files lines.
+# Prints a line only for a date that still had something to delete.
+function remove_excluded_dates_from_stack() {
+    local slc_dir="${1:-SLC}"
+    local excluded_file="$slc_dir/dates_excluded_from_stack.txt"
+    [[ -s "$excluded_file" ]] || return 0
+    local -a stack_date_dirs=(secondarys coreg_secondarys coarse_interferograms interferograms merged)
+    local line ymd reason d f
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[0-9]{8} ]] || continue
+        ymd="${line:0:8}"
+        reason="$(echo "${line:8}" | awk '{print $1}')"
+        local -a removed_from=()
+        local -a paths=()
+        shopt -s nullglob
+        paths=("$slc_dir"/*"${ymd}"T*)
+        (( ${#paths[@]} > 0 )) && removed_from+=("$slc_dir")
+        for d in "${stack_date_dirs[@]}"; do
+            if [[ -d "$d/$ymd" ]]; then
+                paths+=("$d/$ymd")
+                removed_from+=("$d")
+            fi
+        done
+        local -a matches
+        for d in configs baselines; do
+            matches=("$d"/*"${ymd}"*)
+            if (( ${#matches[@]} > 0 )); then
+                paths+=("${matches[@]}")
+                removed_from+=("$d")
+            fi
+        done
+        matches=(run_files/run_*_"${ymd}"_*.{e,o,time_log} run_files/stdout_run_04_fullBurst_geo2rdr/*"${ymd}"*)
+        (( ${#matches[@]} > 0 )) && paths+=("${matches[@]}")
+        shopt -u nullglob
+        for f in "${paths[@]}"; do
+            rm -rf "$f"
+        done
+        if [[ "$(_remove_date_from_run_files_bash run_files "$ymd" 2)" != "0" ]]; then
+            removed_from+=("run_files")
+        fi
+        if (( ${#removed_from[@]} > 0 )); then
+            echo "Removed $ymd from ${removed_from[*]} ($reason, see $excluded_file)"
+        fi
+    done < "$excluded_file"
 }
 
 ###########################################

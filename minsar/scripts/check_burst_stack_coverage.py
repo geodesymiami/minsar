@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Per-date SAFE coverage: required subswaths, burst-count homogeneity, azimuth extras.
 
-Writes under SLC/ (or the SAFE parent directory):
+Writes check results (not decisions) under SLC/coverage_check/:
 
-  dates_missing_subswath.txt
-  dates_inconsistent_burst_count.txt
-  dates_extra_azimuth_bursts.txt
+  missing_subswath.txt       YYYYMMDD missing=IW2
+  burst_count.txt            YYYYMMDD bursts_in_aoi=1 expected=3
+  extra_azimuth_bursts.txt   YYYYMMDD extra=1   (bursts outside the AOI)
+
+The burst count compares only bursts that touch the AOI, so a date with an extra
+burst outside the AOI matches a date without it.
 
 Example:
   check_burst_stack_coverage.py 32.25:32.28,48.92:48.95 SLC
@@ -27,9 +30,10 @@ from minsar.utils.bbox_cli_argv import argv_kw_from_parser, fix_argv_for_negativ
 SAFE_DATE_RE = re.compile(r'(\d{8})T\d{6}')
 IW_RE = re.compile(r'iw([123])', re.IGNORECASE)
 
-DATES_MISSING_SUBSWATH = 'dates_missing_subswath.txt'
-DATES_INCONSISTENT_BURST_COUNT = 'dates_inconsistent_burst_count.txt'
-DATES_EXTRA_AZIMUTH_BURSTS = 'dates_extra_azimuth_bursts.txt'
+COVERAGE_CHECK_DIR = 'coverage_check'
+MISSING_SUBSWATH = 'missing_subswath.txt'
+BURST_COUNT = 'burst_count.txt'
+EXTRA_AZIMUTH_BURSTS = 'extra_azimuth_bursts.txt'
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -145,12 +149,15 @@ def inspect_slc(slc_dir: Path, aoi, required: Set[int]) -> Tuple[List[dict], int
         if ymd is None:
             continue
         subswaths = _subswaths_in_safe(safe)
+        n_bursts = _total_bursts(subswaths)
+        extra_azimuth = _extra_azimuth_bursts(safe, aoi)
         records.append({
             'date': ymd,
             'path': safe,
             'subswaths': subswaths,
-            'n_bursts': _total_bursts(subswaths),
-            'extra_azimuth': _extra_azimuth_bursts(safe, aoi),
+            'n_bursts': n_bursts,
+            'n_bursts_in_aoi': max(n_bursts - extra_azimuth, 0),
+            'extra_azimuth': extra_azimuth,
         })
 
     if not required:
@@ -159,7 +166,7 @@ def inspect_slc(slc_dir: Path, aoi, required: Set[int]) -> Tuple[List[dict], int
     complete = [r for r in records if r['n_bursts'] > 0]
     expected_bursts = 0
     if complete:
-        expected_bursts = Counter(r['n_bursts'] for r in complete).most_common(1)[0][0]
+        expected_bursts = Counter(r['n_bursts_in_aoi'] for r in complete).most_common(1)[0][0]
 
     missing_subswath: List[str] = []
     inconsistent: List[str] = []
@@ -174,37 +181,33 @@ def inspect_slc(slc_dir: Path, aoi, required: Set[int]) -> Tuple[List[dict], int
                 missing_subswath.append(
                     f'{ymd} missing=' + ','.join(f'IW{n}' for n in missing)
                 )
-        if expected_bursts and r['n_bursts'] != expected_bursts:
-            inconsistent.append(f'{ymd} bursts={r["n_bursts"]} expected={expected_bursts}')
+        if expected_bursts and r['n_bursts_in_aoi'] != expected_bursts:
+            inconsistent.append(f'{ymd} bursts_in_aoi={r["n_bursts_in_aoi"]} expected={expected_bursts}')
         if r['extra_azimuth'] > 0:
             extra_azimuth.append(f'{ymd} extra={r["extra_azimuth"]}')
 
-    out_dir = slc_dir.resolve()
-    (out_dir / DATES_MISSING_SUBSWATH).write_text(
+    out_dir = slc_dir.resolve() / COVERAGE_CHECK_DIR
+    out_dir.mkdir(exist_ok=True)
+    (out_dir / MISSING_SUBSWATH).write_text(
         ''.join(line + '\n' for line in missing_subswath), encoding='utf-8'
     )
-    (out_dir / DATES_INCONSISTENT_BURST_COUNT).write_text(
+    (out_dir / BURST_COUNT).write_text(
         ''.join(line + '\n' for line in inconsistent), encoding='utf-8'
     )
-    (out_dir / DATES_EXTRA_AZIMUTH_BURSTS).write_text(
+    (out_dir / EXTRA_AZIMUTH_BURSTS).write_text(
         ''.join(line + '\n' for line in extra_azimuth), encoding='utf-8'
     )
 
     n_issues = len(missing_subswath) + len(inconsistent) + len(extra_azimuth)
     req_str = ','.join(f'IW{n}' for n in sorted(required)) if required else '(none)'
-    print(f'slc: {out_dir}')
+    print(f'slc: {slc_dir.resolve()}')
     print(f'SAFE directories: {len(records)}')
     print(f'Required subswaths: {req_str}')
-    print(f'Expected burst count: {expected_bursts}')
-    print(f'Missing subswath: {len(missing_subswath)}')
-    print(f'Inconsistent burst count: {len(inconsistent)}')
-    print(f'Extra azimuth bursts: {len(extra_azimuth)}')
-    if missing_subswath:
-        print(f'Wrote {out_dir / DATES_MISSING_SUBSWATH}')
-    if inconsistent:
-        print(f'Wrote {out_dir / DATES_INCONSISTENT_BURST_COUNT}')
-    if extra_azimuth:
-        print(f'Wrote {out_dir / DATES_EXTRA_AZIMUTH_BURSTS}')
+    print(f'Expected bursts in AOI: {expected_bursts}')
+    print(f'Dates missing a subswath: {len(missing_subswath)}')
+    print(f'Dates with other burst count in AOI: {len(inconsistent)}')
+    print(f'Dates with bursts outside AOI: {len(extra_azimuth)}')
+    print(f'Results: {out_dir}')
 
     return records, n_issues
 

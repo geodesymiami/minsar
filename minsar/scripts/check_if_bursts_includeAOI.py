@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Per acquisition date (YYYYMMDD in filename): test whether burst GeoTIFF footprints cover AOI.
 
-Writes ``dates_not_including_AOI.txt`` in the common parent directory of the matched TIFFs:
+Writes ``coverage_check/aoi_not_covered.txt`` in the common parent directory of the matched TIFFs:
 
     check_if_bursts_includeAOI.py -8.302:-8.235,123.491:123.543 'SLC/*.tif*'
 
@@ -38,7 +38,8 @@ except ImportError:
 # 5e-5 deg is ~5.5 m in latitude; enough to absorb numerical edges but not true AOI gaps.
 _EPS_DEG = 5e-5
 
-DATES_NOT_INCLUDING_AOI_LOG = 'dates_not_including_AOI.txt'
+COVERAGE_CHECK_DIR = 'coverage_check'
+AOI_NOT_COVERED = 'aoi_not_covered.txt'
 
 _BURST_ACQ_DATE_RE = re.compile(r'(\d{8})T\d{6}')
 
@@ -307,7 +308,7 @@ USAGE = '''Usage:
 Example:
   check_if_bursts_includeAOI.py -8.302:-8.235,123.491:123.543 'SLC/*.tif*'
 
-Writes dates_not_including_AOI.txt in the directory holding the TIFFs (one YYYYMMDD per line
+Writes coverage_check/aoi_not_covered.txt in the directory holding the TIFFs (one YYYYMMDD per line
 for acquisitions whose footprint union does not fully cover the bbox AOI).'''
 
 
@@ -427,8 +428,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f'n_tifs={len(chunk)}',
                 file=sys.stderr,
             )
-    out_dir = _common_parent_dir(tifs)
-    log_path = out_dir / DATES_NOT_INCLUDING_AOI_LOG
+    out_dir = _common_parent_dir(tifs) / COVERAGE_CHECK_DIR
+    out_dir.mkdir(exist_ok=True)
+    log_path = out_dir / AOI_NOT_COVERED
 
     payload = ''.join(d + '\n' for d in sorted(bad_dates))
     log_path.write_text(payload, encoding='utf-8')

@@ -41,22 +41,20 @@ def sentinel_download_dir(project_dir):
     return slc_dir
 
 
-def load_unfixable_partial_swath_dates(project_dir):
-    """Dates listed by burst_download as missing a subswath after lon-extension repair."""
-    return set(load_unfixable_partial_swath_entries(project_dir).keys())
+EXCLUDED_FROM_STACK = 'dates_excluded_from_stack.txt'
+EXCLUDED_AT_RUN_04 = 'dates_excluded_at_run_04.txt'
 
 
-def load_unfixable_partial_swath_entries(project_dir):
-    """Map YYYYMMDD -> full line from dates_unfixable_partial_swath.txt in the download dir."""
-    unfixable_file = os.path.join(sentinel_download_dir(project_dir), 'dates_unfixable_partial_swath.txt')
+def load_excluded_dates(project_dir):
+    """Map YYYYMMDD -> 'REASON DETAIL' from dates_excluded_from_stack.txt in the download dir."""
+    excluded_file = os.path.join(sentinel_download_dir(project_dir), EXCLUDED_FROM_STACK)
     entries = {}
-    if not os.path.isfile(unfixable_file):
+    if not os.path.isfile(excluded_file):
         return entries
-    with open(unfixable_file) as f:
+    with open(excluded_file) as f:
         for line in f:
-            line = line.strip()
             if len(line) >= 8 and line[:8].isdigit():
-                entries[line[:8]] = line
+                entries[line[:8]] = ' '.join(line[8:].split())
     return entries
 
 
@@ -227,17 +225,13 @@ def main(iargs=None):
 
        # this covers missing frames: run_files are generated although a frame in the middle is missing
        if 'fullBurst_geo2rdr' in job_name:
-          unfixable_swath_dates = load_unfixable_partial_swath_dates(project_dir)
-          unfixable_swath_entries = load_unfixable_partial_swath_entries(project_dir)
+          excluded_dates = load_excluded_dates(project_dir)
+          run_04_log = os.path.join(sentinel_download_dir(project_dir), EXCLUDED_AT_RUN_04)
           for file in list(error_files):
               date = date_from_job_output_basename(file)
-              if date in unfixable_swath_dates:
-                  print('WARNING: partial-subswath date {} listed in dates_unfixable_partial_swath.txt: removing from run_files'.format(date))
-                  putils.log_removed_bursts_missing(
-                      sentinel_download_dir(project_dir),
-                      unfixable_swath_entries.get(date, date),
-                      reason='removed at run_04 (partial subswath)',
-                  )
+              if date in excluded_dates:
+                  print('WARNING: {} is listed in {} ({}): removing from run_files'.format(date, EXCLUDED_FROM_STACK, excluded_dates[date]))
+                  putils.log_excluded_date(run_04_log, date, 'excluded_before', excluded_dates[date])
                   putils.run_remove_date_from_run_files(run_files_dir=run_files_dir, date=date, start_run_file=4)
                   for secondary_date_dir in (
                       os.path.join(project_dir, 'secondarys', date),
@@ -248,7 +242,7 @@ def main(iargs=None):
                       except OSError:
                           pass
                   with open(run_files_dir + '/removed_dates.txt', 'a') as rd:
-                      rd.writelines('run_04: removing {} (dates_unfixable_partial_swath.txt)\n'.format(date))
+                      rd.writelines('run_04: removing {} ({})\n'.format(date, EXCLUDED_FROM_STACK))
                   out_dir = run_files_dir + '/stdout_run_04_fullBurst_geo2rdr'
                   os.makedirs(out_dir, exist_ok=True)
                   if os.path.isfile(file):
@@ -260,12 +254,7 @@ def main(iargs=None):
                   if check_words_in_file(file, string):
                       date = file.split("_")[-2]
                       missing_iw = putils.infer_missing_iw_from_error_file(file)
-                      log_line = '{} missing={}'.format(date, missing_iw) if missing_iw else date
-                      putils.log_removed_bursts_missing(
-                          sentinel_download_dir(project_dir),
-                          log_line,
-                          reason='removed at run_04 (FileNotFoundError)',
-                      )
+                      putils.log_excluded_date(run_04_log, date, 'missing_subswath', 'missing=' + (missing_iw or 'unknown'))
                       print( 'WARNING: \"' + string + '\" found in ' + os.path.basename(file) + ': removing ' + date + ' from run_files ')
                       putils.run_remove_date_from_run_files(run_files_dir=run_files_dir, date=date, start_run_file = 4 )
                       secondary_date_dir = project_dir + '/coreg_secondarys/' + date
