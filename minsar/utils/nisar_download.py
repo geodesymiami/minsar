@@ -565,6 +565,29 @@ def with_frequency_a(products: list, track) -> list:
     return kept
 
 
+def one_mode_per_acquisition(products: list, key) -> list:
+    """One product per frame and key(product) (date or date pair): where a frame has granules of two modes for it
+    (track 135 frame 22 on 20260717: 4005_DHDH and 4005_SHSH), the mode most of the stack has."""
+    from collections import Counter
+
+    from minsar.src.minsar.cli.asf_search_args import _nisar_mode
+
+    def mode(product):
+        return _nisar_mode(product.properties["fileName"])
+
+    counts = Counter(mode(product) for product in products)
+    best = {}
+    for product in products:
+        slot = (product.properties["frameNumber"], key(product))
+        if slot not in best or counts[mode(product)] > counts[mode(best[slot])]:
+            best[slot] = product
+    kept = {id(product) for product in best.values()}
+    dropped = sorted(product.properties["fileName"] for product in products if id(product) not in kept)
+    if dropped:
+        print(f"Another mode on the same date, left out: {' '.join(dropped)}")
+    return [product for product in products if id(product) in kept]
+
+
 def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) -> dict[int, float]:
     """Part of the AOI (0-1) under the footprints of each frame."""
     from shapely.geometry import box, shape
@@ -597,6 +620,7 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
         frames_text = ",".join(map(str, frames_wanted)) if frames_wanted else "any"
         raise RuntimeError(f"No NISAR GSLC at the ASF for track {search.track} frame {frames_text}, {search.start:%Y%m%d}-{search.end:%Y%m%d}")
     products = with_frequency_a(products, search.track)
+    products = one_mode_per_acquisition(products, lambda product: nisar_gslc.gslc_date(Path(product.properties["fileName"])))
     cover = aoi_cover_by_frame(products, bbox)
     # the frame covering most of the AOI first: where frames overlap its pixels are kept
     frames = sorted(cover, key=lambda frame: (-cover[frame], frame))
@@ -638,6 +662,7 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
         for product in search_products("GUNW", bbox, search.start, search.end, search.track, frames)
         if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates) and int(product.properties["frameNumber"]) in frames
     ]
+    pairs = one_mode_per_acquisition(pairs, lambda product: gunw_pair_dates(product.properties["fileName"]))
     unconnected = missing_gunw_links(gslc_dates, [gunw_pair_dates(product.properties["fileName"]) for product in pairs])
     if unconnected:
         raise RuntimeError(f"No GUNW pair connects these GSLC dates to {gslc_dates[0]}: {' '.join(unconnected)}")
