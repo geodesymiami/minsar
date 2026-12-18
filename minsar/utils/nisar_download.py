@@ -26,6 +26,7 @@ EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml
   nisar_download.py --config sweets_config.yaml --extent frame
   nisar_download.py --config sweets_config.yaml --gunw
+  nisar_download.py --config sweets_config.yaml --extent frame --frames 70,71 --gunw
 """
 GUNW_DIR = "interferograms"
 FRAMES_DIR = "frames"
@@ -51,7 +52,19 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--extent", choices=("aoi", "frame"), default="aoi", help="download the AOI rows and columns only, or the whole frame (default: aoi)")
     parser.add_argument("--gunw", action="store_true", help="also download the GUNW pairs of these dates (ionosphere phase screens)")
     parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL, metavar="N", help=f"downloads at once (default: {DEFAULT_PARALLEL})")
+    parser.add_argument("--frames", type=_frame_list, metavar="LIST", help="frames of the track to use, e.g. 70,71 (default: the frame of the config, else every frame touching the AOI)")
     return parser
+
+
+def _frame_list(value: str) -> list[int]:
+    """Comma list of frame numbers."""
+    try:
+        frames = [int(token) for token in value.split(",") if token.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"frames must be numbers separated by commas, got {value!r}") from None
+    if not frames:
+        raise argparse.ArgumentTypeError("frames is empty")
+    return frames
 
 
 def _transient(exc: BaseException) -> bool:
@@ -99,7 +112,7 @@ def write_vertex_files(work_dir: Path, data_dir: Path, bbox: tuple[float, float,
         (directory / "vertex.txt").write_text(url + "\n")
 
 
-def search_products(level: str, bbox: tuple[float, float, float, float], start, end, track: int | None, frame: int | None) -> list:
+def search_products(level: str, bbox: tuple[float, float, float, float], start, end, track: int | None, frames: list[int] | None) -> list:
     """One ASF product per date (GSLC) or date pair (GUNW) for the AOI, track and frame."""
     import asf_search as asf
 
@@ -119,8 +132,8 @@ def search_products(level: str, bbox: tuple[float, float, float, float], start, 
         ),
     )
     products = _keep_one_nisar_version(list(results))
-    if frame is not None:
-        products = _filter_results_by_frame(products, [int(frame)])
+    if frames:
+        products = _filter_results_by_frame(products, frames)
     return sorted(products, key=lambda product: product.properties["fileName"])
 
 
@@ -564,7 +577,7 @@ def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) 
     return {frame: unary_union(geoms).intersection(aoi).area / aoi.area for frame, geoms in footprints.items()}
 
 
-def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: int) -> None:
+def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: int, frames_wanted: list[int] | None = None) -> None:
     """Download GSLCs (and GUNWs), write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
 
@@ -578,9 +591,11 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     data_dir.mkdir(parents=True, exist_ok=True)
     write_vertex_files(work_dir, data_dir, bbox, search)
 
-    products = search_products("GSLC", bbox, search.start, search.end, search.track, search.frame)
+    frames_wanted = frames_wanted or ([int(search.frame)] if search.frame is not None else None)
+    products = search_products("GSLC", bbox, search.start, search.end, search.track, frames_wanted)
     if not products:
-        raise RuntimeError(f"No NISAR GSLC at the ASF for track {search.track} frame {search.frame}, {search.start:%Y%m%d}-{search.end:%Y%m%d}")
+        frames_text = ",".join(map(str, frames_wanted)) if frames_wanted else "any"
+        raise RuntimeError(f"No NISAR GSLC at the ASF for track {search.track} frame {frames_text}, {search.start:%Y%m%d}-{search.end:%Y%m%d}")
     products = with_frequency_a(products, search.track)
     cover = aoi_cover_by_frame(products, bbox)
     # the frame covering most of the AOI first: where frames overlap its pixels are kept
@@ -620,7 +635,7 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     gunw_dir.mkdir(exist_ok=True)
     pairs = [
         product
-        for product in search_products("GUNW", bbox, search.start, search.end, search.track, frames[0] if len(frames) == 1 else None)
+        for product in search_products("GUNW", bbox, search.start, search.end, search.track, frames)
         if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates) and int(product.properties["frameNumber"]) in frames
     ]
     unconnected = missing_gunw_links(gslc_dates, [gunw_pair_dates(product.properties["fileName"]) for product in pairs])
@@ -643,7 +658,7 @@ def main(iargs: list[str] | None = None) -> int:
         parser.error(f"sweets config not found: {inps.config}")
     message_rsmas.log(str(work_dir), os.path.basename(__file__) + " " + " ".join(iargs if iargs is not None else sys.argv[1:]))
     try:
-        download(work_dir, inps.config, inps.extent, inps.gunw, inps.parallel)
+        download(work_dir, inps.config, inps.extent, inps.gunw, inps.parallel, inps.frames)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

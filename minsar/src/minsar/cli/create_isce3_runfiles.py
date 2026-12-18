@@ -2338,10 +2338,9 @@ def _sweets_config_line(workflow: str, context: dict[str, object]) -> str:
 
         if track is None:
             raise ValueError(f"asf.relativeOrbit is not set in {template}")
-        frame = str(context.get("frame") or "")
-        if frame and not frame.isdigit():
-            raise ValueError(f"asf.frame must be one frame number in {template}, got {frame!r}")
-        return nisar_gslc_config_command(str(context["aoi"]), start_date, end_date, track, int(frame) if frame else None) + " --overwrite"
+        frames = _nisar_frames(context)
+        # sweets holds one frame; several go to nisar_download.py --frames
+        return nisar_gslc_config_command(str(context["aoi"]), start_date, end_date, track, frames[0] if len(frames) == 1 else None) + " --overwrite"
     command, _ = build_from_template(
         template,
         source,
@@ -2692,9 +2691,11 @@ def _gslc_stage_bodies(
     dolphin_bounds = _dolphin_bounds(context)
     sy, sx = strides if strides is not None else DEFAULT_STRIDES
     gunw = " --gunw" if iono_method == "gunw" else ""
+    frames = _nisar_frames(context)
+    frames_flag = f" --frames {','.join(map(str, frames))}" if len(frames) > 1 else ""
     download = _bash_script(
         f"sweets_download.py --config {cfg}",
-        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{gunw}",
+        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{frames_flag}{gunw}",
     )
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     he5_glob = _gslc_he5_glob(method)
@@ -2759,6 +2760,15 @@ def _dolphin_bounds(context: dict[str, object]) -> tuple[str, str, str, str]:
     from minsar.utils.generate_sweets_config import bbox_wsene
 
     return bbox_wsene(str(context["crop"]))
+
+
+def _nisar_frames(context: dict) -> list[int]:
+    """Frame numbers of asf.frame (one or a comma list); empty when not set."""
+    frame = str(context.get("frame") or "").strip()
+    tokens = [token.strip() for token in frame.split(",") if token.strip()]
+    if not all(token.isdigit() for token in tokens):
+        raise ValueError(f"asf.frame must be a frame number or comma list of frame numbers in {context.get('template')}, got {frame!r}")
+    return [int(token) for token in tokens]
 
 
 def _extent_from_aoi(aoi: str) -> str:
