@@ -78,6 +78,8 @@ Findings:
 
 With the row `unwrap_snaphu` (0.5 `looks` units) a task gets 9.6 GB and 18 tasks per node.
 
+Step 1 `unpack_topo_reference`, `topo.py` (`--num_process4topo 8`): qtestBurstChilesSenA120 (2026-12-18, burst download, 6 bursts in IW1 and IW2, looks 30, 10), one task, skx-dev node c454-033, job 3845507. Peak 0.12 GB, failed after 8 s with `OSError: [Errno 12] Cannot allocate memory` in `os.fork()` when starting the pool of 8 processes. The same reference date and settings passed on pvc (ChilesSenA120, 0.18 GB peak). With so small a parent process, the cause is probably the node, not the job.
+
 ## MiaplPy step 5 `unwrap_ifgram`
 
 Stampede3 skx-dev: 48 cores and 191 GB per node. snaphu (`miaplpy.unwrap.method = auto`), one tile (`--num_tiles 1`, `snaphu.tileNumPixels = 10000000000`). `LAUNCHER_PPN` is set by `resize_miaplpy_unwrap_jobfiles.py` (run after step 1), not by `job_defaults.cfg`: per task `LENGTH * WIDTH * 420` bytes (`minsar/utils/unwrap_memory.py`), `PPN = floor(192000 MB / per task) - 2`. Each task is `unwrap_ifgram.py` (Python) with a `snaphu` child; both stay resident.
