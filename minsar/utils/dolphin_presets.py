@@ -84,6 +84,30 @@ DOLPHIN_PRESETS: dict[str, tuple[int, int]] = {
 
 DOLPHIN_PRESET_CHOICES = tuple(DOLPHIN_PRESETS)
 
+# --resolution NAME for NISAR: strides and half-window, each (Y, X), in pixels of the 5 x 5 m posting of 40 MHz GSLCs
+NISAR_GSLC_POSTING_M = 5.0
+NISAR_RESOLUTION_PRESETS: dict[str, dict[str, tuple[int, int]]] = {
+    "vvfine": {"strides": (1, 1), "half_window": (6, 6)},
+    "vfine": {"strides": (3, 3), "half_window": (6, 6)},
+    "fine": {"strides": (6, 6), "half_window": (12, 12)},
+    "coarse": {"strides": (20, 20), "half_window": (40, 40)},
+}
+
+
+def pixel_and_window_m(strides: tuple[int, int] | None, half_window: tuple[int, int] | None, posting_yx: tuple[float, float]) -> str:
+    """'pixel 100 m, window 405 m' (or 'Y x X m' when not square) for strides and half-window at a posting (Y, X) in m."""
+
+    def size(cells: tuple[float, float]) -> str:
+        y, x = cells[0] * posting_yx[0], cells[1] * posting_yx[1]
+        return f"{y:g} m" if y == x else f"{y:g} x {x:g} m"
+
+    parts = []
+    if strides is not None:
+        parts.append(f"pixel {size(strides)}")
+    if half_window is not None:
+        parts.append(f"window {size((2 * half_window[0] + 1, 2 * half_window[1] + 1))}")
+    return ", ".join(parts)
+
 DOLPHIN_PRESET_HELP = (
     "phase-linking half-window: standard 6x12, dry 5x11, wet 9x18, arctic 9x19 "
     f"(Default: {DEFAULT_PRESET})"

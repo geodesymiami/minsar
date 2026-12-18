@@ -6,6 +6,7 @@ The stack prefix follows asf.platform: alos2Stack for ALOS-2, else topsStack
 
 import re
 
+from minsar.utils.dolphin_presets import NISAR_GSLC_POSTING_M, NISAR_RESOLUTION_PRESETS, pixel_and_window_m
 from minsar.utils.sar_platform import normalize_sar_platform_token
 
 RANGE_OPTIONS = ("--rangeLooks", "--range-looks", "--topsStack.rangeLooks", "--alos2Stack.rangeLooks")
@@ -34,6 +35,12 @@ def _active_value(text, key):
     """Value on the last uncommented 'key = value' line, or None."""
     matches = re.findall(rf"(?m)^\s*{re.escape(key)}\s*=\s*([^\s#]+)", text)
     return matches[-1] if matches else None
+
+
+def is_nisar(text):
+    """True when asf.platform is NISAR (dolphin strides and half-window instead of looks)."""
+    platform = _active_value(text, "asf.platform")
+    return bool(platform) and normalize_sar_platform_token(platform) == "NISAR"
 
 
 def stack_prefix(text):
@@ -70,10 +77,25 @@ def resolution_preset(prefix, name):
     """Return {'looks': (range, azimuth), 'window': (range, azimuth)}. ValueError when the stack has no such preset."""
     presets = RESOLUTION_PRESETS.get(prefix)
     if presets is None:
-        raise ValueError(f"--resolution is not defined for {prefix} (only for {', '.join(RESOLUTION_PRESETS)})")
+        raise ValueError(f"--resolution is not defined for {prefix} (only for ALOS-2 and NISAR templates)")
     if name not in presets:
         raise ValueError(f"--resolution must be one of {', '.join(presets)}, got {name}")
     return presets[name]
+
+
+def set_nisar_resolution_in_template_text(text, name):
+    """Write dolphin.strides and dolphin.halfWindow of a NISAR --resolution preset. Return (new text, {key: 'value  (size in m)'})."""
+    if name not in NISAR_RESOLUTION_PRESETS:
+        raise ValueError(f"--resolution must be one of {', '.join(NISAR_RESOLUTION_PRESETS)}, got {name}")
+    preset = NISAR_RESOLUTION_PRESETS[name]
+    posting = (NISAR_GSLC_POSTING_M, NISAR_GSLC_POSTING_M)
+    changed = {}
+    for key, cells, sizes in (("dolphin.strides", preset["strides"], pixel_and_window_m(preset["strides"], None, posting)),
+                              ("dolphin.halfWindow", preset["half_window"], pixel_and_window_m(None, preset["half_window"], posting))):
+        value = ",".join(map(str, cells))
+        text = _set_assignment(text, key, value)
+        changed[key] = f"{value}  ({sizes})"
+    return text, changed
 
 
 def set_window_in_template_text(text, window):

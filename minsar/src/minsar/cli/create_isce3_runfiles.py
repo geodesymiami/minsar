@@ -29,6 +29,7 @@ from minsar.utils.dolphin_presets import (
     DOLPHIN_CONFIG_HELP,
     DOLPHIN_PRESET_CHOICES,
     DOLPHIN_PRESET_HELP,
+    NISAR_GSLC_POSTING_M,
     NO_PRESET_NAMING_HELP,
     MODE_OPERA_DISP_METHOD_STRING,
     OPERA_DISP_METHOD_STRING,
@@ -42,6 +43,7 @@ from minsar.utils.dolphin_presets import (
     normalize_tropo_method,
     normalize_unwrap_method,
     parse_strides,
+    pixel_and_window_m,
     resolve_half_window_strides,
     single_run_science_passthrough,
 )
@@ -2250,10 +2252,11 @@ def _print_plan(
         _out(f"Dolphin mode: {dolphin_mode}")
     if dolphin_dir and workflow in DOLPHIN_WORKFLOWS:
         _out(f"Dolphin dir: {dolphin_dir}")
+    nisar_posting = (NISAR_GSLC_POSTING_M, NISAR_GSLC_POSTING_M) if workflow == "gslc" else None
     if workflow in DOLPHIN_WORKFLOWS and half_window is not None:
-        _out(f"Half-window: {half_window[0]} {half_window[1]}")
+        _out(f"Half-window: {half_window[0]} {half_window[1]}" + (f" ({pixel_and_window_m(None, half_window, nisar_posting)})" if nisar_posting else ""))
     if workflow in DOLPHIN_WORKFLOWS and strides is not None:
-        _out(f"Stride: {strides[0]} {strides[1]}")
+        _out(f"Stride: {strides[0]} {strides[1]}" + (f" ({pixel_and_window_m(strides, None, nisar_posting)})" if nisar_posting else ""))
     if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and unwrap_method:
         _out(f"Unwrap method: {unwrap_method}")
     if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and tropo_method:

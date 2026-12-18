@@ -51,6 +51,8 @@ options:
   --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 32)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
+  --resolution NAME     NISAR dolphin.strides and dolphin.halfWindow (pixel, window): vvfine 1,1 6,6 (5 m, 65 m); vfine 3,3 6,6 (15 m, 65 m);
+                        fine 6,6 12,12 (30 m, 125 m); coarse 20,20 40,40 (100 m, 405 m); --stride and --half-window win
   --half-window-preset {standard,dry,wet,arctic}
                         phase-linking half-window: standard 6x12, dry 5x11, wet 9x18, arctic 9x19 (Default: standard)
   --dolphin-mode MODE   {single-run,opera} (one Dolphin stack or local DISP-S1; not for disp-s1) (Default: single-run)
@@ -83,6 +85,7 @@ Examples:
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --start-date 20170101 --end-date 20211231
   ${SCRIPT_NAME} 19.28:19.4,-155.355:-155.200 HawaiiKilauea --flight-dir asc --platform NISAR --start-date 20260601 --end-date 20260930
   ${SCRIPT_NAME} \$TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
+  ${SCRIPT_NAME} \$TE/OsborneRoadSlideFrameNisarD143.template --resolution coarse
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --data-type cslc --start-date 20170101 --end-date 20211231
 EOF
 }
@@ -585,6 +588,7 @@ positionals=()
 gen_args=()
 gen_step_args=()
 cli_template_options=()
+cli_resolution=""
 original_args=("$@")
 cli_command_aoi="${MINSAR_CLI_COMMAND_AOI:-}"
 unset MINSAR_CLI_COMMAND_AOI
@@ -726,6 +730,12 @@ while [[ $# -gt 0 ]]; do
             gen_args+=("$1" "$2")
             shift 2
             ;;
+        --resolution)
+            [[ $# -ge 2 && "$2" != -* ]] || die "$1 requires vvfine, vfine, fine or coarse"
+            has_science=true
+            cli_resolution="$2"
+            shift 2
+            ;;
         --stride)
             [[ $# -ge 3 ]] || die "$1 requires Y X"
             has_science=true
@@ -829,6 +839,10 @@ if [[ -n "$cli_command_aoi" ]]; then
         write_log_line "$(date +"%Y%m%d:%H-%M") * custom_template_options.py apply $(basename "$template_file")" "$work_dir"
         printf '%s\n' "$custom_out" | tee -a "$work_dir/log"
     fi
+fi
+if [[ -n "$cli_resolution" ]]; then
+    write_log_line "$(date +"%Y%m%d:%H-%M") * set_template_looks.py $(basename "$template_file") --resolution $cli_resolution" "$work_dir"
+    "${MINSAR_HOME}/minsar/scripts/set_template_looks.py" "$template_file" --resolution "$cli_resolution" || exit 1
 fi
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
     write_log_line "$(date +"%Y%m%d:%H-%M") * set_template_options.py $(basename "$template_file") ${cli_template_options[*]}" "$work_dir"
