@@ -43,6 +43,7 @@ flowchart TD
 5. **4b – Filter:** For each remaining `*.SAFE` in `$slc_dir`, extract date from name (`S1A_IW_SLC__1SDV_YYYYMMDDTHHMMSS_...` → `YYYY-MM-DD`) and remove lines with `--start-date YYYY-MM-DD ` from run_burst2stack. If file empty, exit 0.
 6. **Run:** `xargs -P "$num_parallel" -I {} bash -c 'cd SLC && {}' < run_burst2stack`. Parallelism = max(1, parallel / max_bursts_per_date).
 7. **Post-run verification and retry (Option A):** Run `check_SAFE_completeness.py` again (remove incomplete SAFEs from main pass). Compare expected dates (from run_burst2stack) vs actual complete SAFEs. Write `burst2stack_failures.txt` (one line per failed date: `YYYY-MM-DD  reason`), write `run_burst2stack_rerun` with burst2stack commands for failed dates. If non-empty: one retry pass via xargs, then run `check_SAFE_completeness.py` again (remove incomplete SAFEs from retry so re-verify correctly flags failures), then re-verify and rebuild failures/rerun files. If any still fail: print message and manual rerun command.
+8. **Coverage checks and excluded dates:** `check_burst_stack_coverage.py` (subswaths, bursts in the AOI) with lon-only repair and re-stacking, then `check_if_bursts_includeAOI.py`. Dates that stay bad are written to `SLC/dates_excluded_from_stack.txt` and their SLC products deleted. See [Coverage checks and excluded dates](#coverage-checks-and-excluded-dates).
 
 ## asf_burst_listing.txt format
 
@@ -54,7 +55,7 @@ flowchart TD
 ```
 burst_download.bash [--relativeOrbit N] [--intersectsWith POL] [--start-date DATE] [--end-date DATE] \
   [--work-dir DIR] [--slc-dir DIR | --dir DIR] [--parallel N] [--skip-listing] \
-  [--no-check-bursts-includeAOI] [--exclude-season MMDD-MMDD] [--help]
+  [--no-check-bursts-includeAOI] [--no-check-subswath-coverage] [--exclude-season MMDD-MMDD] [--help]
 ```
 
 ### Options and defaults
@@ -146,17 +147,41 @@ xargs -P N -I {} bash -c 'cd SLC && {}' < SLC/run_burst2stack_rerun
 - Per date: `--start-date YYYY-MM-DD --end-date YYYY-MM-DD` (end = start + 1 day).
 - Other: `--rel-orbit`, `--pols`, `--swaths`, `--mode`, `--min-bursts`, `--all-anns`, `--keep-files`.
 
-## burst2stack: AOI pruning inside burst_download.bash
+## Coverage checks and excluded dates
 
-After all per-date `burst2stack` commands complete (and after retries / AOI-extension loop), `minsar/scripts/burst_download.bash` (unless **`--no-check-bursts-includeAOI`** is set):
+After all per-date `burst2stack` commands complete (and after retries / AOI-extension loop), `burst_download.bash` checks the SAFEs against the **original** AOI (`extent_orig` from `--intersectsWith`, or `--aoi`), not the overlap-extension `extent` used for retried `burst2stack` calls.
 
-1. Converts the **original** AOI extent (`extent_orig` from `--intersectsWith`, W S E N) into `LAT_S:LAT_N,LON_W:LON_E`. This is **not** the overlap-extension `extent` used for retried `burst2stack` calls after the AOI-extension loop.
-2. Runs `check_if_bursts_includeAOI.py <bbox> "$slc_dir/*.tif*"`, which groups TIFFs by acquisition date (`YYYYMMDD` before `T######` in the filename) and writes `SLC/dates_not_including_AOI.txt` (**one `YYYYMMDD` line per date** whose burst footprint union does not fully cover the bbox).
-3. Reads that file and removes matching paths under `SLC/` (`*${ymd}T*`), which deletes both burst GeoTIFFs and `.SAFE` directories for those dates.
+Check results (what the SAFEs look like; a listed date may stay in the stack) go to `SLC/coverage_check/`. Decisions (dates dropped from the stack) go to one file, `SLC/dates_excluded_from_stack.txt`.
+
+```mermaid
+flowchart TD
+    A[check_burst_stack_coverage.py] --> B{missing subswath?}
+    B -->|no burst at ASF in widest box| X1[exclude: no_burst_at_asf]
+    B -->|yes| C[lon-only extension, re-run burst2stack]
+    C -->|still missing| X2[exclude: missing_subswath]
+    B -->|no| D{bursts in AOI differ from modal count?}
+    C -->|fixed| D
+    D -->|yes| E[re-stack with extent_final]
+    E -->|still differs| X3[exclude: burst_count]
+    D -->|no| F[check_if_bursts_includeAOI.py]
+    E -->|fixed| F
+    F -->|footprints do not cover AOI| X4[exclude: aoi_not_covered]
+```
+
+1. **`check_burst_stack_coverage.py AOI SLC`** (skip with `--no-check-subswath-coverage`) writes `SLC/coverage_check/missing_subswath.txt`, `burst_count.txt` and `extra_azimuth_bursts.txt`. The burst count compares only bursts whose footprint touches the AOI (`n_bursts - extra_azimuth`), so a date with an extra burst outside the AOI matches a date without it. Example: ChilesSenD142 dates whose data take starts one burst later (3 bursts) match dates with 4 bursts, one of them outside the AOI.
+2. **Repair and exclusion** in `burst_download.bash`: data gaps at ASF (`coverage_check/no_burst_at_asf.txt`), lon-only extension (`burst2stack_lon_extension.log`, final extent in `burst2stack_extent.txt`), re-stacking of burst-count dates. Dates that stay bad are excluded by `_exclude_dates_in_check_file CHECK_FILE REASON`, which appends `YYYYMMDD  REASON  DETAIL` to `dates_excluded_from_stack.txt`, deletes `SLC/*${ymd}T*` and prints one summary line per reason.
+3. **`check_if_bursts_includeAOI.py AOI "SLC/*.tif*"`** (skip with `--no-check-bursts-includeAOI`) groups TIFFs by acquisition date and writes `SLC/coverage_check/aoi_not_covered.txt` (one `YYYYMMDD` per date whose footprint union does not cover the AOI). These dates are excluded with reason `aoi_not_covered`.
+4. **`minsarApp.bash`** calls `remove_excluded_dates_from_stack` (`minsar/lib/minsarApp_specifics.sh`) after download, before creating run files and before the ifgram step. It deletes what is left of each excluded date in `SLC/`, `secondarys/`, `coreg_secondarys/`, `coarse_interferograms/`, `interferograms/`, `merged/`, `configs/`, `baselines/` and `run_files/` (from run step 2 onward), and prints `Removed YYYYMMDD from ...` only when something was left.
+5. **`check_job_outputs.py`** (run_04 `fullBurst_geo2rdr`) drops dates that still reach run_04 although listed in `dates_excluded_from_stack.txt`, or fail with missing subswath files, and logs them with `putils.log_excluded_date` to `SLC/dates_excluded_at_run_04.txt`.
 
 | File | Purpose |
 |------|---------|
-| `SLC/dates_not_including_AOI.txt` | Dates (one `YYYYMMDD` per line) whose footprint union does not fully cover the AOI bbox. Produced by `check_if_bursts_includeAOI.py` and consumed by `burst_download.bash` for deletion. Distinct from `dates_removed.txt` (incomplete `.SAFE` from `check_SAFE_completeness.py`) and `removed_dates_*.txt` (from `check_burst2safe_job_outputs.py`). |
+| `SLC/dates_excluded_from_stack.txt` | Every date dropped before stacking: `YYYYMMDD  REASON  DETAIL`, reasons `no_burst_at_asf`, `missing_subswath`, `burst_count`, `aoi_not_covered`. Rewritten on each `burst_download.bash` run. |
+| `SLC/dates_excluded_at_run_04.txt` | Dates dropped at run_04 by `check_job_outputs.py`, same format (`excluded_before`, `missing_subswath`). |
+| `SLC/coverage_check/*.txt` | Check results: `missing_subswath.txt`, `no_burst_at_asf.txt`, `burst_count.txt` (`bursts_in_aoi=N expected=M`), `extra_azimuth_bursts.txt` (kept dates with bursts outside the AOI), `aoi_not_covered.txt`. |
+| `SLC/burst2stack_extent.txt` | Extent (W S E N) of the final `burst2stack` runs. |
+
+Distinct from `dates_removed.txt` (incomplete `.SAFE`, downloaded again, from `check_SAFE_completeness.py`) and `removed_dates_*.txt` (from `check_burst2safe_job_outputs.py`).
 
 ## Related docs
 
