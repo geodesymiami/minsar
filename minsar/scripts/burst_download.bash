@@ -36,7 +36,7 @@ usage() {
     echo "                        --parallel / median bursts-per-date is smaller"
     echo "  --skip-listing        Skip asf_download --print; use existing asf_burst_listing.txt"
     echo "  --no-check-bursts-includeAOI  Skip check_if_bursts_includeAOI.py and AOI pruning"
-    echo "  --no-check-subswath-coverage  Skip subswath/burst-count repair after burst2stack"
+    echo "  --no-check-subswath-coverage  Skip subswath/AOI-coverage repair after burst2stack"
     echo "  --help, -h            Show this help"
     echo ""
     echo "Example:"
@@ -748,10 +748,10 @@ _run_burst2stack_rerun_file() {
 
 extent_stack="$extent"
 missing_subswath_file="$coverage_check_dir/missing_subswath.txt"
-burst_count_file="$coverage_check_dir/burst_count.txt"
+aoi_coverage_file="$coverage_check_dir/aoi_coverage.txt"
 extra_azimuth_file="$coverage_check_dir/extra_azimuth_bursts.txt"
 
-# 9–11. Subswath coverage audit, lon-only repair, azimuth/burst-count homogenization
+# 9–11. Subswath coverage audit, lon-only repair, re-stack of dates with low AOI coverage
 if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
     if [[ -z "${bbox_sn_we:-}" ]]; then
         bbox_sn_we=$(_bbox_sn_we_from_extent "$extent_orig") || {
@@ -844,12 +844,12 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
 
     echo "$extent_stack" > "$slc_dir/burst2stack_extent.txt"
 
-    # Re-stack dates with inconsistent burst counts, and after an extent extension also dates with
+    # Re-stack dates with low AOI coverage, and after an extent extension also dates with
     # extra along-track bursts. Without an extension the re-stack would repeat the same download.
     extent_final="$extent_stack"
     mapfile -t trim_ymds < <(
         {
-            _extract_coverage_dates "$burst_count_file"
+            _extract_coverage_dates "$aoi_coverage_file"
             if [[ "$extent_final" != "$extent_orig" ]]; then
                 _extract_coverage_dates "$extra_azimuth_file"
             fi
@@ -857,7 +857,7 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
     )
 
     if [[ ${#trim_ymds[@]} -gt 0 ]]; then
-        echo "Re-stacking ${#trim_ymds[@]} date(s) with extent_final=$extent_final (homogenize burst count / trim azimuth extras) ..."
+        echo "Re-stacking ${#trim_ymds[@]} date(s) with extent_final=$extent_final (low AOI coverage / trim azimuth extras) ..."
         for ymd in "${trim_ymds[@]}"; do
             _remove_slc_products_for_ymd "$ymd"
         done
@@ -867,9 +867,8 @@ if [[ "$skip_check_subswath_coverage" -eq 0 ]]; then
         _run_coverage_check
     fi
 
-    # Burst count in the AOI still differs from the modal count after re-stacking: ASF has no
-    # other bursts in the AOI for these dates
-    _exclude_dates_in_check_file "$burst_count_file" burst_count
+    # AOI coverage still low after re-stacking: ASF has no other bursts in the AOI for these dates
+    _exclude_dates_in_check_file "$aoi_coverage_file" aoi_coverage
 
     if command -v check_file_size.py &>/dev/null || [[ -f "$SCRIPT_DIR/check_file_size.py" ]]; then
         size_check_rc=0

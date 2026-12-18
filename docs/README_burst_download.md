@@ -29,10 +29,10 @@ Bursts are faster for every AOI up to about two thirds of a frame and use about 
 
 ## burst_download.bash: dates excluded from the stack
 
-Every date `burst_download.bash` drops before stacking is listed in **`SLC/dates_excluded_from_stack.txt`**, one line per date: `YYYYMMDD  REASON  DETAIL`. Its SLC products are deleted when the line is written, and the script prints one line per reason, e.g. `Excluded 6 date(s) from stack (burst_count): BURST/dates_excluded_from_stack.txt`.
+Every date `burst_download.bash` drops before stacking is listed in **`SLC/dates_excluded_from_stack.txt`**, one line per date: `YYYYMMDD  REASON  DETAIL`. Its SLC products are deleted when the line is written, and the script prints one line per reason, e.g. `Excluded 6 date(s) from stack (aoi_coverage): BURST/dates_excluded_from_stack.txt`.
 
 ```
-20150706  burst_count       bursts_in_aoi=1 expected=3
+20150706  aoi_coverage      aoi_covered=0.009 expected=1.000 bursts=1
 20260418  no_burst_at_asf   missing=IW2
 20260320  missing_subswath  missing=IW2
 20260601  aoi_not_covered
@@ -42,8 +42,8 @@ Every date `burst_download.bash` drops before stacking is listed in **`SLC/dates
 |--------|---------|
 | `no_burst_at_asf` | A required subswath has no burst at ASF, even in the widest box |
 | `missing_subswath` | A required subswath is still missing after the lon-only extension |
-| `burst_count` | The number of bursts in the AOI differs from the most common number, also after re-stacking |
-| `aoi_not_covered` | The burst footprints do not cover the AOI |
+| `aoi_coverage` | The bursts cover less than 95% of the AOI fraction that the median date covers, also after re-stacking |
+| `aoi_not_covered` | The SLC slice the bursts were cut from does not cover the AOI |
 
 The checks write their results under **`SLC/coverage_check/`**. These files describe the SAFEs as checked; they are not decisions, and a date listed there may stay in the stack (e.g. `extra_azimuth_bursts.txt`).
 
@@ -51,9 +51,9 @@ The checks write their results under **`SLC/coverage_check/`**. These files desc
 |-------|-------------|
 | Missing IW subswath vs modal/reference set | `missing_subswath.txt` (`YYYYMMDD missing=IW1`) |
 | Missing subswath without any burst at ASF | `no_burst_at_asf.txt` |
-| Bursts in the AOI differ from the modal count | `burst_count.txt` (`YYYYMMDD bursts_in_aoi=1 expected=3`) |
+| AOI coverage below 95% of the median date | `aoi_coverage.txt` (`YYYYMMDD aoi_covered=0.009 expected=1.000 bursts=1`) |
 | Bursts outside the AOI (along-track extras); kept | `extra_azimuth_bursts.txt` (`YYYYMMDD extra=1`) |
-| Burst footprints do not cover the AOI | `aoi_not_covered.txt` (`YYYYMMDD`) |
+| Parent SLC slice does not cover the AOI | `aoi_not_covered.txt` (`YYYYMMDD`) |
 
 Before stack steps, **`minsarApp.bash`** deletes what is left of the excluded dates: `SLC/` products, **`secondarys/`**, **`coreg_secondarys/`**, `interferograms/`, `merged/`, matching **`configs/`** / **`baselines/`**, and their lines in **`run_files/`** (from run step 2 onward). It prints `Removed YYYYMMDD from ...` only when something was left to delete.
 
@@ -65,7 +65,7 @@ After all per-date `burst2stack` commands finish, `minsar/scripts/burst_download
 
 `check_if_bursts_includeAOI.py <bbox> 'SLC/*.tif*'`
 
-It writes **`SLC/coverage_check/aoi_not_covered.txt`**: one **`YYYYMMDD`** per line for dates whose burst GeoTIFF footprint union does **not** fully cover the bbox AOI. These dates are excluded (`aoi_not_covered`).
+It writes **`SLC/coverage_check/aoi_not_covered.txt`**: one **`YYYYMMDD`** per line for dates whose footprint union does **not** fully cover the bbox AOI. These dates are excluded (`aoi_not_covered`). The footprint of a burst GeoTIFF is read from its companion XML and is that of the SLC slice the burst was cut from, so this check is much weaker than `aoi_coverage`.
 
 To skip this step (no `check_if_bursts_includeAOI.py`, no pruning), run `burst_download.bash` with **`--no-check-bursts-includeAOI`**.
 
@@ -73,14 +73,14 @@ To skip this step (no `check_if_bursts_includeAOI.py`, no pruning), run `burst_d
 
 After the main `burst2stack` pass (and the uniform AOI-extension loop for overlap errors), `burst_download.bash` runs **`check_burst_stack_coverage.py`** unless **`--no-check-subswath-coverage`** is set. It inspects each `SLC/*.SAFE` against the **original** AOI bbox (`extent_orig`).
 
-The burst count compares only the bursts that touch the AOI. A date with an extra burst outside the AOI therefore matches a date without it. Example: in ChilesSenD142 (AOI 0.60:0.89,-78.19:-77.75), half of the dates have bursts 303930–303933 and the other half 303931–303933, because their data take starts one burst later; burst 303930 lies outside the AOI, so both kinds of date are kept.
+The burst footprints come from the geolocation grid of the SAFE annotation XMLs (the measurement TIFFs and the per-burst GeoTIFFs carry no usable footprint). `aoi_covered` is the fraction of the AOI inside the footprints of a date. A date is flagged when it covers less than 95% (`MIN_RELATIVE_AOI_COVERAGE`) of what the median date covers; the burst count alone does not matter. Example: in ChilesSenD142 (AOI 0.60:0.89,-78.19:-77.75), half of the dates have bursts 303930–303933 (AOI covered 1.000) and the other half 303931–303933, because their data take starts one burst later (0.996, a sliver at the northern edge is missing). Both kinds are kept, as in a stack from SLCs; six dates with one burst (0.009) are excluded.
 
 **Repair:**
 
 0. **ASF data gaps** — one listing with the widest box (`SLC/asf_burst_listing_widest.txt`). A date whose missing subswath has no burst there is a data gap that widening cannot fix: it is excluded (`no_burst_at_asf`) without widening or download rounds (e.g. HawaiiSenD87 20260418: one IW1 burst at ASF, no IW2).
 1. **Lon-only extension** — for the remaining dates, widen W and E only (lat unchanged) in steps of `0.02` deg up to `0.15` deg; re-fetch ASF listing; remove and re-run `burst2stack` for affected dates. Log: `SLC/burst2stack_lon_extension.log`. Dates still missing a subswath are excluded (`missing_subswath`). Final stacking extent: `SLC/burst2stack_extent.txt`; when the widening fixed no date, it stays the extent from before the widening.
-2. **Azimuth trim / homogenize** — re-run `burst2stack` with `extent_final` for dates in `coverage_check/burst_count.txt`, and, only when the extent was extended in this run, for dates in `coverage_check/extra_azimuth_bursts.txt`. Without an extension, dates with extra azimuth bursts are left as downloaded. A widening that fixed no date does not count as an extension, so one dropped date does not re-stack every other date.
-3. **Drop burst-count dates** — a date still in `coverage_check/burst_count.txt` after step 2 (ASF has no other bursts in the AOI) is excluded (`burst_count`).
+2. **Azimuth trim / homogenize** — re-run `burst2stack` with `extent_final` for dates in `coverage_check/aoi_coverage.txt`, and, only when the extent was extended in this run, for dates in `coverage_check/extra_azimuth_bursts.txt`. Without an extension, dates with extra azimuth bursts are left as downloaded. A widening that fixed no date does not count as an extension, so one dropped date does not re-stack every other date.
+3. **Drop low-coverage dates** — a date still in `coverage_check/aoi_coverage.txt` after step 2 (ASF has no other bursts in the AOI) is excluded (`aoi_coverage`).
 4. **`check_file_size.py SLC`** — report any remaining burst-count outliers (warning only).
 
 Example of step 3: [burst_issues_GalapagosSenD128.md](burst_issues_GalapagosSenD128.md) lists five dates where the second SLC slice of the pass does not exist at ASF or Copernicus, so its bursts cannot be downloaded.
