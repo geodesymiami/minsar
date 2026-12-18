@@ -380,6 +380,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--iono-method",
         "--download",
         "--parallel",
+        "--resolution",
         "--ministack-size",
         "--reference-method",
         "--burst-count-method",
