@@ -30,6 +30,7 @@ Examples:
     $SCRIPT_NAME mintpy --json_mbtiles2insarmaps
     $SCRIPT_NAME mintpy --dataset geo --suffix thermal --insarmapshost \$INSARMAPSHOST2 --quiet-summary
     $SCRIPT_NAME mintpy --mask-thresh 0.85 --overwrite
+    $SCRIPT_NAME miaplpy_25-7_201502-202505/network_delaunay_4 --subset-lalo 39.82:40.18,-122.882:-122.48 --dataset geo
     $SCRIPT_NAME timeseries/S1_….he5 -m tc+sim --vmin 0.7 --vmin-sim 0.5
 
   Options:
@@ -65,6 +66,8 @@ Examples:
       --vmin-sim FLOAT                Similarity cutoff for -m tc+sim
       --mask-thresh FLOAT             Alias for -m tc --vmin (MintPy minTempCoh-style)
       --overwrite                     Replace input .he5 when remasking (no _tcNNN suffix; no backup)
+      --subset-lalo S:N,W:E           Crop each .he5 before ingest (subset_hdfeos5.py) into subset/ next to it, named with the
+                                      cropped footprint, so it is a dataset of its own; reused while newer than its source
       Default (no step flags): run both steps in order.
 
       Uses environment variables
@@ -112,6 +115,7 @@ mask_vmin=""
 mask_vmin_sim=""
 mask_overwrite=0
 ingest_mask_active=0
+subset_lalo=""
 ref_lalo=()
 dataset="geo"
 lat_step=""
@@ -180,6 +184,15 @@ do
         --overwrite)
             mask_overwrite=1
             shift
+            ;;
+        --subset-lalo=*)
+            subset_lalo="${key#--subset-lalo=}"
+            shift
+            ;;
+        --subset-lalo)
+            [[ $# -lt 2 ]] && { echo "Error: --subset-lalo requires S:N,W:E" >&2; exit 1; }
+            subset_lalo="$2"
+            shift 2
             ;;
         --ref-lalo)
             shift
@@ -311,6 +324,29 @@ validate_dataset() {
 }
 validate_dataset "$dataset"
 
+# --subset-lalo S:N,W:E: four numbers, S < N and W < E
+validate_subset_lalo() {
+    local box="$1" number='-?[0-9]+(\.[0-9]*)?'
+    [[ -z "$box" ]] && return 0
+    if ! [[ "$box" =~ ^($number):($number),($number):($number)$ ]]; then
+        echo "Error: --subset-lalo must be S:N,W:E (e.g. 39.82:40.18,-122.882:-122.48), got '$box'" >&2
+        exit 1
+    fi
+    if ! awk -v s="${BASH_REMATCH[1]}" -v n="${BASH_REMATCH[3]}" -v w="${BASH_REMATCH[5]}" -v e="${BASH_REMATCH[7]}" 'BEGIN { exit !(s < n && w < e) }'; then
+        echo "Error: --subset-lalo needs S < N and W < E, got '$box'" >&2
+        exit 1
+    fi
+    if ! awk -v w="${BASH_REMATCH[5]}" -v e="${BASH_REMATCH[7]}" 'BEGIN { exit !(e - w <= 180) }'; then
+        echo "Error: --subset-lalo spans more than 180 degrees of longitude, got '$box'" >&2
+        exit 1
+    fi
+    if [[ "$ingest_step" == "step2" ]]; then
+        echo "Error: --subset-lalo cannot be used with --step 2 / --json_mbtiles2insarmaps" >&2
+        exit 1
+    fi
+}
+validate_subset_lalo "$subset_lalo"
+
 # Resolve remask options (same semantics as remask_he5.py)
 resolve_ingest_mask_options() {
     if [[ -n "$mask_thresh" || -n "$mask_source" || -n "$mask_vmin" || -n "$mask_vmin_sim" || "$mask_overwrite" == 1 ]]; then
@@ -363,6 +399,52 @@ ingest_apply_remask() {
         exit 1
     fi
     echo "$new_path"
+}
+
+# Footprint of an S:N,W:E box as in save_hdfeos5.py file names, corners NW, NE, SE, SW: N4018W12288_N4018W12248_N3982W12248_N3982W12288
+subset_footprint() {
+    local box="$1"
+    awk -v box="$box" 'function la(v) { return sprintf("%s%04d", v >= 0 ? "N" : "S", int((v < 0 ? -v : v) * 100 + 0.5)) }
+        function lo(v) { return sprintf("%s%05d", v >= 0 ? "E" : "W", int((v < 0 ? -v : v) * 100 + 0.5)) }
+        BEGIN { split(box, p, /[:,]/); s = p[1]; n = p[2]; w = p[3]; e = p[4]
+                printf "%s%s_%s%s_%s%s_%s%s\n", la(n), lo(w), la(n), lo(e), la(s), lo(e), la(s), lo(w) }'
+}
+
+# Crop one .he5 to --subset-lalo into subset/ next to it (out of the directory scan; its own JSON/), named with the
+# cropped footprint; prints the path to ingest (the input when it already has that footprint).
+ingest_apply_subset() {
+    local he5="$1"
+    local dir base stem footprint out_stem out_dir out footprint_re='(_[NS][0-9]{4}[EW][0-9]{5}){4}'
+    dir="$(cd "$(dirname "$he5")" && pwd)"
+    base="$(basename "$he5")"
+    stem="${base%.he5}"
+    footprint="$(subset_footprint "$subset_lalo")"
+    if [[ "$stem" =~ $footprint_re ]]; then
+        out_stem="$(echo "$stem" | sed -E "s/${footprint_re}/_${footprint}/")"
+    else
+        out_stem="${stem}_${footprint}"
+    fi
+    [[ "$out_stem" == "$stem" ]] && { echo "$he5"; return 0; }
+    out_dir="$dir"
+    [[ "$(basename "$dir")" == "subset" ]] || out_dir="${dir}/subset"
+    out="${out_dir}/${out_stem}.he5"
+    if [[ -f "$out" && "$out" -nt "$he5" ]]; then
+        echo "Subset exists: $out" | tee -a "$LOG_FILE" >&2
+        echo "$out"
+        return 0
+    fi
+    mkdir -p "$out_dir"
+    local -a cmd=(subset_hdfeos5.py "$he5" --subset-lalo "$subset_lalo" -o "$out")
+    echo "####################################" | tee -a "$LOG_FILE" >&2
+    echo "Subset before ingest: ${cmd[*]}" | tee -a "$LOG_FILE" >&2
+    "${cmd[@]}" 2>&1 | tee -a "$LOG_FILE" >&2
+    local status=${PIPESTATUS[0]}
+    if [[ "$status" -ne 0 ]]; then
+        echo "Error: subset_hdfeos5.py failed (exit $status); see log above" >&2
+        exit 1
+    fi
+    # subset_hdfeos5.py writes nothing when the box covers the whole file
+    [[ -f "$out" ]] && echo "$out" || echo "$he5"
 }
 
 # Normalize --suffix (same rules as sarvey2insarmaps.py)
@@ -587,6 +669,7 @@ ingest_submit_slurm_job() {
     [[ -n "$mask_vmin" ]] && cmd+=(--vmin "$mask_vmin")
     [[ -n "$mask_vmin_sim" ]] && cmd+=(--vmin-sim "$mask_vmin_sim")
     [[ "$mask_overwrite" == 1 ]] && cmd+=(--overwrite)
+    [[ -n "$subset_lalo" ]] && cmd+=(--subset-lalo "$subset_lalo")
     case "$ingest_step" in
         step1) cmd+=(--hdfeos5_2json_mbtiles) ;;
         step2) cmd+=(--json_mbtiles2insarmaps) ;;
@@ -800,6 +883,13 @@ ingest_step2_rsync_and_remote_ingest() {
 for ingest_file in "${ingest_files[@]}"; do
     if [[ -n "$suffix" ]]; then
         ingest_file="$(apply_ingest_suffix "$ingest_file" "$suffix")"
+    fi
+    if [[ -n "$subset_lalo" ]]; then
+        if [[ "$input_format" == "csv" ]]; then
+            echo "Error: --subset-lalo is for .he5 input, not CSV" >&2
+            exit 1
+        fi
+        ingest_file="$(ingest_apply_subset "$ingest_file")"
     fi
     if [[ $ingest_mask_active -eq 1 ]]; then
         if [[ "$input_format" == "csv" ]]; then

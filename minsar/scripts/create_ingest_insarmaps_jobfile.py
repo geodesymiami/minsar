@@ -41,6 +41,7 @@ EXAMPLE = """Examples:
     create_ingest_insarmaps_jobfile.py mintpy --dataset geo --suffix thermal
     create_ingest_insarmaps_jobfile.py miaplpy/network_single_reference --suffix auto
     create_ingest_insarmaps_jobfile.py mintpy --mask-thresh 0.85 --overwrite
+    create_ingest_insarmaps_jobfile.py miaplpy/network_delaunay_4 --subset-lalo 39.82:40.18,-122.882:-122.48
     create_ingest_insarmaps_jobfile.py timeseries/S1_….he5 -m tc --vmin 0.7
 """
 ###########################################################################################
@@ -82,6 +83,7 @@ def create_parser():
     add_mask_arguments(parser)
     parser.add_argument('--mask-thresh', dest='mask_thresh', type=float, default=None, help='Alias for -m tc --vmin (passed to ingest_insarmaps.bash)')
     parser.add_argument('--overwrite', dest='overwrite', action='store_true', help='Replace input .he5 when remasking (ingest_insarmaps.bash)')
+    parser.add_argument('--subset-lalo', dest='subset_lalo', metavar='S:N,W:E', default=None, help='Crop each .he5 before ingest (passed to ingest_insarmaps.bash)')
 
     # SLURM job options (from create_insarmaps_jobfile.py)
     parser.add_argument("--queue", dest="queue", metavar="QUEUE", 
@@ -167,6 +169,8 @@ def main(iargs=None):
             command_parts.extend(['--vmin-sim', str(inps.vmin_sim)])
     if inps.overwrite:
         command_parts.append('--overwrite')
+    if inps.subset_lalo:
+        command_parts.extend(['--subset-lalo', inps.subset_lalo])
 
     if getattr(inps, 'ingest_step', None) == 'step1':
         command_parts.append('--hdfeos5_2json_mbtiles')
