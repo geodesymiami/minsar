@@ -85,6 +85,20 @@ def with_retries(what: str, func, *args):
             time.sleep(wait)
 
 
+def write_vertex_files(work_dir: Path, data_dir: Path, bbox: tuple[float, float, float, float], search) -> None:
+    """Write the ASF Vertex URL of the GSLC search to vertex.txt in the work and download directories, as the other download commands do."""
+    from minsar.utils.convert_bbox import _asf_vertex_url
+
+    west, south, east, north = bbox
+    polygon = f"POLYGON(({west} {south},{east} {south},{east} {north},{west} {north},{west} {south}))"
+    params = ["processingLevel=GSLC", "prodConfig=PR", "sciProducts=GSLC"]
+    if search.track is not None:
+        params += [f"relativeOrbit={search.track}", f"path={search.track}-"]
+    url = _asf_vertex_url(polygon, south, north, west, east, f"{search.start:%Y-%m-%d}", f"{search.end:%Y-%m-%d}", "NISAR", extra_params=params)
+    for directory in (work_dir, data_dir):
+        (directory / "vertex.txt").write_text(url + "\n")
+
+
 def search_products(level: str, bbox: tuple[float, float, float, float], start, end, track: int | None, frame: int | None) -> list:
     """One ASF product per date (GSLC) or date pair (GUNW) for the AOI, track and frame."""
     import asf_search as asf
@@ -558,6 +572,7 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     bbox = tuple(workflow.bbox)
     data_dir = Path(search.out_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
+    write_vertex_files(work_dir, data_dir, bbox, search)
 
     products = search_products("GSLC", bbox, search.start, search.end, search.track, search.frame)
     if not products:
