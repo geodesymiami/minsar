@@ -2765,6 +2765,30 @@ def _dolphin_bounds(context: dict[str, object]) -> tuple[str, str, str, str]:
     return bbox_wsene(str(context["crop"]))
 
 
+def _config_looks(text: str, key: str) -> tuple[int, int] | None:
+    """(y, x) of a strides: or half_window: block of a dolphin config YAML."""
+    match = re.search(rf"^\s*{key}:\s*$", text, re.MULTILINE)
+    if not match:
+        return None
+    block = text[match.end():]
+    y_val = re.search(r"^\s*y:\s*(\d+)", block, re.MULTILINE)
+    x_val = re.search(r"^\s*x:\s*(\d+)", block, re.MULTILINE)
+    return (int(y_val.group(1)), int(x_val.group(1))) if y_val and x_val else None
+
+
+def _check_dolphin_dir_looks(work_dir: Path, dolphin_dir: str, yaml_name: str, half_window: tuple[int, int] | None, strides: tuple[int, int] | None) -> None:
+    """Stop when DOLPHIN_DIR holds phase linking of other strides or half-window: dolphin would keep it and label it with the new ones."""
+    config = Path(work_dir) / yaml_name
+    if not (Path(work_dir) / dolphin_dir / "phase_linking").is_dir() or not config.is_file():
+        return
+    text = config.read_text(errors="replace")
+    old = {"strides": _config_looks(text, "strides"), "half-window": _config_looks(text, "half_window")}
+    new = {"strides": tuple(strides) if strides else None, "half-window": tuple(half_window) if half_window else None}
+    differ = [f"{key} {old[key][0]},{old[key][1]} (now {new[key][0]},{new[key][1]})" for key in old if old[key] and new[key] and old[key] != new[key]]
+    if differ:
+        raise ValueError(f"{dolphin_dir}/ holds phase linking with {', '.join(differ)}; use another --dolphin-dir")
+
+
 def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     """gunw when the GUNW pairs at the ASF link every GSLC date of the template's AOI, track, frames and dates, else split; with the reason."""
     from datetime import date
@@ -3365,6 +3389,8 @@ def main(iargs: list[str] | None = None) -> int:
                 extra_pairs=extra_pairs,
             )
             yaml_name = config_yaml_name(dolphin_dir)
+            if "dolphin_wrapped" in selected:
+                _check_dolphin_dir_looks(work_dir, dolphin_dir, yaml_name, args.half_window_yx, args.strides_yx)
             # --stack: _check_stack_parent found the GSLCs (a dry run does not link them)
             if (
                 isce3_steps.requires_on_disk_slc(selected, workflow)
