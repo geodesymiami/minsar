@@ -169,13 +169,13 @@ def parse_passthrough_pairs(tokens: list[str]) -> list[tuple[str, str | None]]:
             pairs.append((_norm_key(flag), value))
             index += 1
             continue
-        nxt = tokens[index + 1] if index + 1 < len(tokens) else None
-        if nxt is None or nxt.startswith("--"):
-            pairs.append((_norm_key(token), None))
+        values: list[str] = []
+        index += 1
+        while index < len(tokens) and not tokens[index].startswith("--"):
+            values.append(tokens[index])
             index += 1
-            continue
-        pairs.append((_norm_key(token), nxt))
-        index += 2
+        # Multi-value flags (--worker-settings.block-shape Y X) keep their values space-joined
+        pairs.append((_norm_key(token), " ".join(values) if values else None))
     return pairs
 
 

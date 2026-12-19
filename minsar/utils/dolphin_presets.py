@@ -195,7 +195,7 @@ def single_run_science_passthrough(
         if val is None:
             out.append(flag)
         else:
-            out.extend([flag, val])
+            out.extend([flag, *val.split()])
     return out
 
 

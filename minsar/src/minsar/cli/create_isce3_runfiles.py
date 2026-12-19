@@ -139,6 +139,32 @@ DISP_S1_PROCESS_CMD = "disp_s1_process.py"
 DEFAULT_DISP_S1_MINISTACK_SIZE = 15
 # half_window is (y, x); strides is (y, x). See minsar.utils.dolphin_presets.
 
+def _split_dolphin_config_flags(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Remove --section.option flags and their values from argv.
+
+    Left in argv, argparse gives the first value to the optional NAME positional.
+    """
+    kept: list[str] = []
+    dolphin_flags: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--":
+            kept.extend(argv[index:])
+            break
+        index += 1
+        if not (token.startswith("--") and "." in token.split("=", 1)[0]):
+            kept.append(token)
+            continue
+        dolphin_flags.append(token)
+        if "=" in token:
+            continue
+        while index < len(argv) and not argv[index].startswith("--"):
+            dolphin_flags.append(argv[index])
+            index += 1
+    return kept, dolphin_flags
+
+
 ARGV_FIX_KW = {
     "consume_one": (
         "--data-type",
@@ -3351,8 +3377,10 @@ def main(iargs: list[str] | None = None) -> int:
             delete=internal_args.delete,
         )
 
+    argv, dolphin_flags = _split_dolphin_config_flags(argv)
     argv = fix_argv_for_negative_bbox_sn_we(argv, **ARGV_FIX_KW, multiple_initial_positionals=True)
     args, extras = create_parser().parse_known_args(argv)
+    extras = [*extras, *dolphin_flags]
     try:
         if args.print_project:
             parse_passthrough_pairs(extras)

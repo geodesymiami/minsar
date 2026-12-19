@@ -109,7 +109,7 @@ is_consume_one() {
 
 is_consume_two() {
     case "$1" in
-        --half-window|--stride)
+        --half-window|--stride|--worker-settings.block-shape)
             return 0
             ;;
     esac
