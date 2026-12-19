@@ -2849,6 +2849,14 @@ def _nisar_search_args(context: dict) -> tuple:
     return bbox_wsene(str(context["aoi"])), start, end, int(track_raw), _nisar_frames(context) or None
 
 
+def _nisar_resolution_dolphin_dir(strides: tuple[int, int] | None, half_window: tuple[int, int] | None) -> str | None:
+    """dolphin_<NAME> when strides and half-window are the --resolution NAME preset, so each resolution keeps its own work directory."""
+    for name, preset in NISAR_RESOLUTION_PRESETS.items():
+        if strides is not None and half_window is not None and tuple(strides) == preset["strides"] and tuple(half_window) == preset["half_window"]:
+            return f"dolphin_{name}"
+    return None
+
+
 def _resolve_auto_nisar_resolution(context: dict) -> tuple[str, str]:
     """coarse when the AOI holds a whole frame (WHOLE_FRAME_PART of its footprint), else fine; with the reason."""
     from minsar.utils.nisar_download import frame_part_in_aoi
@@ -3421,6 +3429,8 @@ def main(iargs: list[str] | None = None) -> int:
                 half_window=half_window_cli,
                 strides=strides_cli,
             )
+        if workflow == "gslc" and not args.dolphin_dir:
+            args.dolphin_dir = _nisar_resolution_dolphin_dir(args.strides_yx, args.half_window_yx)
         layer = "wrapped"
         dolphin_dir = DEFAULT_DOLPHIN_DIR
         yaml_name = "dolphin_config.yaml"
