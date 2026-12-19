@@ -27,6 +27,8 @@ from minsar.utils.dolphin_presets import (
     DEFAULT_UNWRAP_METHOD,
     DOLPHIN_CONFIG_CHOICES,
     DOLPHIN_CONFIG_HELP,
+    DOLPHIN_MAX_NUM_COMPRESSED,
+    DOLPHIN_MINISTACK_SIZE,
     DOLPHIN_PRESET_CHOICES,
     DOLPHIN_PRESET_HELP,
     DOLPHIN_PRESETS,
@@ -114,10 +116,8 @@ PIXI_STAGES = frozenset({
 DOLPHIN_SPLIT_STAGES = ("dolphin_wrapped", "dolphin_unwrap", "dolphin_timeseries")
 S1_DOLPHIN_INPUT_FLAGS = "--subdataset /data/VV"
 # dolphin reads the VRTs as rasters; the wavelength is not in their names
-# 2048 blocks instead of 512: the 240 pixel halo is re-read per block (3.75x the data at 512, 1.5x at 2048); the gzip HDF5 read is the bottleneck
-NISAR_DOLPHIN_INPUT_FLAGS = (
-    "--input-options.wavelength $(nisar_gslc_files.py data --wavelength) --worker-settings.block-shape 2048 2048"
-)
+# Block shape and blocks at once come from frame_phase_linking_cli_flags at run time (node memory, strides, dates)
+NISAR_DOLPHIN_INPUT_FLAGS = "--input-options.wavelength $(nisar_gslc_files.py data --wavelength)"
 DOLPHIN_MODE_CHOICES = ("single-run", "opera")
 REFERENCE_METHOD_CHOICES = ("NONE", "POINT", "MEDIAN", "BORDER", "HIGH_COHERENCE")
 DEFAULT_REFERENCE_METHOD = "HIGH_COHERENCE"
@@ -1179,14 +1179,12 @@ def _dolphin_config_line(
     runtime_workers: bool = False,
     dolphin_dir: str = DEFAULT_DOLPHIN_DIR,
     input_flags: str = S1_DOLPHIN_INPUT_FLAGS,
+    worker_flags: str | None = None,
 ) -> str:
     """One-line dolphin config command with worker, window, and DIR flags."""
     west, south, east, north = dolphin_bounds
-    worker_flags = (
-        "$DOLPHIN_WORKER_FLAGS"
-        if runtime_workers
-        else dolphin_worker_cli_flags(cpus_per_node, n_bursts_aoi)
-    )
+    if worker_flags is None:
+        worker_flags = "$DOLPHIN_WORKER_FLAGS" if runtime_workers else dolphin_worker_cli_flags(cpus_per_node, n_bursts_aoi)
     window_flags = _dolphin_window_cli_flags(half_window, strides)
     parts = [
         f"dolphin config --slc-files {slc_files} {input_flags} "
@@ -1244,6 +1242,7 @@ def _dolphin_body_commands(
     prefix: list[str] | None = None,
     wrapped_only: bool = False,
     input_flags: str = S1_DOLPHIN_INPUT_FLAGS,
+    worker_flags: str | None = None,
 ) -> list[str]:
     """cleanup, optional dolphin config, then dolphin run (or wrapped-only)."""
     commands = list(prefix or [])
@@ -1262,6 +1261,7 @@ def _dolphin_body_commands(
                 runtime_workers=False,
                 dolphin_dir=dolphin_dir,
                 input_flags=input_flags,
+                worker_flags=worker_flags,
             )
         )
     if wrapped_only:
@@ -2121,11 +2121,14 @@ def _create_files(
         for name, _, _ in all_specs
     )
     dolphin_cpus = 1
+    dolphin_memory_mb = 0
     if need_dolphin_cpus:
         profile_name = "disp_s1_process" if dolphin_mode == "opera" else dolphin_profile_name
         profile = _profile_for(profile_name, profiles)
         queue = args.queue if profile.queue_class == "short" else args.long_queue
-        dolphin_cpus = int(_make_job_submit(work_dir, run_dir, queue, profile).number_of_cores_per_node)
+        dolphin_job = _make_job_submit(work_dir, run_dir, queue, profile)
+        dolphin_cpus = int(dolphin_job.number_of_cores_per_node)
+        dolphin_memory_mb = int(dolphin_job.max_memory_per_node)
     if workflow == "disp":
         bodies = _disp_stage_bodies(context, work_dir, reference_method=args.reference_method)
     elif workflow in DOLPHIN_WORKFLOWS:
@@ -2134,6 +2137,7 @@ def _create_files(
             context,
             dolphin_cpus,
             work_dir,
+            memory_mb=dolphin_memory_mb,
             split_dolphin=split_dolphin,
             preset=args.preset,
             preset_naming=args.preset_naming,
@@ -2538,6 +2542,7 @@ def _sweets_stage_bodies(
     context: dict[str, object],
     cpus_per_node: int,
     work_dir: Path,
+    memory_mb: int = 0,
     split_dolphin: bool = False,
     preset: str = DEFAULT_PRESET,
     preset_naming: bool = True,
@@ -2572,6 +2577,7 @@ def _sweets_stage_bodies(
             context,
             cpus_per_node,
             work_dir,
+            memory_mb=memory_mb,
             split_dolphin=split_dolphin,
             preset=preset,
             preset_naming=preset_naming,
@@ -2805,11 +2811,36 @@ def _gslc_he5_glob(method: str) -> str:
     return f"*_{method}_*.he5"
 
 
+def _frame_worker_flags_command(
+    cpus_per_node: int,
+    memory_mb: int,
+    date_flags: str,
+    strides: tuple[int, int],
+    half_window: tuple[int, int] | None,
+    extra_flags: str,
+) -> str:
+    """Assignment of NISAR_WORKER_FLAGS (block size, blocks at once) for one frame, run before dolphin config.
+
+    Evaluated at run time: the dates are known only after the download. A separate assignment so that set -e stops on failure.
+    """
+    import shlex
+
+    hy, hx = half_window if half_window is not None else DEFAULT_HALF_WINDOW
+    passed = dict(parse_passthrough_pairs(shlex.split(extra_flags)))
+    ministack = passed.get("phase-linking.ministack-size") or DOLPHIN_MINISTACK_SIZE
+    compressed = passed.get("phase-linking.max-num-compressed") or DOLPHIN_MAX_NUM_COMPRESSED
+    return (
+        f"NISAR_WORKER_FLAGS=$(dolphin_presets.py --cpus {cpus_per_node} --memory-mb {memory_mb} --dates $(nisar_gslc_files.py data{date_flags} | wc -w) "
+        f"--strides {strides[0]} {strides[1]} --half-window {hy} {hx} --ministack-size {ministack} --max-num-compressed {compressed})"
+    )
+
+
 def _gslc_stage_bodies(
     context: dict[str, object],
     cpus_per_node: int,
     work_dir: Path,
     *,
+    memory_mb: int,
     split_dolphin: bool,
     preset: str,
     preset_naming: bool,
@@ -2859,6 +2890,11 @@ def _gslc_stage_bodies(
     )
     he5 = isce3_steps.he5_run_body(f"{geometry}\n{he5_cmd}", isce3_steps.dolphin_he5_plot_commands(dolphin_dir, he5_glob, newest=True))
     stop = _dolphin_stop_after_stitch_flags()
+    worker_flags_assignment = _frame_worker_flags_command(cpus_per_node, memory_mb, date_flags, (sy, sx), half_window, extra_flags)
+    worker_flags = "$NISAR_WORKER_FLAGS"
+    prefix = [f"nisar_gslc_files.py data{date_flags} --check-strides {sy} {sx}"]
+    if embed_config:
+        prefix.append(worker_flags_assignment)
     common = dict(
         dolphin_bounds=dolphin_bounds,
         cpus_per_node=cpus_per_node,
@@ -2869,8 +2905,9 @@ def _gslc_stage_bodies(
         dolphin_dir=dolphin_dir,
         yaml_name=yaml_name,
         embed_config=embed_config,
-        prefix=[f"nisar_gslc_files.py data{date_flags} --check-strides {sy} {sx}"],
+        prefix=prefix,
         input_flags=NISAR_DOLPHIN_INPUT_FLAGS,
+        worker_flags=worker_flags,
     )
     wrapped_flags = f"{extra_flags} {stop}".strip() if split_dolphin else extra_flags
     if not embed_config:
@@ -2885,8 +2922,9 @@ def _gslc_stage_bodies(
             strides=strides,
             dolphin_dir=dolphin_dir,
             input_flags=NISAR_DOLPHIN_INPUT_FLAGS,
+            worker_flags=worker_flags,
         )
-        _run_in_sweets(work_dir, ["bash", "-c", yaml_cmd])
+        _run_in_sweets(work_dir, ["bash", "-c", f"set -eo pipefail; {worker_flags_assignment}; {yaml_cmd}"])
     bodies = {
         "download_gslc": download,
         "dolphin_2_he5": he5,

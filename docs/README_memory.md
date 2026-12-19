@@ -115,27 +115,34 @@ Tasks at once = `min(cores // num_threads, floor(0.9 * node memory / memory per 
 
 **NISAR (ISCE3).** The header has `Sensor: NISAR` and `Grid (length x width): input L W output L W` (dolphin `slc_stack.vrt` and strides). Steps are matched to the rows `nisar_<step>` with memory_grid `output`: the dolphin output grid in burst sizes. These rows only feed the size estimate of `minsarIsce3App.bash --dry-run` (`Size:` and `Estimate:` lines); the job files use the `dolphin_*` rows.
 
-**Dolphin phase linking on one frame (NISAR).** A frame is one burst. Dolphin cuts it into blocks of `worker_settings.block_shape` input pixels (2048 x 2048) and phase-links `n_parallel_bursts` blocks at once as threads of one process; the other blocks wait their turn. `dolphin_worker_counts` (`minsar/utils/dolphin_presets.py`) sets `n_parallel_bursts = cores // 4` (24 on pvc, 12 on skx), from cores only. The covariance step (`phase_link/covariance.py`, JAX `vmap` over `dynamic_slice`) holds the window of every output pixel of a block at once:
+**Dolphin phase linking on one frame (NISAR).** A frame is one burst. Dolphin cuts it into blocks of `worker_settings.block_shape` input pixels and phase-links `n_parallel_bursts` blocks at once as threads of one process; the other blocks wait their turn. The covariance step (`phase_link/covariance.py`, JAX `vmap` over `dynamic_slice`) holds the window of every output pixel of a block at once:
 
 ```
-memory per block ≈ (2048 / stride_y) x (2048 / stride_x) x SLCs in the ministack x (2 hy + 1)(2 hx + 1) x 8 bytes
+memory per block ≈ (block / stride_y) x (block / stride_x) x SLCs in the ministack x (2 hy + 1)(2 hx + 1) x 8 bytes + 6 GB
 peak ≈ min(blocks, n_parallel_bursts) x memory per block
 ```
 
-| Resolution | strides, half window | memory per block (16 SLCs) |
+SLCs in the ministack = ministack size + compressed SLCs of the earlier ministacks (at most `max_num_compressed`); 16 for 30 dates in ministacks of 15. Measured per block (`docs/memory_issues.md`): vvfine 2048 79 GB, vvfine 1024 28 GB, fine 2048 13 GB.
+
+| Resolution | strides, half window | memory per block, 2048 x 2048, 16 SLCs |
 |---|---|---|
-| vvfine | 1,1 6,6 | 90 GB |
-| fine | 6,6 12,12 | 9 GB |
-| coarse | 20,20 12,12 | 1 GB |
+| vvfine | 1,1 6,6 | 97 GB |
+| fine | 6,6 12,12 | 15 GB |
+| coarse | 20,20 12,12 | 7 GB |
 
-Example: OsborneRoadSlideSouthNisarD143 vvfine (5553 x 4323 pixels, 9 blocks, all at once on pvc), peak 711 GB (`VmHWM`), 49 min per ministack.
+**Sizing.** `frame_phase_linking_workers` (`minsar/utils/dolphin_presets.py`) keeps 2048 blocks (fewer halo re-reads of the gzip GSLCs) and runs as many at once as fit in 85% of the node memory, at most cores / 4; only when one 2048 block does not fit does it halve the block. Node cores and memory are those of the job's queue, or of the node itself on a compute node (`NODE_SHARE` applies). The dolphin config gets the result as `--n-parallel-bursts`, `--worker-settings.threads-per-worker` and `--worker-settings.block-shape`; when the GSLCs are not downloaded yet, the `dolphin_wrapped` run file computes them before `dolphin config` (`NISAR_WORKER_FLAGS`). For 30 dates:
 
-Limits of the sizing:
-- `n_parallel_bursts` and `block_shape` ignore node memory: vvfine of the same area on skx (192 GB, 12 blocks at once) runs out of memory.
-- `--dry-run` prints the estimate but does not compare it with node memory or the queue's walltime limit (skx-dev: 2 h).
+| Node | vvfine | fine |
+|---|---|---|
+| pvc (96 cores, 1 TB) | 8 x 2048 (queues.cfg 1,000,000 MB), 9 x 2048 (node 1,031,000 MB) | 24 x 2048 |
+| skx (48 cores, 192 GB) | 1 x 2048 | 10 x 2048 |
+
+`--worker-settings.block-shape Y X` and `--worker-settings.n-parallel-bursts N` on the `minsarIsce3App.bash` command line override the sizing.
+
+Limits:
+- `--dry-run` prints the estimate but does not compare it with the queue's walltime limit (skx-dev: 2 h).
 - The `nisar_*` rows were fitted at strides 6-20; strides 1 needs about 5x their memory.
-
-Smaller blocks (`--worker-settings.block-shape 1024 1024`: 1/4 of the memory per block) or fewer blocks at once (`--worker-settings.n-parallel-bursts N`: longer step) lower the peak. Both are `minsarIsce3App.bash` options passed to `dolphin config` after the generator defaults; there is no template key.
+- 24 blocks of 1024 at once on 96 cores (MendocinoNFSouthNisarD143 vvfine) spent 18% of the node in the kernel and 2% in user code, and finished no block in 50 min, probably from too many threads in one process. Whether fewer blocks with more threads each run faster is not measured yet.
 
 ## After a run: was the memory well used?
 

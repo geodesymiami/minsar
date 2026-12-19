@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Dolphin CSLC preset names and parameters (lightweight; no h5py)."""
 
 from __future__ import annotations
@@ -388,18 +389,104 @@ def dolphin_worker_cli_flags(cpus_per_node: int, n_bursts_aoi: int) -> str:
     )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Dolphin preset and worker-flag helpers.")
+PHASE_LINKING_BLOCK = 2048  # larger blocks re-read less halo of the gzip GSLCs
+PHASE_LINKING_MIN_BLOCK = 256
+PHASE_LINKING_MEMORY_FRACTION = 0.85
+PHASE_LINKING_BLOCK_OVERHEAD_MB = 6000
+DOLPHIN_MINISTACK_SIZE = 15
+DOLPHIN_MAX_NUM_COMPRESSED = 10
+
+
+def slcs_per_ministack(n_dates: int, ministack_size: int, max_num_compressed: int) -> int:
+    """Largest number of SLCs one ministack phase-links: its real SLCs plus the compressed SLCs of the earlier ones."""
+    if n_dates < 1:
+        return ministack_size
+    n_ministacks = -(-n_dates // ministack_size)
+    return min(n_dates, ministack_size) + min(n_ministacks - 1, max_num_compressed)
+
+
+def phase_linking_block_memory_mb(block: int, strides: tuple[int, int], half_window: tuple[int, int], n_slc: int) -> float:
+    """Peak memory of one phase-linking block.
+
+    dolphin's covariance (JAX vmap over dynamic_slice) holds the window of every output pixel of the block at once.
+    Fitted to NISAR runs at 1024 and 2048 blocks (docs/memory_issues.md).
+    """
+    sy, sx = strides
+    hy, hx = half_window
+    output_pixels = -(-block // sy) * -(-block // sx)
+    window_bytes = output_pixels * n_slc * (2 * hy + 1) * (2 * hx + 1) * 8
+    return window_bytes / 1e6 + PHASE_LINKING_BLOCK_OVERHEAD_MB
+
+
+def frame_phase_linking_workers(
+    cpus_per_node: int, memory_mb: int, n_slc: int, strides: tuple[int, int], half_window: tuple[int, int]
+) -> tuple[int, int, int, int]:
+    """(n_parallel_bursts, threads_per_worker, n_parallel_jobs, block) for one frame on one node.
+
+    Keeps 2048 blocks and runs as many at once as fit in the node memory (at most cpus/4); a smaller block only when one 2048 block does not fit.
+    """
+    cpus = max(1, int(cpus_per_node))
+    budget_mb = memory_mb * PHASE_LINKING_MEMORY_FRACTION
+    block = PHASE_LINKING_BLOCK
+    while block > PHASE_LINKING_MIN_BLOCK and phase_linking_block_memory_mb(block, strides, half_window, n_slc) > budget_mb:
+        block //= 2
+    fit = int(budget_mb // phase_linking_block_memory_mb(block, strides, half_window, n_slc))
+    n_parallel = max(1, min(cpus // 4, fit))
+    return n_parallel, max(1, cpus // n_parallel), max(1, cpus // 4), block
+
+
+def frame_phase_linking_cli_flags(
+    cpus_per_node: int, memory_mb: int, n_slc: int, strides: tuple[int, int], half_window: tuple[int, int]
+) -> str:
+    """dolphin config CLI flags for block size and block/thread parallelism of one frame on one node."""
+    n_parallel, threads, n_unwrap, block = frame_phase_linking_workers(cpus_per_node, memory_mb, n_slc, strides, half_window)
+    return (
+        f"--n-parallel-bursts {n_parallel} "
+        f"--worker-settings.threads-per-worker {threads} "
+        f"--worker-settings.block-shape {block} {block} "
+        f"--unwrap-options.n-parallel-jobs {n_unwrap}"
+    )
+
+
+EXAMPLE = """Examples:
+  dolphin_presets.py --cpus 96
+  dolphin_presets.py --count-bursts --data-dir data
+  dolphin_presets.py --cpus 96 --memory-mb 1000000 --dates 30 --strides 1 1 --half-window 6 6
+  dolphin_presets.py --cpus 48 --memory-mb 192000 --dates 30 --strides 6 6 --half-window 12 12 --ministack-size 20
+"""
+
+
+def create_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Print dolphin config worker flags for one node. With --memory-mb (one NISAR frame) also the block size, and blocks at once that fit in memory.",
+        epilog=EXAMPLE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--count-bursts", action="store_true", help="print burst count from --data-dir")
     parser.add_argument("--data-dir", default="data", help="OPERA CSLC directory (default: data)")
     parser.add_argument("--cpus", type=int, help="node CPUs for worker CLI flags")
     parser.add_argument("--n-bursts", type=int, help="burst count (default: from --data-dir)")
+    parser.add_argument("--memory-mb", type=int, help="node memory (MB): size blocks of one frame")
+    parser.add_argument("--dates", type=int, default=0, help="SLC dates of the stack (default: 0, unknown)")
+    parser.add_argument("--strides", type=int, nargs=2, metavar=("Y", "X"), default=DEFAULT_STRIDES, help="output strides (default: %(default)s)")
+    parser.add_argument("--half-window", type=int, nargs=2, metavar=("Y", "X"), default=DEFAULT_HALF_WINDOW, help="phase-linking half-window (default: %(default)s)")
+    parser.add_argument("--ministack-size", type=int, default=DOLPHIN_MINISTACK_SIZE, help="SLCs per ministack (default: %(default)s)")
+    parser.add_argument("--max-num-compressed", type=int, default=DOLPHIN_MAX_NUM_COMPRESSED, help="compressed SLCs kept (default: %(default)s)")
+    return parser
+
+
+def main() -> int:
+    parser = create_parser()
     args = parser.parse_args()
     if args.count_bursts:
         print(count_opera_cslc_bursts(args.data_dir))
         return 0
     if args.cpus is None:
         parser.error("--cpus is required unless --count-bursts is set")
+    if args.memory_mb is not None:
+        n_slc = slcs_per_ministack(args.dates, args.ministack_size, args.max_num_compressed)
+        print(frame_phase_linking_cli_flags(args.cpus, args.memory_mb, n_slc, tuple(args.strides), tuple(args.half_window)))
+        return 0
     n_bursts = args.n_bursts if args.n_bursts is not None else count_opera_cslc_bursts(args.data_dir)
     print(dolphin_worker_cli_flags(args.cpus, n_bursts))
     return 0
