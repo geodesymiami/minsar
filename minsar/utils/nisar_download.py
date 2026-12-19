@@ -19,7 +19,7 @@ from minsar.objects import message_rsmas
 from minsar.utils import nisar_gslc
 
 DESCRIPTION = (
-    "Download NISAR GSLCs into data/ (one per date) and write the dolphin VRTs. --iono-method gunw also downloads the GUNW pairs into interferograms/; "
+    "Download NISAR GSLCs into data/ (one per date) and write the dolphin VRTs; with --extent frame they point to ZSTD GeoTIFF copies of the AOI window, read faster than the gzip HDF5. --iono-method gunw also downloads the GUNW pairs into interferograms/; "
     "split keeps frequency B (HH) next to frequency A for the split-spectrum ionosphere estimate. "
     "When the AOI spans several frames of the track, each frame goes to frames/ and the frames of a date (pair) are merged; "
     "frames in different UTM zones are not merged (that would resample the complex SLC) and stop the run."
@@ -661,6 +661,24 @@ def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) 
     return {frame: unary_union(geoms).intersection(aoi).area / aoi.area for frame, geoms in footprints.items()}
 
 
+def _write_input(path: Path, bbox: tuple[float, float, float, float], frequency: str, as_tif: bool) -> Path:
+    write = nisar_gslc.write_tif if as_tif else nisar_gslc.write_vrt
+    return write(path, bbox, frequency=frequency)
+
+
+def write_dolphin_inputs(paths: list[Path], bbox: tuple[float, float, float, float], frequencies: tuple[str, ...], as_tif: bool, parallel: int) -> None:
+    """The dolphin VRT of each GSLC and frequency; with as_tif over a GeoTIFF copy of the AOI window (whole frames: the gzip HDF5 reads one thread at a time)."""
+    jobs = [(path, frequency) for path in paths for frequency in frequencies]
+    if not as_tif:
+        for path, frequency in jobs:
+            _write_input(path, bbox, frequency, False)
+        return
+    # processes: the HDF5 library serializes reads within one process
+    with ProcessPoolExecutor(max_workers=max(1, min(parallel, len(jobs))), mp_context=multiprocessing.get_context("spawn")) as pool:
+        list(pool.map(_write_input, [path for path, _ in jobs], [bbox] * len(jobs), [frequency for _, frequency in jobs], [True] * len(jobs)))
+    print(f"GeoTIFF copies of the AOI window: {len(jobs)}")
+
+
 def download(work_dir: Path, config: Path, extent: str, iono_method: str, parallel: int, frames_wanted: list[int] | None = None) -> None:
     """Download GSLCs (and GUNWs), write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
@@ -710,9 +728,7 @@ def download(work_dir: Path, config: Path, extent: str, iono_method: str, parall
         if partial_dates:
             print(f"Dates without all frames (part of the AOI empty): {' '.join(partial_dates)}")
         paths = merge_by_key(paths, nisar_gslc.gslc_date, partial(merge_gslcs, frequencies=frequencies), data_dir, bbox, frames, parallel)
-    for path in paths:
-        for frequency in frequencies:
-            nisar_gslc.write_vrt(path, bbox, frequency=frequency)
+    write_dolphin_inputs(paths, bbox, frequencies, as_tif=extent == "frame", parallel=parallel)
     gslc_dates = sorted(nisar_gslc.gslc_date(path) for path in paths)
     print(f"GSLC dates: {' '.join(gslc_dates)}")
 

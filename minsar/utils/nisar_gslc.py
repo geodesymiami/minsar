@@ -122,3 +122,27 @@ def write_vrt(h5_path: Path, bbox: tuple[float, float, float, float], frequency:
         "</VRTDataset>\n"
     )
     return out
+
+
+# gzip HDF5 reads are serialized by the HDF5 library; ZSTD GeoTIFF tiles read 2.5x faster per thread and in parallel
+TIF_OPTIONS = ["TILED=YES", "BLOCKXSIZE=512", "BLOCKYSIZE=512", "BIGTIFF=YES", "COMPRESS=ZSTD", "ZSTD_LEVEL=1"]
+
+
+def write_tif(h5_path: Path, bbox: tuple[float, float, float, float], frequency: str = FREQUENCY, polarization: str = POLARIZATION) -> Path:
+    """Copy the AOI window of one frequency and polarization to <vrt_path() stem>.tif (ZSTD) and point vrt_path() at it; returns the VRT.
+
+    Kept when the GeoTIFF is newer than the HDF5.
+    """
+    from osgeo import gdal
+
+    gdal.UseExceptions()
+    h5_path = Path(h5_path).resolve()
+    vrt = vrt_path(h5_path, frequency, polarization)
+    tif = vrt.with_suffix(".tif")
+    if not (tif.is_file() and tif.stat().st_mtime > h5_path.stat().st_mtime):
+        write_vrt(h5_path, bbox, frequency, polarization)
+        partial = tif.with_name(tif.name + ".partial")
+        gdal.Translate(str(partial), str(vrt), format="GTiff", creationOptions=TIF_OPTIONS)
+        partial.replace(tif)
+    gdal.Translate(str(vrt), str(tif), format="VRT")
+    return vrt
