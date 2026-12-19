@@ -1,6 +1,6 @@
 ######################################################
 minsar.aoi                           = 0:0,0:0  #[S:N,W:E], area downloaded and processed, filled from the AOI
-minsar.wholeFrame                    = auto  #[yes / no], auto for no; minsarIsce3App.bash downloads the whole GSLC frames (dolphin reads GeoTIFF copies of the AOI window), else the AOI rows and columns only
+minsar.download                      = auto  #[aoi / whole-frame], auto for aoi; minsarIsce3App.bash downloads the AOI rows and columns only, or the whole GSLC frames (dolphin reads GeoTIFF copies of the AOI window)
 minsar.downloadParallel              = auto  #[N], auto for 32; GSLC and GUNW downloads at once
 ######################################################
 asf.platform                         = NISAR  #[NISAR]

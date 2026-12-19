@@ -73,7 +73,6 @@ REMOVED_KEYS = {
     'alos2Stack.numberOfSubsequentDates': 'alos2Stack.numConnections',
     'alos2Stack.doIonosphere': 'alos2Stack.ionosphere = yes / no',
     'alos2Stack.applyIonosphere': 'alos2Stack.ionosphere = yes / no',
-    'minsar.download': 'minsar.wholeFrame = yes (whole frame) / auto (AOI only)',
 }
 ALOS2_WORKFLOWS = ('auto', 'interferogram', 'slc')
 

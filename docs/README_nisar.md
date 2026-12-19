@@ -70,7 +70,7 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 | Key | Default | Meaning |
 |---|---|---|
 | `minsar.aoi` | from the AOI | area downloaded and processed |
-| `minsar.wholeFrame` | `auto` (no) | `no`: only the rows and columns of the AOI are read from the file at the ASF (57 MB per date for Kilauea); `yes` (`--whole-frame`): the whole GSLC (12 GB), with GeoTIFF copies of the AOI window for dolphin |
+| `minsar.download` | `aoi` | `aoi`: only the rows and columns of the AOI are read from the file at the ASF (57 MB per date for Kilauea); `whole-frame` (`--whole-frame`): the whole GSLC (12 GB), with GeoTIFF copies of the AOI window for dolphin |
 | `minsar.downloadParallel` | `32` | GSLC and GUNW downloads at once (`--parallel N`) |
 | `asf.frame` | not set | one frame; not set: every frame of the track that touches the AOI, merged per date |
 | `dolphin.strides` | `auto` | `coarse` (20,20: 100 m pixels) when the AOI holds a whole frame (90% of its footprint), else `fine` (6,6: 30 m); the run stops when the strides do not give square pixels |

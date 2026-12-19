@@ -1608,7 +1608,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)")
     parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: auto (gunw, or split where GUNW pairs leave dates unlinked), gunw, split or no (Default: dolphin.ionosphericDelay.method)")
-    parser.add_argument("--whole-frame", action="store_true", help="NISAR: download the whole GSLC frames; dolphin reads GeoTIFF copies of the AOI window (Default: minsar.wholeFrame, auto for no)")
+    parser.add_argument("--whole-frame", action="store_true", help="NISAR: download the whole GSLC frames; dolphin reads GeoTIFF copies of the AOI window (Default: minsar.download, auto for aoi)")
     parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
@@ -1699,13 +1699,15 @@ def _deramp(value: object) -> str:
 
 
 def _whole_frame(value: object) -> bool:
-    """minsar.wholeFrame: yes for the whole frame; no, auto or empty for the AOI only."""
+    """minsar.download: whole-frame for the whole GSLC; aoi, auto or empty for the AOI rows and columns only."""
     token = str(value if value is not None else "").strip().strip("'\"").lower()
-    if token in {"yes", "true"}:
+    if token == "whole-frame":
         return True
-    if token in {"", "auto", "no", "false", "none"}:
+    if token in {"", "auto", "aoi"}:
         return False
-    raise ValueError(f"minsar.wholeFrame must be yes / no / auto: {value!r}")
+    if token == "frame":
+        raise ValueError("minsar.download = frame is no longer a value: use minsar.download = whole-frame")
+    raise ValueError(f"minsar.download must be aoi / whole-frame / auto: {value!r}")
 
 
 def _download_parallel(value: object) -> int:
@@ -1912,7 +1914,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "tropo_missing": options.get("dolphin.troposphericDelay.missingDates", "auto"),
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
         "deramp": options.get("dolphin.deramp", "auto"),
-        "whole_frame": options.get("minsar.wholeFrame", "auto"),
+        "whole_frame": options.get("minsar.download", "auto"),
         "download_parallel": options.get("minsar.downloadParallel", "auto"),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
         "half_window": parse_strides(options.get("dolphin.halfWindow", "auto")),

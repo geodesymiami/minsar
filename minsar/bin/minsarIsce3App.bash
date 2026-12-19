@@ -47,7 +47,7 @@ options:
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)
   --iono-method NAME    NISAR ionospheric correction: auto, gunw, split or no; auto is gunw, or split where GUNW pairs leave dates unlinked (Default: dolphin.ionosphericDelay.method)
-  --whole-frame         NISAR: download the whole GSLC frames (Default: minsar.wholeFrame, auto for no: the AOI rows and columns only); dolphin reads GeoTIFF copies of the AOI window
+  --whole-frame         NISAR: download the whole GSLC frames (Default: minsar.download = aoi / whole-frame, auto for aoi: the AOI rows and columns only); dolphin reads GeoTIFF copies of the AOI window
   --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 32)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
@@ -700,7 +700,7 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --whole-frame)
-            cli_template_options+=("minsar.wholeFrame" "yes")
+            cli_template_options+=("minsar.download" "whole-frame")
             gen_args+=("$1")
             shift
             ;;
