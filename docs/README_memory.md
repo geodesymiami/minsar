@@ -135,7 +135,7 @@ Limits of the sizing:
 - `--dry-run` prints the estimate but does not compare it with node memory or the queue's walltime limit (skx-dev: 2 h).
 - The `nisar_*` rows were fitted at strides 6-20; strides 1 needs about 5x their memory.
 
-Fewer blocks at once (`worker_settings.n_parallel_bursts`) or smaller blocks (`worker_settings.block_shape` 1024 x 1024: 1/4 of the memory per block) lower the peak and lengthen the step. Both are set by the generator (`dolphin_worker_cli_flags`, `create_isce3_runfiles.py`), not by a template key.
+Smaller blocks (`--worker-settings.block-shape 1024 1024`: 1/4 of the memory per block) or fewer blocks at once (`--worker-settings.n-parallel-bursts N`: longer step) lower the peak. Both are `minsarIsce3App.bash` options passed to `dolphin config` after the generator defaults; there is no template key.
 
 ## After a run: was the memory well used?
 
