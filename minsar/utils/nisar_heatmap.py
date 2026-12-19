@@ -1,0 +1,531 @@
+#!/usr/bin/env python3
+"""
+NISAR time-series density heatmap (interactive).
+
+Queries the ASF catalog (via asf_search) for NISAR L-band GSLC products, counts
+GSLCs and distinct acquisition dates per track/frame/direction, and writes:
+
+  <out>.html     interactive map (OpenStreetMap): frames color-coded by number
+                 of dates, starting at the color threshold (below: grey);
+                 hovering over a frame shows track, frame, direction,
+                 mode (bandwidth), number of acquisition dates, number of
+                 VALIDATED dates, first and last date. Buttons switch between
+                 both / ascending / descending; a slider sets frame opacity.
+  <out>.geojson  the same frames with their counts (QGIS / Google Earth)
+  <out>.png      static version of the map (skip with --no-png)
+
+Install:
+    pip install asf_search geopandas shapely matplotlib
+    (optional, OpenStreetMap background in the PNG: pip install contextily)
+
+Color threshold: frames are colored from 26 dates on 2026-12-19, one date more
+every 12 days (NISAR repeat cycle) after that; frames with fewer dates are grey.
+--color-from overrides it. OpenStreetMap may refuse tiles to pages opened
+straight from disk (file://); served from a web site (GitHub Pages) they load.
+
+Regions (--region): conus (default), europe, seasia (= southeastasia),
+                    hawaii, galapagos, northernandes, centralamerica, alaska,
+                    global; all = one page per region plus index.html in
+                    --outdir, from one global search
+
+Examples:
+    nisar_heatmap.py                               # continental US, all frames
+    nisar_heatmap.py --min-dates 30                # only frames with 30+ dates
+    nisar_heatmap.py --region europe --min-dates 20
+    nisar_heatmap.py --region galapagos --direction DESCENDING
+    nisar_heatmap.py --bbox -120 32 -114 36        # custom box (W S E N)
+    nisar_heatmap.py --aoi my_polygon.geojson      # custom polygon
+    nisar_heatmap.py --region all --outdir $MINSAR_HOME/tools/processing_reports/NISAR_GSLC_COVERAGE
+"""
+import argparse
+import json
+import sys
+from collections import defaultdict
+from datetime import date
+from pathlib import Path
+
+REGIONS = {
+    #                  W        S       E       N
+    "conus":         (-125.0,  24.0,  -66.0,   50.0),
+    "europe":        ( -25.0,  34.0,   45.0,   72.0),
+    "seasia":        (  92.0, -11.0,  141.0,   29.0),
+    "hawaii":        (-161.0,  18.5, -154.0,   22.5),
+    "galapagos":     ( -92.2,  -1.6,  -89.0,    0.8),
+    "northernandes": ( -82.0,  -6.0,  -66.0,   13.0),
+    "centralamerica":( -92.5,   7.0,  -77.0,   18.5),
+    "alaska":        (-180.0,  51.0, -129.0,   71.5),
+    "global":        None,
+}
+REGIONS["southeastasia"] = REGIONS["seasia"]
+
+DEFAULT_START = "2025-09-01"
+CMAP = "viridis"
+BELOW_THRESHOLD_COLOR = "#bdbdbd"
+COLOR_FROM_DATES = 26                 # threshold on COLOR_FROM_DAY
+COLOR_FROM_DAY = date(2026, 12, 19)
+COLOR_STEP_DAYS = 12                  # one more date per NISAR repeat cycle
+
+
+def color_threshold(today=None):
+    """Number of dates from which frames are colored: COLOR_FROM_DATES on COLOR_FROM_DAY, +1 every COLOR_STEP_DAYS."""
+    days = ((today or date.today()) - COLOR_FROM_DAY).days
+    return COLOR_FROM_DATES + max(days, 0) // COLOR_STEP_DAYS
+
+
+def first(props, *keys):
+    """Return the first property that exists (NISAR metadata key names vary)."""
+    for k in keys:
+        v = props.get(k)
+        if v not in (None, "", "NA"):
+            return v
+    return None
+
+
+def is_validated(r):
+    """True if the product belongs to a VALIDATED collection (checks metadata, then UMM)."""
+    pr = r.properties
+    for k in ("dataMaturity", "productVersionMaturity", "maturity", "collectionName"):
+        v = pr.get(k)
+        if v and "VALIDATED" in str(v).upper():
+            return True
+    umm = getattr(r, "umm", None) or {}
+    ref = umm.get("CollectionReference", {}) if isinstance(umm, dict) else {}
+    for v in ref.values():
+        if "VALIDATED" in str(v).upper():
+            return True
+    for v in pr.values():
+        if isinstance(v, str) and v.upper() == "VALIDATED":
+            return True
+    return False
+
+
+def get_mode(r):
+    """Radar mode / bandwidth, e.g. '40+5 MHz'. Uses metadata if present, else the
+    MODE field of the NISAR file name (NISAR_IL_PT_PROD_CYC_REL_P_FRM_MODE_...),
+    whose 4 digits are frequency-A and frequency-B bandwidth in MHz."""
+    pr = r.properties
+    for k in ("bandwidth", "rangeBandwidth", "radarMode", "beamModeType", "beamMode"):
+        v = pr.get(k)
+        if v not in (None, "", "NA"):
+            return str(v)
+    name = first(pr, "sceneName", "fileID", "fileName") or ""
+    tok = str(name).split("_")
+    if len(tok) > 8 and tok[0].upper() == "NISAR" and len(tok[8]) == 4 and tok[8].isdigit():
+        a, b = int(tok[8][:2]), int(tok[8][2:])
+        return f"{a}+{b} MHz" if b else f"{a} MHz"
+    return "unknown"
+
+
+def search_asf(args, aoi):
+    import asf_search as asf
+    from shapely.geometry import box
+
+    opts = dict(dataset=asf.DATASET.NISAR, processingLevel=args.product)
+    if aoi is not None:
+        # ASF limits WKT size: search with a simplified outline, clip exactly afterwards
+        opts["intersectsWith"] = aoi.wkt if len(aoi.wkt) <= 5000 else aoi.simplify(0.1).convex_hull.wkt
+    elif args.bbox:
+        opts["intersectsWith"] = box(*args.bbox).wkt
+    if args.start:
+        opts["start"] = args.start
+    if args.end:
+        opts["end"] = args.end
+    if args.direction:
+        opts["flightDirection"] = args.direction
+    if args.max_results:
+        opts["maxResults"] = args.max_results
+
+    print("Searching ASF:", {k: v for k, v in opts.items() if k != "intersectsWith"},
+          "region:", args.region, file=sys.stderr)
+    results = asf.search(**opts)
+    print(f"{len(results)} products returned", file=sys.stderr)
+    return results
+
+
+def aggregate(results):
+    """Group products by (track, frame, direction) -> counts, dates, footprint."""
+    import geopandas as gpd
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
+    dates = defaultdict(set)
+    vdates = defaultdict(set)
+    mdates = defaultdict(lambda: defaultdict(set))   # key -> mode -> dates
+    geoms = defaultdict(list)
+    skipped = 0
+    for r in results:
+        pr = r.properties
+        track = first(pr, "pathNumber", "relativeOrbit", "track", "trackNumber")
+        frame = first(pr, "frameNumber", "frame")
+        direc = first(pr, "flightDirection") or "UNKNOWN"
+        t = first(pr, "startTime", "processingDate")
+        if track is None or frame is None or t is None or not r.geometry:
+            skipped += 1
+            continue
+        key = (int(track), int(frame), str(direc).upper())
+        d = str(t)[:10]
+        dates[key].add(d)
+        if is_validated(r):
+            vdates[key].add(d)
+        mdates[key][get_mode(r)].add(d)
+        geoms[key].append(shape(r.geometry))
+    if skipped:
+        print(f"Skipped {skipped} products with missing track/frame/time/footprint", file=sys.stderr)
+    if dates and not vdates:
+        print("Note: no product was recognised as VALIDATED (or none exist in this search); "
+              "the 'Validated dates' row will show 0.", file=sys.stderr)
+
+    def mode_summary(k):
+        items = sorted(mdates[k].items(), key=lambda kv: -len(kv[1]))
+        if len(items) == 1:
+            return items[0][0]
+        return ", ".join(f"{m} ({len(ds)})" for m, ds in items)
+
+    rows = [dict(track=k[0], frame=k[1], direction=k[2], mode=mode_summary(k),
+                 n_dates=len(dates[k]), n_validated=len(vdates[k]),
+                 first=min(dates[k]), last=max(dates[k]),
+                 geometry=unary_union(geoms[k]).buffer(0))
+            for k in dates]
+    return gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:4326")
+
+
+def colors_for(values, vmin, vmax):
+    """Colormap colors for values from vmin to vmax; grey below vmin."""
+    import matplotlib
+    import matplotlib.colors as mcolors
+    cmap = matplotlib.colormaps[CMAP]
+    norm = mcolors.Normalize(vmin=vmin, vmax=max(vmax, vmin + 1))
+    return [mcolors.to_hex(cmap(norm(v))) if v >= vmin else BELOW_THRESHOLD_COLOR for v in values]
+
+
+def write_html(gdf, path, title, bbox, vmin):
+    """Standalone Leaflet page on OpenStreetMap (loads Leaflet from a CDN); colors start at vmin dates."""
+    vmax = max(int(gdf.n_dates.max()), vmin + 1)
+    gdf = gdf.copy()
+    gdf["color"] = colors_for(gdf.n_dates, vmin, vmax)
+    gdf = gdf.sort_values("n_dates")  # dense frames drawn last = on top
+    geojson = json.loads(gdf.to_json())
+
+    stops = [vmin + (vmax - vmin) * i / 4 for i in range(5)]
+    legend_cols = colors_for(stops, vmin, vmax)
+    gradient = ", ".join(legend_cols)
+
+    tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    attrib = "&copy; OpenStreetMap contributors"
+
+    if bbox:
+        fit = f"map.fitBounds([[{bbox[1]}, {bbox[0]}], [{bbox[3]}, {bbox[2]}]]);"
+    else:
+        fit = "map.fitBounds(layer.getBounds());"
+
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{title}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  html, body {{ height: 100%; margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; }}
+  #map {{ position: absolute; top: 44px; bottom: 0; left: 0; right: 0; }}
+  #hdr {{ height: 44px; display: flex; align-items: center; padding: 0 14px; font-size: 15px;
+          font-weight: 600; border-bottom: 1px solid #ddd; box-sizing: border-box; }}
+  .legend {{ background: white; padding: 8px 10px; border-radius: 6px; font-size: 12px;
+             box-shadow: 0 1px 4px rgba(0,0,0,.3); }}
+  .legend .bar {{ width: 180px; height: 12px; background: linear-gradient(to right, {gradient});
+                  margin: 4px 0 2px; }}
+  .legend .ticks {{ display: flex; justify-content: space-between; }}
+  .ctl {{ background: white; padding: 8px 10px; border-radius: 6px; font-size: 12px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.3); }}
+  .ctl .btns {{ display: flex; gap: 0; margin-bottom: 8px; }}
+  .ctl button {{ border: 1px solid #999; background: #fff; padding: 4px 9px; font-size: 12px;
+                 cursor: pointer; margin-left: -1px; }}
+  .ctl button:first-child {{ border-radius: 4px 0 0 4px; margin-left: 0; }}
+  .ctl button:last-child {{ border-radius: 0 4px 4px 0; }}
+  .ctl button.on {{ background: #333; color: #fff; border-color: #333; }}
+  .ctl input[type=range] {{ width: 150px; vertical-align: middle; }}
+  .leaflet-tooltip table td {{ padding: 0 4px; }}
+  .leaflet-tooltip table td:first-child {{ color: #666; }}
+</style>
+</head>
+<body>
+<div id="hdr">{title}</div>
+<div id="map"></div>
+<script>
+const data = {json.dumps(geojson)};
+const map = L.map('map', {{ worldCopyJump: true }});
+L.tileLayer({json.dumps(tiles)}, {{ attribution: {json.dumps(attrib)}, maxZoom: 18 }}).addTo(map);
+
+let fillOpacity = 0.3;
+let dirFilter = 'ALL';
+
+function style(f) {{
+  return {{ color: '#222', weight: 0.6, opacity: 0.8, fillColor: f.properties.color, fillOpacity: fillOpacity }};
+}}
+function tip(p) {{
+  return `<table>
+     <tr><td>Track</td><td><b>${{p.track}}</b></td></tr>
+     <tr><td>Frame</td><td><b>${{p.frame}}</b></td></tr>
+     <tr><td>Direction</td><td>${{p.direction}}</td></tr>
+     <tr><td>Mode</td><td>${{p.mode}}</td></tr>
+     <tr><td>Dates</td><td><b>${{p.n_dates}}</b></td></tr>
+     <tr><td>Validated dates</td><td>${{p.n_validated}}</td></tr>
+     <tr><td>Span</td><td>${{p.first}} &ndash; ${{p.last}}</td></tr>
+   </table>`;
+}}
+let layer = null;
+function draw() {{
+  if (layer) map.removeLayer(layer);
+  layer = L.geoJSON(data, {{
+    filter: f => dirFilter === 'ALL' || f.properties.direction === dirFilter,
+    style: style,
+    onEachFeature: (f, l) => {{
+      l.bindTooltip(tip(f.properties), {{ sticky: true }});
+      l.on('mouseover', () => {{ l.setStyle({{ weight: 2.5, color: '#000', opacity: 1 }}); l.bringToFront(); }});
+      l.on('mouseout',  () => layer.resetStyle(l));
+    }}
+  }}).addTo(map);
+  const n = layer.getLayers().length;
+  const el = document.getElementById('nframes');
+  if (el) el.textContent = n + ' frames';
+}}
+draw();
+{fit}
+
+const ctl = L.control({{ position: 'topright' }});
+ctl.onAdd = () => {{
+  const d = L.DomUtil.create('div', 'ctl');
+  d.innerHTML = `<div class="btns">
+      <button data-dir="ALL" class="on">Both</button>
+      <button data-dir="ASCENDING">Ascending</button>
+      <button data-dir="DESCENDING">Descending</button>
+    </div>
+    <label>Opacity <input id="op" type="range" min="0" max="100" value="${{fillOpacity * 100}}"></label>`;
+  L.DomEvent.disableClickPropagation(d);
+  L.DomEvent.disableScrollPropagation(d);
+  d.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {{
+    d.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    dirFilter = b.dataset.dir;
+    draw();
+  }}));
+  d.querySelector('#op').addEventListener('input', e => {{
+    fillOpacity = e.target.value / 100;
+    layer.setStyle(style);
+  }});
+  return d;
+}};
+ctl.addTo(map);
+
+const legend = L.control({{ position: 'bottomright' }});
+legend.onAdd = () => {{
+  const d = L.DomUtil.create('div', 'legend');
+  d.innerHTML = `<b>Acquisition dates per frame</b><div class="bar"></div>
+    <div class="ticks"><span>{vmin}</span><span>{(vmin + vmax) // 2}</span><span>{vmax}</span></div>
+    <div style="margin-top:4px"><span style="display:inline-block;width:12px;height:10px;background:{BELOW_THRESHOLD_COLOR};border:1px solid #888"></span> fewer than {vmin}</div>
+    <div id="nframes" style="margin-top:4px;color:#666">${{layer.getLayers().length}} frames</div>`;
+  return d;
+}};
+legend.addTo(map);
+</script>
+</body>
+</html>
+"""
+    with open(path, "w") as fh:
+        fh.write(html)
+
+
+def plot_frames(ax, gdf, vmin, **kw):
+    """Frames colored from vmin dates (grey below), with a colorbar."""
+    import matplotlib
+    import matplotlib.colors as mcolors
+    import matplotlib.pyplot as plt
+    vmax = max(int(gdf.n_dates.max()), vmin + 1)
+    g = gdf.sort_values("n_dates")
+    g.plot(ax=ax, color=colors_for(g.n_dates, vmin, vmax), edgecolor="#222", linewidth=0.3, alpha=0.35, **kw)
+    sm = plt.cm.ScalarMappable(norm=mcolors.Normalize(vmin=vmin, vmax=vmax), cmap=matplotlib.colormaps[CMAP])
+    plt.colorbar(sm, ax=ax, shrink=0.6, label=f"Acquisition dates per frame (grey: fewer than {vmin})")
+
+
+def write_png(gdf, path, title, bbox, vmin):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    try:
+        import contextily as ctx
+        fig, ax = plt.subplots(figsize=(14, 8))
+        plot_frames(ax, gdf.to_crs(epsg=3857), vmin)
+        if bbox:
+            import geopandas as gpd
+            from shapely.geometry import box
+            b = gpd.GeoSeries([box(*bbox)], crs="EPSG:4326").to_crs(epsg=3857).total_bounds
+            ax.set_xlim(b[0], b[2]); ax.set_ylim(b[1], b[3])
+        ctx.add_basemap(ax, source=ctx.providers.OpenStreetMap.Mapnik)
+        ax.set_axis_off()
+        ax.set_title(title)
+        plt.tight_layout()
+        plt.savefig(path, dpi=200)
+        plt.close(fig)
+        return
+    except ImportError:
+        pass
+    try:
+        import cartopy.crs as ccrs
+        import cartopy.feature as cfeature
+        fig = plt.figure(figsize=(14, 8))
+        ax = plt.axes(projection=ccrs.PlateCarree())
+        ax.add_feature(cfeature.LAND, facecolor="#f2f2f2")
+        ax.add_feature(cfeature.COASTLINE, linewidth=0.4)
+        ax.add_feature(cfeature.BORDERS, linewidth=0.2)
+        kw = dict(transform=ccrs.PlateCarree())
+    except ImportError:
+        fig, ax = plt.subplots(figsize=(14, 8))
+        kw = {}
+    plot_frames(ax, gdf, vmin, **kw)
+    if bbox:
+        if kw:
+            ax.set_extent([bbox[0], bbox[2], bbox[1], bbox[3]], crs=ccrs.PlateCarree())
+        else:
+            ax.set_xlim(bbox[0], bbox[2])
+            ax.set_ylim(bbox[1], bbox[3])
+    ax.set_title(title)
+    plt.tight_layout()
+    plt.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def make_title(args, region, gdf, vmin):
+    """Page and PNG title."""
+    dir_txt = args.direction.lower() if args.direction else "asc + desc"
+    cut = f", ≥{args.min_dates} dates" if args.min_dates else ""
+    return (f"NISAR {args.product} time series — {region} ({dir_txt}{cut}), {gdf['first'].min()} to {gdf['last'].max()}, "
+            f"colored from {vmin} dates (as of {date.today().isoformat()})")
+
+
+def frames_in(gdf, area, min_dates):
+    """Frames intersecting area (a shapely geometry, or None for all) with at least min_dates dates."""
+    if area is not None:
+        gdf = gdf[gdf.intersects(area)]
+    return gdf[gdf.n_dates >= min_dates] if min_dates else gdf
+
+
+def print_longest(gdf):
+    print("\nLongest time series:")
+    print(gdf.sort_values("n_dates", ascending=False)
+             [["track", "frame", "direction", "mode", "n_dates", "n_validated", "first", "last"]]
+             .head(25).to_string(index=False))
+
+
+def write_index(outdir, pages, args, vmin):
+    """index.html in outdir linking each region page, with its frame count."""
+    rows = "\n".join(f'<tr><td><a href="{Path(page).name}">{region}</a></td><td>{n}</td><td>{n_col}</td></tr>'
+                     for region, page, n, n_col in pages)
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>NISAR {args.product} coverage</title>
+<style>body {{ font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 24px; }}
+td, th {{ padding: 3px 14px 3px 0; text-align: left; }}</style></head>
+<body>
+<h2>NISAR {args.product} coverage</h2>
+<p>Updated {date.today().isoformat()}. Acquisitions since {args.start}. Frames are colored from {vmin} acquisition dates
+(grey: fewer); the threshold rises by one date every {COLOR_STEP_DAYS} days.</p>
+<table><tr><th>Region</th><th>Frames</th><th>Frames with {vmin}+ dates</th></tr>
+{rows}
+</table>
+</body>
+</html>
+"""
+    (Path(outdir) / "index.html").write_text(html)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--region", default="conus", choices=sorted(REGIONS) + ["all"],
+                   help="Preset area, or all (one page per region). Default conus (continental US).")
+    p.add_argument("--bbox", nargs=4, type=float, metavar=("W", "S", "E", "N"),
+                   help="Custom lon/lat box; overrides --region.")
+    p.add_argument("--aoi", help="Polygon file (GeoJSON/shapefile/GPKG); overrides --region and --bbox.")
+    p.add_argument("--product", default="GSLC", help="NISAR product type. Default GSLC.")
+    p.add_argument("--start", default=DEFAULT_START, help=f"Start date YYYY-MM-DD. Default {DEFAULT_START}.")
+    p.add_argument("--end", help="End date YYYY-MM-DD. Default: now.")
+    p.add_argument("--direction", choices=["ASCENDING", "DESCENDING"],
+                   help="One flight direction only. Default: both.")
+    p.add_argument("--min-dates", type=int, default=0,
+                   help="Only show frames with at least this many distinct acquisition dates.")
+    p.add_argument("--color-from", type=int, help="Color frames from this many dates. Default: the dated threshold "
+                   f"({COLOR_FROM_DATES} on {COLOR_FROM_DAY}, +1 every {COLOR_STEP_DAYS} days; today {color_threshold()}).")
+    p.add_argument("--max-results", type=int, help="Cap number of products (quick test runs).")
+    p.add_argument("--out", help="Output file stem. Default nisar_<product>_<region>.")
+    p.add_argument("--outdir", default=".", help="Output folder for --region all. Default: current folder.")
+    p.add_argument("--no-png", action="store_true", help="Skip the static PNG.")
+    args = p.parse_args()
+
+    import geopandas as gpd
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    vmin = args.color_from if args.color_from is not None else color_threshold()
+    print(f"Coloring frames from {vmin} dates", file=sys.stderr)
+
+    if args.region == "all":
+        args.bbox = None
+        results = search_asf(args, None)
+        if not results:
+            sys.exit("No products found. Check --product spelling or loosen the filters.")
+        gdf_all = aggregate(results)
+        gdf_all = gdf_all[gdf_all.geometry.bounds.eval("maxx - minx") < 180]   # drop antimeridian-wrapped footprints
+        outdir = Path(args.outdir)
+        outdir.mkdir(parents=True, exist_ok=True)
+        pages = []
+        for region in sorted(r for r in REGIONS if r != "southeastasia"):
+            bbox = REGIONS[region]
+            gdf = frames_in(gdf_all, box(*bbox) if bbox else None, args.min_dates)
+            if gdf.empty:
+                print(f"{region}: no frames", file=sys.stderr)
+                continue
+            page = outdir / f"nisar_{args.product.lower()}_{region}.html"
+            write_html(gdf, page, make_title(args, region, gdf, vmin), bbox, vmin)
+            pages.append((region, page, len(gdf), int((gdf.n_dates >= vmin).sum())))
+            print(f"Wrote {page} ({len(gdf)} frames)", file=sys.stderr)
+        write_index(outdir, pages, args, vmin)
+        print(f"Wrote {outdir / 'index.html'}", file=sys.stderr)
+        print_longest(gdf_all)
+        return
+
+    aoi = None
+    if args.aoi:
+        aoi = unary_union(gpd.read_file(args.aoi).to_crs("EPSG:4326").geometry)
+        args.bbox = list(aoi.bounds)
+        args.region = "aoi"
+    elif args.bbox:
+        args.region = "bbox"
+    else:
+        args.bbox = REGIONS[args.region]
+
+    out = args.out or f"nisar_{args.product.lower()}_{args.region}"
+
+    results = search_asf(args, aoi)
+    if not results:
+        sys.exit("No products found. Check --product spelling or loosen the filters.")
+
+    gdf = aggregate(results)
+    gdf = gdf[gdf.geometry.bounds.eval("maxx - minx") < 180]   # drop antimeridian-wrapped footprints
+    n_all = len(gdf if aoi is None else gdf[gdf.intersects(aoi)])
+    gdf = frames_in(gdf, aoi, args.min_dates)
+    if gdf.empty:
+        sys.exit(f"No frames with >= {args.min_dates} dates ({n_all} frames before the cut). "
+                 "Try a lower --min-dates.")
+
+    title = make_title(args, args.region, gdf, vmin)
+    gdf.to_file(f"{out}.geojson", driver="GeoJSON")
+    write_html(gdf, f"{out}.html", title, args.bbox, vmin)
+    print(f"Wrote {out}.html and {out}.geojson ({len(gdf)} of {n_all} frames)", file=sys.stderr)
+    if not args.no_png:
+        write_png(gdf, f"{out}.png", title, args.bbox, vmin)
+        print(f"Wrote {out}.png", file=sys.stderr)
+    print_longest(gdf)
+
+
+if __name__ == "__main__":
+    main()
