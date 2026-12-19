@@ -371,7 +371,8 @@ def dolphin_worker_counts(cpus_per_node: int, n_bursts_aoi: int) -> tuple[int, i
     """Return (n_parallel_bursts, threads_per_worker, n_parallel_jobs)."""
     cpus = max(1, int(cpus_per_node))
     n_bursts = max(1, int(n_bursts_aoi))
-    n_parallel = max(1, min(n_bursts, cpus // 4))
+    # One burst or frame: dolphin phase-links blocks serially unless n_parallel_bursts > 1.
+    n_parallel = max(1, cpus // 4) if n_bursts == 1 else max(1, min(n_bursts, cpus // 4))
     threads = max(1, cpus // n_parallel)
     n_unwrap = max(1, cpus // 4)
     return n_parallel, threads, n_unwrap
