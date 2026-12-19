@@ -116,6 +116,17 @@ def _glob_burst(work_dir: Path, pattern: str) -> list[Path]:
     return sorted(p for p in work_dir.glob(pattern) if p.is_file())
 
 
+def _looked_or_full(work_dir: Path, name: str) -> list[Path]:
+    """DIR/*/PS/<name>_looked.tif per burst; at strides 1,1 dolphin skips multilooking and leaves only <name>.tif."""
+    files = []
+    for ps_dir in sorted(work_dir.glob("*/PS")):
+        for candidate in (ps_dir / f"{name}_looked.tif", ps_dir / f"{name}.tif"):
+            if candidate.is_file():
+                files.append(candidate)
+                break
+    return files
+
+
 def collect_burst_stitch_inputs(work_dir: Path) -> dict[str, list[Path]]:
     """Burst-level products under DIR/*/ (not the stitched DIR/interferograms tree)."""
     ifgs = _glob_burst(work_dir, "*/interferograms/*.int.vrt")
@@ -128,8 +139,8 @@ def collect_burst_stitch_inputs(work_dir: Path) -> dict[str, list[Path]]:
     return {
         "ifg_file_list": ifgs,
         "temp_coh_file_list": _glob_burst(work_dir, "*/linked_phase/temporal_coherence*.tif"),
-        "ps_file_list": _glob_burst(work_dir, "*/PS/ps_pixels_looked.tif"),
-        "amp_dispersion_list": _glob_burst(work_dir, "*/PS/amp_dispersion_looked.tif"),
+        "ps_file_list": _looked_or_full(work_dir, "ps_pixels"),
+        "amp_dispersion_list": _looked_or_full(work_dir, "amp_dispersion"),
         "shp_count_file_list": _glob_burst(work_dir, "*/linked_phase/shp_count*.tif"),
         "similarity_file_list": _glob_burst(work_dir, "*/linked_phase/*similarity*.tif"),
         "crlb_file_list": crlb_file_list,
