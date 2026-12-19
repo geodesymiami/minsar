@@ -123,6 +123,16 @@ Run by hand in an interactive session (`idv`), 40 cores, not as a minsarApp job.
 |---|---|---|---|---|
 | TamboraSenA83, `large_ps_sb3_c80_g0_p2c70pl_noaps` (2026-12-08) | 640 x 2874 | 233 | steps 0–4, 39,696 first-order and 209,018 final points, chained after a 64 min run in a 4 h session | killed by the session `TIMEOUT` at 17% of the step 4 inversion; alone the run takes 56 min (steps 0–2: 32 min, steps 3–4: 25 min) |
 
+## NISAR dolphin phase linking (`dolphin_wrapped`)
+
+pvc node (96 cores, 1 TB), local runner in an `idv` session. Blocks of `worker_settings.block_shape`, `n_parallel_bursts` at once; memory per block in `README_memory.md`, "Dolphin phase linking on one frame".
+
+| Dataset | Grid (input), strides, half window | Dates | Blocks, at once | Peak | Result |
+|---|---|---|---|---|---|
+| OsborneRoadSlideSouthNisarD143 vvfine (2026-12-19) | 5553 x 4323, 1,1, 6,6 | 30 | 9 of 2048 x 2048, 9 | 695 GB | OK, 1:47 |
+| MendocinoNFSouthNisarD143 fine (2026-12-19) | 9496 x 12640, 6,6, 12,12 | 30 | 35 of 2048 x 2048, 24 | 311 GB | OK, 0:19 |
+| MendocinoNFSouthNisarD143 vvfine (2026-12-19) | 9496 x 12640, 1,1, 6,6 | 30 | 35 of 2048 x 2048, 24 | 1047 GB (anon-rss at the kill) | OOM killer (`Killed`, `dmesg`: `global_oom`) after 11 min, first ministack, 0 of 35 blocks |
+
 ## How memory is set
 
 See `README_memory.md`. In short: `task_memory = c_memory + num_memory_units * s_memory`, with `num_memory_units` the size of the grid the step works on (`memory_units.txt`), and for `launcher_multiTask_multiNode` `LAUNCHER_PPN = min(cores // num_threads, floor(0.9 * MEM_PER_NODE / task_memory))`. Until 2026-12-02 the memory was ignored and only `num_threads` set the tasks per node; the cases above are from that time unless noted.
