@@ -18,15 +18,15 @@ Install:
     pip install asf_search geopandas shapely matplotlib
     (optional, OpenStreetMap background in the PNG: pip install contextily)
 
-Color threshold: frames are colored from 26 dates on 2026-12-19, one date more
+Color threshold: frames are colored from 20 dates on 2026-12-19, one date more
 every 12 days (NISAR repeat cycle) after that; frames with fewer dates are grey.
 --color-from overrides it. OpenStreetMap may refuse tiles to pages opened
 straight from disk (file://); served from a web site (GitHub Pages) they load.
 
 Regions (--region): conus (default), europe, seasia (= southeastasia),
                     hawaii, galapagos, northernandes, centralamerica, alaska,
-                    global; all = one page per region plus index.html in
-                    --outdir, from one global search
+                    global; all = one page per region except global, plus
+                    index.html in --outdir, from one global search
 
 Examples:
     nisar_heatmap.py                               # continental US, all frames
@@ -48,20 +48,21 @@ REGIONS = {
     #                  W        S       E       N
     "conus":         (-125.0,  24.0,  -66.0,   50.0),
     "europe":        ( -25.0,  34.0,   45.0,   72.0),
-    "seasia":        (  92.0, -11.0,  141.0,   29.0),
+    "seasia":        (  94.5, -12.0,  156.5,   21.5),
     "hawaii":        (-161.0,  18.5, -154.0,   22.5),
     "galapagos":     ( -92.2,  -1.6,  -89.0,    0.8),
-    "northernandes": ( -82.0,  -6.0,  -66.0,   13.0),
+    "northernandes": ( -82.0,  -5.0,  -75.0,   13.0),
     "centralamerica":( -92.5,   7.0,  -77.0,   18.5),
-    "alaska":        (-180.0,  51.0, -129.0,   71.5),
-    "global":        None,
+    "alaska":        (-180.0,  51.0, -129.0,   64.0),
+    "global":        (-180.0, -55.0,  180.0,   66.0),
 }
 REGIONS["southeastasia"] = REGIONS["seasia"]
+NOT_IN_ALL = {"southeastasia", "global"}
 
 DEFAULT_START = "2025-09-01"
-CMAP = "viridis"
+CMAP = "viridis_r"
 BELOW_THRESHOLD_COLOR = "#bdbdbd"
-COLOR_FROM_DATES = 26                 # threshold on COLOR_FROM_DAY
+COLOR_FROM_DATES = 20                 # threshold on COLOR_FROM_DAY
 COLOR_FROM_DAY = date(2026, 12, 19)
 COLOR_STEP_DAYS = 12                  # one more date per NISAR repeat cycle
 
@@ -478,7 +479,7 @@ def main():
         outdir = Path(args.outdir)
         outdir.mkdir(parents=True, exist_ok=True)
         pages = []
-        for region in sorted(r for r in REGIONS if r != "southeastasia"):
+        for region in sorted(set(REGIONS) - NOT_IN_ALL):
             bbox = REGIONS[region]
             gdf = frames_in(gdf_all, box(*bbox) if bbox else None, args.min_dates)
             if gdf.empty:
