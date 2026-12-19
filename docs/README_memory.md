@@ -115,6 +115,28 @@ Tasks at once = `min(cores // num_threads, floor(0.9 * node memory / memory per 
 
 **NISAR (ISCE3).** The header has `Sensor: NISAR` and `Grid (length x width): input L W output L W` (dolphin `slc_stack.vrt` and strides). Steps are matched to the rows `nisar_<step>` with memory_grid `output`: the dolphin output grid in burst sizes. These rows only feed the size estimate of `minsarIsce3App.bash --dry-run` (`Size:` and `Estimate:` lines); the job files use the `dolphin_*` rows.
 
+**Dolphin phase linking on one frame (NISAR).** A frame is one burst. Dolphin cuts it into blocks of `worker_settings.block_shape` input pixels (2048 x 2048) and phase-links `n_parallel_bursts` blocks at once as threads of one process; the other blocks wait their turn. `dolphin_worker_counts` (`minsar/utils/dolphin_presets.py`) sets `n_parallel_bursts = cores // 4` (24 on pvc, 12 on skx), from cores only. The covariance step (`phase_link/covariance.py`, JAX `vmap` over `dynamic_slice`) holds the window of every output pixel of a block at once:
+
+```
+memory per block ≈ (2048 / stride_y) x (2048 / stride_x) x SLCs in the ministack x (2 hy + 1)(2 hx + 1) x 8 bytes
+peak ≈ min(blocks, n_parallel_bursts) x memory per block
+```
+
+| Resolution | strides, half window | memory per block (16 SLCs) |
+|---|---|---|
+| vvfine | 1,1 6,6 | 90 GB |
+| fine | 6,6 12,12 | 9 GB |
+| coarse | 20,20 12,12 | 1 GB |
+
+Example: OsborneRoadSlideSouthNisarD143 vvfine (5553 x 4323 pixels, 9 blocks, all at once on pvc), peak 711 GB (`VmHWM`), 49 min per ministack.
+
+Limits of the sizing:
+- `n_parallel_bursts` and `block_shape` ignore node memory: vvfine of the same area on skx (192 GB, 12 blocks at once) runs out of memory.
+- `--dry-run` prints the estimate but does not compare it with node memory or the queue's walltime limit (skx-dev: 2 h).
+- The `nisar_*` rows were fitted at strides 6-20; strides 1 needs about 5x their memory.
+
+Fewer blocks at once (`worker_settings.n_parallel_bursts`) or smaller blocks (`worker_settings.block_shape` 1024 x 1024: 1/4 of the memory per block) lower the peak and lengthen the step. Both are set by the generator (`dolphin_worker_cli_flags`, `create_isce3_runfiles.py`), not by a template key.
+
 ## After a run: was the memory well used?
 
 ```
