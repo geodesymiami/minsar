@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 FINAL_MINISTACK_RE = re.compile(r"^\d{8}_\d{8}$")
-TEMP_MINISTACK_RE = re.compile(r"^\d{8}_\d{8}[a-zA-Z0-9]+$")
+TEMP_MINISTACK_RE = re.compile(r"^\d{8}_\d{8}[a-zA-Z0-9_]+$")  # tempfile suffixes may contain "_"
 
 DESCRIPTION = (
     "Delete incomplete ministack folders under dolphin/*/linked_phase before dolphin run. "
