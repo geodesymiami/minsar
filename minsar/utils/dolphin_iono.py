@@ -21,11 +21,11 @@ import sys
 from pathlib import Path
 
 from minsar.utils import nisar_gslc
+from minsar.utils.isce3_dolphin_experiment import config_yaml_name
 
 GUNW_GLOB = "NISAR_L2_*_GUNW_*.h5"
 FREQ_B = "B"
 FREQ_B_DIR = "freqB"
-DOLPHIN_CONFIG = "dolphin_config.yaml"
 # disp-nisar's smoothing of the split-spectrum estimate, in pixels of the frequency A grid
 SPLIT_SMOOTH_SIGMA = 5.0
 
@@ -138,7 +138,7 @@ def run_freq_b_dolphin(dolphin_dir: Path, gslcs: list[Path]) -> Path:
     from minsar.utils.dolphin_stage_run import load_displacement_workflow, with_hidden_argv
     from minsar.utils.nisar_gslc_files import stack_vrts
 
-    config_a = dolphin_dir.parent / DOLPHIN_CONFIG
+    config_a = dolphin_dir.parent / config_yaml_name(dolphin_dir.name)
     if not config_a.is_file():
         raise FileNotFoundError(f"Missing {config_a}")
     vrts_b = stack_vrts(dolphin_dir.parent / "data", FREQ_B)
@@ -169,7 +169,7 @@ def run_freq_b_dolphin(dolphin_dir: Path, gslcs: list[Path]) -> Path:
         # frequency A's reference pixel is on another grid; the estimate re-references B to it geographically
         values["timeseries_options"]["reference_point"] = None
         cfg_b = DisplacementWorkflow(**values)
-        cfg_b.to_yaml(work_b / DOLPHIN_CONFIG)
+        cfg_b.to_yaml(work_b / "dolphin_config.yaml")
         run_displacement(cfg_b)
 
     with_hidden_argv(run)

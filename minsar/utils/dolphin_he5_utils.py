@@ -1323,7 +1323,9 @@ def geographic_xy_from_latlon(latitude, longitude):
 
 
 def read_dolphin_wavelength(dataset_dir: Path, dolphin_dir: Path, ts_dir: Path) -> float | None:
+    name = "dolphin_config.yaml" if dolphin_dir.name == "dolphin" else f"{dolphin_dir.name}_config.yaml"
     for cfg in (
+        dataset_dir / name,
         dolphin_dir / "dolphin_config.yaml",
         ts_dir / "dolphin_config.yaml",
         dataset_dir / "dolphin_config.yaml",
