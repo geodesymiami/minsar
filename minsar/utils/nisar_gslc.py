@@ -95,6 +95,8 @@ def write_vrt(h5_path: Path, bbox: tuple[float, float, float, float], frequency:
     import h5py
     from osgeo import osr
 
+    # a --stack link: the VRT goes next to the link, the source is the parent's file
+    out = vrt_path(Path(h5_path).absolute(), frequency, polarization)
     h5_path = Path(h5_path).resolve()
     with h5py.File(h5_path, "r") as hf:
         if polarization not in frequency_group(hf, frequency):
@@ -106,7 +108,6 @@ def write_vrt(h5_path: Path, bbox: tuple[float, float, float, float], frequency:
     y_origin = float(grid["y"][rows.start]) - grid["dy"] / 2
     srs = osr.SpatialReference()
     srs.ImportFromEPSG(grid["epsg"])
-    out = vrt_path(h5_path, frequency, polarization)
     out.write_text(
         f'<VRTDataset rasterXSize="{n_cols}" rasterYSize="{n_rows}">\n'
         f"  <SRS>{srs.ExportToWkt()}</SRS>\n"
@@ -136,10 +137,9 @@ def write_tif(h5_path: Path, bbox: tuple[float, float, float, float], frequency:
     from osgeo import gdal
 
     gdal.UseExceptions()
-    h5_path = Path(h5_path).resolve()
-    vrt = vrt_path(h5_path, frequency, polarization)
+    vrt = vrt_path(Path(h5_path).absolute(), frequency, polarization)
     tif = vrt.with_suffix(".tif")
-    if not (tif.is_file() and tif.stat().st_mtime > h5_path.stat().st_mtime):
+    if not (tif.is_file() and tif.stat().st_mtime > Path(h5_path).resolve().stat().st_mtime):
         write_vrt(h5_path, bbox, frequency, polarization)
         partial = tif.with_name(tif.name + ".partial")
         gdal.Translate(str(partial), str(vrt), format="GTiff", creationOptions=TIF_OPTIONS)

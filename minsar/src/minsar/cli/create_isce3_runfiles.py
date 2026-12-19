@@ -1117,6 +1117,30 @@ def _check_stack_parent(parent_dir: Path, context: dict[str, object]) -> list[st
     return bursts
 
 
+def _check_nisar_stack_parent(parent_dir: Path, context: dict[str, object]) -> Path:
+    """PARENT of a NISAR --stack. Stops when it has no GSLCs, or its bbox or track does not hold this AOI; nisar_download.py checks the products."""
+    import yaml
+
+    from minsar.utils.generate_sweets_config import bbox_wsene
+
+    config_file = parent_dir / SWEETS_CONFIG
+    if not config_file.is_file():
+        raise ValueError(f"--stack: {config_file} not found")
+    if not any(parent_dir.glob("data/**/NISAR_L2_*_GSLC_*.h5")):
+        raise ValueError(f"--stack: no NISAR GSLCs in {parent_dir}/data")
+    config = yaml.safe_load(config_file.read_text()) or {}
+    search = config.get("search") or {}
+    west, south, east, north = (float(value) for value in bbox_wsene(str(context["aoi"])))
+    p_west, p_south, p_east, p_north = (float(value) for value in (config.get("bbox") or search.get("bbox")))
+    if west < p_west or south < p_south or east > p_east or north > p_north:
+        raise ValueError(f"--stack: AOI {context['aoi']} is not inside the bbox of {parent_dir.name}: {p_south}:{p_north},{p_west}:{p_east}")
+    track_raw = str(context.get("track") or "")
+    if track_raw and search.get("track") is not None and int(search["track"]) != int(track_raw):
+        raise ValueError(f"--stack: {parent_dir.name} is track {search['track']}, this AOI is track {track_raw}")
+    print(f"--stack {parent_dir.name}: GSLCs and GUNWs linked, not downloaded", file=sys.stderr)
+    return parent_dir
+
+
 def _dolphin_config_line(
     dolphin_bounds: tuple[str, str, str, str],
     cpus_per_node: int,
@@ -1580,7 +1604,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--stack",
         metavar="PARENT",
         default=None,
-        help="SAFE: dolphin on the GSLCs of $SCRATCHDIR/PARENT for the bursts and dates of this AOI (no own download or COMPASS)",
+        help="dolphin on the data of $SCRATCHDIR/PARENT: SAFE its GSLC bursts (no own download or COMPASS); NISAR its whole-frame GSLCs and GUNWs, linked instead of downloaded",
     )
     parser.add_argument("--run", action="store_true", help="after creating files, run run_isce3_workflow.bash run_files_isce3 --start 1 --end N")
     parser.add_argument("--print-project", action="store_true", help=argparse.SUPPRESS)
@@ -2739,7 +2763,8 @@ def _gslc_stage_bodies(
     frames_flag = f" --frames {','.join(map(str, frames))}" if len(frames) > 1 else ""
     download = _bash_script(
         f"sweets_download.py --config {cfg}",
-        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{frames_flag} --iono-method {iono_method or 'no'}",
+        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{frames_flag} --iono-method {iono_method or 'no'}"
+        + (f" --stack {context['stack_dir']}" if context.get("stack_dir") else ""),
     )
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     he5_glob = _gslc_he5_glob(method)
@@ -3422,9 +3447,12 @@ def main(iargs: list[str] | None = None) -> int:
         if not args.stack and gslcs_link.is_symlink():
             args.stack = gslcs_link.resolve().parent.name
             print(f"--stack {args.stack} from {gslcs_link}")
-        if args.stack:
+        if args.stack and workflow == "gslc":
+            context["stack_dir"] = str(_check_nisar_stack_parent(scratch_dir / args.stack, context))
+            args.download_extent = "frame"
+        elif args.stack:
             if workflow != "safe" or args.dolphin_mode == "opera":
-                raise ValueError("--stack is for --data-type safe with --dolphin-mode single-run")
+                raise ValueError("--stack is for --data-type safe with --dolphin-mode single-run, or NISAR")
             if isce3_steps.includes_download(selected, workflow):
                 raise ValueError("--stack: the GSLCs come from PARENT; start at dolphin_wrapped or later")
             stack_dir = scratch_dir / args.stack
