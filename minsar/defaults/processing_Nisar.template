@@ -33,8 +33,8 @@ mintpy.networkInversion.minTempCoh   = 0.6 #[0.0-1.0], auto for 0.7, min tempora
 mintpy.deramp                        = linear  #[no / linear / quadratic], auto for no - no ramp will be removed
 ######################################################
 dolphin.unwrap.method                = whirlwind  #[whirlwind / snaphu / spurt / icu / phass], auto for whirlwind
-dolphin.strides                      = 6,6        #[Y,X], pixel = strides x 5 m posting of 40 MHz GSLCs; minsarIsce3App.bash --resolution sets both
-dolphin.halfWindow                   = 12,12      #[Y,X], phase-linking half-window; window = (2 x halfWindow + 1) x 5 m
+dolphin.strides                      = auto       #[Y,X], pixel = strides x 5 m posting of 40 MHz GSLCs; auto: coarse (20,20) when the AOI holds a whole frame, else fine (6,6); minsarIsce3App.bash --resolution sets both
+dolphin.halfWindow                   = auto       #[Y,X], phase-linking half-window; window = (2 x halfWindow + 1) x 5 m; auto: from the resolution chosen with dolphin.strides
 dolphin.troposphericDelay.method     = opera      #[opera / era5 / no], auto for opera (OPERA TROPO, ECMWF HRES); era5 through RAiDER
 dolphin.troposphericDelay.missingDates = auto  #[era5 / skip / stop], auto for era5 (opera) or skip (era5); dates without model data: era5 fills OPERA gaps, the rest stay uncorrected
 dolphin.ionosphericDelay.method      = auto       #[gunw / split / no], auto: gunw (GUNW phase screens), split (frequency A and B of the GSLCs) where GUNW pairs leave dates unlinked

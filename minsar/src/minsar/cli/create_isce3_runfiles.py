@@ -30,6 +30,7 @@ from minsar.utils.dolphin_presets import (
     DOLPHIN_PRESET_CHOICES,
     DOLPHIN_PRESET_HELP,
     NISAR_GSLC_POSTING_M,
+    NISAR_RESOLUTION_PRESETS,
     NO_PRESET_NAMING_HELP,
     MODE_OPERA_DISP_METHOD_STRING,
     OPERA_DISP_METHOD_STRING,
@@ -70,6 +71,8 @@ WORKFLOW_CHOICES = ("safe", "cslc", "disp", "gslc")
 DOLPHIN_WORKFLOWS = frozenset({"safe", "cslc", "gslc"})
 PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")}
 IONO_METHODS = ("auto", "gunw", "split", "no")
+# part of a frame's footprint inside the AOI from which the NISAR resolution defaults to coarse
+WHOLE_FRAME_PART = 0.9
 DOWNLOAD_EXTENTS = ("aoi", "frame")
 DEFAULT_DOWNLOAD_PARALLEL = 32
 TROPO_MISSING_CHOICES = ("era5", "skip", "stop")
@@ -2228,6 +2231,7 @@ def _print_plan(
     tropo_missing: str | None = None,
     iono_method: str | None = None,
     iono_note: str | None = None,
+    resolution_note: str | None = None,
     download_extent: str | None = None,
     download_parallel: int | None = None,
 ) -> None:
@@ -2257,6 +2261,8 @@ def _print_plan(
     if dolphin_dir and workflow in DOLPHIN_WORKFLOWS:
         _out(f"Dolphin dir: {dolphin_dir}")
     nisar_posting = (NISAR_GSLC_POSTING_M, NISAR_GSLC_POSTING_M) if workflow == "gslc" else None
+    if resolution_note:
+        _out(f"Resolution: {resolution_note}")
     if workflow in DOLPHIN_WORKFLOWS and half_window is not None:
         _out(f"Half-window: {half_window[0]} {half_window[1]}" + (f" ({pixel_and_window_m(None, half_window, nisar_posting)})" if nisar_posting else ""))
     if workflow in DOLPHIN_WORKFLOWS and strides is not None:
@@ -2789,20 +2795,35 @@ def _check_dolphin_dir_looks(work_dir: Path, dolphin_dir: str, yaml_name: str, h
         raise ValueError(f"{dolphin_dir}/ holds phase linking with {', '.join(differ)}; use another --dolphin-dir")
 
 
-def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
-    """gunw when the GUNW pairs at the ASF link every GSLC date of the template's AOI, track, frames and dates, else split; with the reason."""
+def _nisar_search_args(context: dict) -> tuple:
+    """(bbox, start, end, track, frames) of the template for the ASF searches."""
     from datetime import date
 
     from minsar.utils.generate_sweets_config import NISAR_START_DEFAULT, bbox_wsene, iso_date
-    from minsar.utils.nisar_download import gunw_gaps
 
     track_raw = str(context.get("track") or "")
     if not track_raw:
         raise ValueError(f"asf.relativeOrbit is not set in {context.get('template')}")
     start = date.fromisoformat(iso_date(str(context.get("start_date") or "") or None, default=NISAR_START_DEFAULT))
     end = date.fromisoformat(iso_date(str(context.get("end_date") or "") or None, default=date.today().strftime("%Y-%m-%d")))
-    frames = _nisar_frames(context) or None
-    dates, unlinked = gunw_gaps(bbox_wsene(str(context["aoi"])), start, end, int(track_raw), frames)
+    return bbox_wsene(str(context["aoi"])), start, end, int(track_raw), _nisar_frames(context) or None
+
+
+def _resolve_auto_nisar_resolution(context: dict) -> tuple[str, str]:
+    """coarse when the AOI holds a whole frame (WHOLE_FRAME_PART of its footprint), else fine; with the reason."""
+    from minsar.utils.nisar_download import frame_part_in_aoi
+
+    parts = frame_part_in_aoi(*_nisar_search_args(context))
+    frame, part = max(parts.items(), key=lambda item: item[1])
+    name = "coarse" if part >= WHOLE_FRAME_PART else "fine"
+    return name, f"auto: {name}, the AOI holds {part:.0%} of frame {frame}"
+
+
+def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
+    """gunw when the GUNW pairs at the ASF link every GSLC date of the template's AOI, track, frames and dates, else split; with the reason."""
+    from minsar.utils.nisar_download import gunw_gaps
+
+    dates, unlinked = gunw_gaps(*_nisar_search_args(context))
     if not unlinked:
         return "gunw", f"auto: GUNW pairs link all {len(dates)} dates"
     return "split", f"auto: no GUNW pair links {len(unlinked)} of {len(dates)} dates, {unlinked[0]} … {unlinked[-1]}"
@@ -3307,6 +3328,12 @@ def main(iargs: list[str] | None = None) -> int:
             args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
             if args.iono_method == "auto":
                 args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
+            # neither --stride/--half-window nor the template: the resolution follows the AOI
+            if strides_cli is None or half_window_cli is None:
+                name, args.resolution_note = _resolve_auto_nisar_resolution(context)
+                strides_cli = strides_cli or NISAR_RESOLUTION_PRESETS[name]["strides"]
+                half_window_cli = half_window_cli or NISAR_RESOLUTION_PRESETS[name]["half_window"]
+                args.strides_yx, args.half_window_yx = strides_cli, half_window_cli
             args.download_extent = _normalize_choice(args.download_extent or context.get("download_extent"), DOWNLOAD_EXTENTS, "download extent")
             args.download_parallel = _download_parallel(args.download_parallel or context.get("download_parallel"))
         else:
@@ -3423,6 +3450,7 @@ def main(iargs: list[str] | None = None) -> int:
             tropo_missing=getattr(args, "tropo_missing", None),
             iono_method=getattr(args, "iono_method", None),
             iono_note=getattr(args, "iono_note", None),
+            resolution_note=getattr(args, "resolution_note", None),
             download_extent=getattr(args, "download_extent", None),
             download_parallel=getattr(args, "download_parallel", None),
         )

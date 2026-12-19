@@ -73,8 +73,8 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 | `minsar.download` | `aoi` | `aoi`: only the rows and columns of the AOI are read from the file at the ASF (57 MB per date for Kilauea); `frame`: the whole GSLC (12 GB) |
 | `minsar.downloadParallel` | `32` | GSLC and GUNW downloads at once (`--parallel N`) |
 | `asf.frame` | not set | one frame; not set: every frame of the track that touches the AOI, merged per date |
-| `dolphin.strides` | `6,6` | 30 m pixels from the 5 x 5 m posting of 40 MHz data; the run stops when the strides do not give square pixels |
-| `dolphin.halfWindow` | `12,12` | phase-linking half-window, 120 m |
+| `dolphin.strides` | `auto` | `coarse` (20,20: 100 m pixels) when the AOI holds a whole frame (90% of its footprint), else `fine` (6,6: 30 m); the run stops when the strides do not give square pixels |
+| `dolphin.halfWindow` | `auto` | phase-linking half-window of the resolution chosen for `dolphin.strides` (12,12: 125 m window for both) |
 | `dolphin.troposphericDelay.method` | `opera` | as Sentinel-1 |
 | `dolphin.troposphericDelay.missingDates` | `era5` | OPERA gaps filled with ERA5, the rest uncorrected (as Sentinel-1) |
 | `dolphin.ionosphericDelay.method` | `auto` | `auto`, `gunw`, `split` or `no` (`--iono-method`) |

@@ -640,6 +640,19 @@ def gunw_products(bbox: tuple[float, float, float, float], start, end, track, fr
     return one_mode_per_acquisition(pairs, lambda product: gunw_pair_dates(product.properties["fileName"]))
 
 
+def frame_part_in_aoi(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> dict[int, float]:
+    """Part (0-1) of each frame's footprint inside the AOI, for the frames of the GSLCs used."""
+    from shapely.geometry import box, shape
+    from shapely.ops import unary_union
+
+    products = gslc_products(bbox, start, end, track, frames_wanted)
+    footprints: dict[int, list] = {}
+    for product in products:
+        footprints.setdefault(int(product.properties["frameNumber"]), []).append(shape(product.geometry))
+    aoi = box(*bbox)
+    return {frame: (union := unary_union(geoms)).intersection(aoi).area / union.area for frame, geoms in footprints.items()}
+
+
 def gunw_gaps(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> tuple[list[str], list[str]]:
     """GSLC dates at the ASF, and those of them the GUNW pairs do not connect to the first."""
     products = gslc_products(bbox, start, end, track, frames_wanted)
