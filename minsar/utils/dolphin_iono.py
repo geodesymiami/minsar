@@ -141,7 +141,9 @@ def run_freq_b_dolphin(dolphin_dir: Path, gslcs: list[Path]) -> Path:
     config_a = dolphin_dir.parent / config_yaml_name(dolphin_dir.name)
     if not config_a.is_file():
         raise FileNotFoundError(f"Missing {config_a}")
-    vrts_b = stack_vrts(dolphin_dir.parent / "data", FREQ_B)
+    rasters_a = timeseries_rasters(dolphin_dir / "timeseries")
+    first_a, last_a = rasters_a[0].stem.split("_")[0], max(path.stem.split("_")[1] for path in rasters_a)
+    vrts_b = stack_vrts(dolphin_dir.parent / "data", FREQ_B, first_a, last_a)
     posting_a, posting_b = _postings(gslcs[0])
     work_b = dolphin_dir / FREQ_B_DIR
     if work_b.exists():

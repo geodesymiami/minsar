@@ -451,9 +451,11 @@ def opera_he5_plot_commands() -> list[str]:
     ]
 
 
-def dolphin_he5_plot_commands(dolphin_dir: str = "dolphin", he5_glob: str = "S1*.he5") -> list[str]:
-    """Post-HE5 summary PNGs and pic/index.html under a Dolphin work tree."""
+def dolphin_he5_plot_commands(dolphin_dir: str = "dolphin", he5_glob: str = "S1*.he5", newest: bool = False) -> list[str]:
+    """Post-HE5 summary PNGs and pic/index.html under a Dolphin work tree; newest plots only the most recent .he5 matching he5_glob."""
     he5 = f"{dolphin_dir}/timeseries/{he5_glob}"
+    if newest:
+        he5 = f'"$(ls -t {he5} | head -1)"'
     return [
         f"plot_he5_pngs.py {he5} -t *.template",
         f"create_html.py {dolphin_dir}/pic",

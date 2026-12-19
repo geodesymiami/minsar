@@ -71,6 +71,7 @@ DOLPHIN2HE5_EXAMPLES = """Examples:
   dolphin2he5.py dolphin -m recommended
   dolphin2he5.py dolphin --method-string dolphin
   dolphin2he5.py dolphin --method-string dolphin --tropo-dir dolphin/tropo_opera
+  dolphin2he5.py dolphin --method-string dolphin --end-date 20261015
   dolphin2he5.py stack.nc --method-string dispS1 --watermask stack.nc
   dolphin2he5.py dolphin -m tc --vmin 0.7
   dolphin2he5.py dolphin -m similarity --vmin 0.5

@@ -116,7 +116,6 @@ S1_DOLPHIN_INPUT_FLAGS = "--subdataset /data/VV"
 NISAR_DOLPHIN_INPUT_FLAGS = (
     "--input-options.wavelength $(nisar_gslc_files.py data --wavelength) --worker-settings.block-shape 2048 2048"
 )
-NISAR_SLC_FILES = "$(nisar_gslc_files.py data)"
 DOLPHIN_MODE_CHOICES = ("single-run", "opera")
 REFERENCE_METHOD_CHOICES = ("NONE", "POINT", "MEDIAN", "BORDER", "HIGH_COHERENCE")
 DEFAULT_REFERENCE_METHOD = "HIGH_COHERENCE"
@@ -982,6 +981,7 @@ def _he5_command(
     tropo_method: str | None = None,
     tropo_missing: str | None = None,
     iono_method: str | None = None,
+    date_flags: str = "",
 ) -> str:
     """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py and dolphin_iono.py when a method is set.
 
@@ -991,7 +991,7 @@ def _he5_command(
 
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     watermask = f"{dolphin_dir}/unwrapped/warped_watermask.tif"
-    he5 = f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}"
+    he5 = f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}{date_flags}"
     corrections = []
     if tropo_method and tropo_method != "no":
         missing = f" --missing {tropo_missing}" if tropo_missing in TROPO_MISSING_CHOICES else ""
@@ -1031,8 +1031,10 @@ def _upload_command(
     """Run-file body: upload .he5 and insarmaps.log via upload_data_products.py."""
     if workflow == "disp" or dolphin_mode == "opera":
         return "upload_data_products.py pic ./*.he5 insarmaps.log"
-    timeseries = f"{dolphin_dir}/timeseries"
-    return f"upload_data_products.py {dolphin_dir} {timeseries}/{he5_glob} insarmaps.log"
+    he5 = f"{dolphin_dir}/timeseries/{he5_glob}"
+    if workflow == "gslc":
+        he5 = newest_file(he5)
+    return f"upload_data_products.py {dolphin_dir} {he5} insarmaps.log"
 
 
 def _cslc_slc_files_arg(context: dict[str, object]) -> str:
@@ -2667,6 +2669,21 @@ def _sweets_stage_bodies(
     }
 
 
+def _template_date_flags(context: dict[str, object]) -> str:
+    """--start-date/--end-date from asf.startDate/asf.endDate of the template, for the steps that select dates from files on disk."""
+    flags = ""
+    for key, flag in (("start_date", "--start-date"), ("end_date", "--end-date")):
+        value = str(context.get(key) or "").replace("-", "")
+        if re.fullmatch(r"\d{8}", value):
+            flags += f" {flag} {value}"
+    return flags
+
+
+def newest_file(path_glob: str) -> str:
+    """Shell expression for the newest file matching path_glob: a rerun may leave an older .he5 next to the new one."""
+    return f'"$(ls -t {path_glob} | head -1)"'
+
+
 def _gslc_he5_glob(method: str) -> str:
     """The .he5 of one method label; the NoIono file has its own label."""
     return f"*_{method}_*.he5"
@@ -2700,6 +2717,8 @@ def _gslc_stage_bodies(
     cfg = SWEETS_CONFIG
     dolphin_bounds = _dolphin_bounds(context)
     sy, sx = strides if strides is not None else DEFAULT_STRIDES
+    date_flags = _template_date_flags(context)
+    slc_files = f"$(nisar_gslc_files.py data{date_flags})"
     frames = _nisar_frames(context)
     frames_flag = f" --frames {','.join(map(str, frames))}" if len(frames) > 1 else ""
     download = _bash_script(
@@ -2718,20 +2737,21 @@ def _gslc_stage_bodies(
         tropo_method=tropo_method,
         tropo_missing=tropo_missing,
         iono_method=iono_method,
+        date_flags=date_flags,
     )
-    he5 = isce3_steps.he5_run_body(f"{geometry}\n{he5_cmd}", isce3_steps.dolphin_he5_plot_commands(dolphin_dir, he5_glob))
+    he5 = isce3_steps.he5_run_body(f"{geometry}\n{he5_cmd}", isce3_steps.dolphin_he5_plot_commands(dolphin_dir, he5_glob, newest=True))
     stop = _dolphin_stop_after_stitch_flags()
     common = dict(
         dolphin_bounds=dolphin_bounds,
         cpus_per_node=cpus_per_node,
         n_bursts=1,
-        slc_files=NISAR_SLC_FILES,
+        slc_files=slc_files,
         half_window=half_window,
         strides=strides,
         dolphin_dir=dolphin_dir,
         yaml_name=yaml_name,
         embed_config=embed_config,
-        prefix=[f"nisar_gslc_files.py data --check-strides {sy} {sx}"],
+        prefix=[f"nisar_gslc_files.py data{date_flags} --check-strides {sy} {sx}"],
         input_flags=NISAR_DOLPHIN_INPUT_FLAGS,
     )
     wrapped_flags = f"{extra_flags} {stop}".strip() if split_dolphin else extra_flags
@@ -2740,7 +2760,7 @@ def _gslc_stage_bodies(
             dolphin_bounds,
             cpus_per_node,
             1,
-            NISAR_SLC_FILES,
+            slc_files,
             extra_flags=wrapped_flags,
             outfile=yaml_name,
             half_window=half_window,
@@ -2752,7 +2772,7 @@ def _gslc_stage_bodies(
     bodies = {
         "download_gslc": download,
         "dolphin_2_he5": he5,
-        "ingest_insarmaps": f"ingest_insarmaps.bash {dolphin_dir}/timeseries/{he5_glob}",
+        "ingest_insarmaps": f"ingest_insarmaps.bash {newest_file(f'{dolphin_dir}/timeseries/{he5_glob}')}",
     }
     if split_dolphin:
         stitched_inputs_linked = (work_dir / dolphin_dir / "interferograms").is_symlink()

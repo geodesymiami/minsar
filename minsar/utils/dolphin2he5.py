@@ -124,6 +124,8 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tropo-dir", type=Path, default=None, metavar="DIR", help="subtract the corrections of dolphin_tropo.py in DIR (dolphin input only)")
     parser.add_argument("--iono-dir", type=Path, default=None, metavar="DIR", help="subtract the corrections of dolphin_iono.py in DIR (dolphin input only)")
+    parser.add_argument("--start-date", metavar="YYYYMMDD", default=None, help="leave out earlier dates; the time series is re-referenced to the first date kept (dolphin input only)")
+    parser.add_argument("--end-date", metavar="YYYYMMDD", default=None, help="leave out later dates (dolphin input only)")
     parser.add_argument(
         "--watermask",
         default=None,
@@ -197,6 +199,29 @@ def _pick_ref(shape, mask, quality, ts_dir=None, stack=None):
     return ref_y, ref_x
 
 
+def _until(stack: np.ndarray, date_list, end_date: str):
+    """Dates up to end_date."""
+    keep = np.array([str(d) <= end_date for d in date_list])
+    if keep.sum() < 2:
+        raise ValueError(f"Fewer than two dates up to --end-date {end_date}")
+    return stack[keep], date_list[keep]
+
+
+def _from(stack: np.ndarray, date_list, start_date: str):
+    """Dates from start_date on, relative to the first of them; zero (dolphin nodata) stays zero."""
+    keep = np.array([str(d) >= start_date for d in date_list])
+    if keep.sum() < 2:
+        raise ValueError(f"Fewer than two dates from --start-date {start_date}")
+    first = int(np.argmax(keep))
+    if first == 0:
+        return stack, date_list
+    reference = stack[first].copy()
+    kept = stack[keep] - reference
+    kept[:, reference == 0] = 0
+    kept[stack[keep] == 0] = 0
+    return kept, date_list[keep]
+
+
 def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
     dataset_dir, dolphin_dir, ts_dir = resolve_run_paths(Path(inps.input_path))
     watermask_path = Path(inps.watermask).expanduser() if inps.watermask else None
@@ -211,6 +236,8 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
     _print_dolphin_files(files)
 
     stack, date_list, grid = collect_timeseries(ts_dir)
+    if inps.end_date:
+        stack, date_list = _until(stack, date_list, inps.end_date)
     shape = (int(grid["LENGTH"]), int(grid["WIDTH"]))
     quality = load_quality_layers(dataset_dir, dolphin_dir, ts_dir, shape, files=files)
     mask = build_mask(shape, stack, quality, source=inps.mask_source, vmin=vmin, vmin_sim=vmin_sim)
@@ -242,6 +269,13 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
         mask = mask & ~uncorrected
         iono_method = read_correction_log(iono_dir, "iono").get("method", "unknown")
         print(f"Iono:       {iono_method} from {iono_dir}, referenced at row={iono_ref[0]} col={iono_ref[1]}, {int(uncorrected.sum())} pixels without correction masked")
+    if inps.start_date:
+        stack, date_list = _from(stack, date_list, inps.start_date)
+    kept = {str(d) for d in date_list}
+    era5_dates = [d for d in era5_dates if d in kept]
+    uncorrected_dates = [d for d in uncorrected_dates if d in kept]
+    if inps.start_date or inps.end_date:
+        print(f"Dates:      {len(date_list)} ({date_list[0]} - {date_list[-1]})")
     method_name = inps.method_string or "dolphin"
     print(f"HE5 name:   {method_name}")
     metadata = build_metadata(
