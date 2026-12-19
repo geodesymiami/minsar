@@ -34,6 +34,20 @@ def to_date(text: str) -> datetime:
     return datetime.strptime(text, "%Y%m%d")
 
 
+def connected_groups(dates: list[str], pairs: list[tuple[str, str]]) -> int:
+    """Number of groups of dates that the pairs connect (a date without pairs is a group)."""
+    parent = {date: date for date in dates}
+
+    def root(date: str) -> str:
+        while parent[date] != date:
+            date = parent[date]
+        return date
+
+    for first, second in pairs:
+        parent[root(first)] = root(second)
+    return len({root(date) for date in dates})
+
+
 def plot_network(pairs: list[tuple[str, str]], dates: list[str], unlinked: list[str], output: Path, dpi: int) -> None:
     """Arc diagram of the pairs over the dates."""
     import matplotlib
@@ -59,8 +73,9 @@ def plot_network(pairs: list[tuple[str, str]], dates: list[str], unlinked: list[
     ax.plot([], [], color="tab:blue", label=f"{spans.count(shortest)} pairs of {shortest} days")
     if len(spans) > spans.count(shortest):
         ax.plot([], [], color="tab:orange", label=f"{len(spans) - spans.count(shortest)} longer pair{'' if len(spans) - spans.count(shortest) == 1 else 's'}")
-    loops = max(len(pairs) - (len(dates) - len(unlinked)) + 1, 0)
-    ax.set_title(f"{len(pairs)} GUNW pairs, {len(dates)} dates, {loops} independent loop{'' if loops == 1 else 's'}")
+    groups = connected_groups(dates, pairs)
+    loops = len(pairs) - len(dates) + groups
+    ax.set_title(f"{len(pairs)} GUNW pairs, {len(dates)} dates, {groups} connected group{'' if groups == 1 else 's'}, {loops} independent loop{'' if loops == 1 else 's'}")
     ax.set_ylabel("pair span (days)")
     ax.set_ylim(bottom=-0.08 * max(spans))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
