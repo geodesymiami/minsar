@@ -319,11 +319,24 @@ def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
     return None
 
 
-def _plan_datasets(argv: list[str]) -> tuple[list[dict], list[str], list[str]]:
+# minsarApp takes the AOI of a template without minsar.aoi from these keys, in this order.
+_TEMPLATE_AOI_KEYS = (AOI_KEY, "mintpy.subset.lalo", "miaplpy.subset.lalo")
+
+
+def _template_aoi(template: Path) -> str:
+    found = parse_template_assignments(template.read_text(encoding="utf-8"))
+    for key in _TEMPLATE_AOI_KEYS:
+        if found.get(key, "auto").lower() not in ("auto", "none", "no"):
+            return found[key]
+    raise ValueError(f"{template} has none of {', '.join(_TEMPLATE_AOI_KEYS)}")
+
+
+def _plan_datasets(argv: list[str], templates: bool = False) -> tuple[list[dict], list[str], list[str]]:
     """Datasets of a run command, the options for every dataset, and the --sleep flags of the first one.
 
-    Each dataset: stem, project, flight, orbit, aoi, and stack: the --stack PARENT value as given, or the
-    stem of the earlier dataset of the same orbit whose AOI contains this one (None: own stack).
+    Each dataset: stem, project, flight, orbit, aoi, template, and stack: the --stack PARENT value as given,
+    or the stem of the earlier dataset of the same orbit whose AOI contains this one (None: own stack).
+    With *templates*, a dataset without a custom section uses $TE/<stem>.template (template: its path, else None).
     """
     _, sections = _custom_sections()
     stems, options = _split_run_args(argv)
@@ -336,20 +349,28 @@ def _plan_datasets(argv: list[str]) -> tuple[list[dict], list[str], list[str]]:
     for stem in stems:
         project, flight, orbit = parse_dataset_name(stem)
         name = select_section(sections, stem)
-        if name is None:
-            raise ValueError(f"no custom section is contained in {stem}")
-        aoi = sections[name].get(AOI_KEY, "")
-        if not aoi:
-            raise ValueError(f"[{name}] has no {AOI_KEY}")
+        template = None
+        if name is not None:
+            aoi = sections[name].get(AOI_KEY, "")
+            if not aoi:
+                raise ValueError(f"[{name}] has no {AOI_KEY}")
+            aoi_label = f"[{name}] {AOI_KEY}"
+        elif templates and (te_template := Path(os.environ.get("TE", "")) / f"{stem}{_TEMPLATE_SUFFIX}").is_file():
+            template = str(te_template)
+            aoi = _template_aoi(te_template)
+            aoi_label = template
+        else:
+            hint = f" and there is no $TE/{stem}{_TEMPLATE_SUFFIX}" if templates else ""
+            raise ValueError(f"no custom section is contained in {stem}{hint}")
         if stack_parent and stem != parent_stem:
             stack = stack_parent
         else:
-            snwe = parse_subset_lalo(aoi, f"[{name}] {AOI_KEY}")
+            snwe = parse_subset_lalo(aoi, aoi_label)
             stack = _covering_stack(stacks, flight, orbit, snwe)
             if stack is None:
                 letter = "A" if flight == "asc" else "D"
                 stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
-        datasets.append({"stem": stem, "project": project, "flight": flight, "orbit": orbit, "aoi": aoi, "stack": stack})
+        datasets.append({"stem": stem, "project": project, "flight": flight, "orbit": orbit, "aoi": aoi, "template": template, "stack": stack})
     return datasets, options, sleep
 
 
@@ -361,10 +382,13 @@ def plan_commands(argv: list[str]) -> list[str]:
     AOI of an earlier dataset of the same orbit gets --stack for that dataset (MiaplPy on its stack,
     no own download or ISCE run).
     """
-    datasets, options, sleep = _plan_datasets(argv)
+    datasets, options, sleep = _plan_datasets(argv, templates=True)
     commands: list[str] = []
     for dataset in datasets:
-        cmd = ["minsarApp.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
+        if dataset["template"]:
+            cmd = ["minsarApp.bash", dataset["template"]]
+        else:
+            cmd = ["minsarApp.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
         if dataset["stack"]:
             cmd.extend(["--stack", dataset["stack"]])
         cmd.extend(options)

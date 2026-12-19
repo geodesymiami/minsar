@@ -8,7 +8,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     helptext="
 usage: run_minsar.bash STEM[.template] [STEM[.template] ...] [options]
 
-Run one or more datasets from the custom options file. Templates are written under \$TE.
+Run one or more datasets from the custom options file. Templates are written under \$TE. A dataset without a custom section runs its existing \$TE/STEM.template.
 
 Each argument is a dataset name such as GalapagosSenA106 or TamboraSenD134, or a path to that name. A trailing .template is optional on every one. SenA and SenAT are ascending. SenD and SenDT are descending. The text before that label is the project name. Options apply to every dataset, wherever given.
 
@@ -65,8 +65,9 @@ if [[ ${#commands[@]} -eq 0 ]]; then
     exit 1
 fi
 dataset_of() {
-    local project flight orbit
-    read -r _ _ project _ flight _ orbit _ <<< "$1"
+    local first project flight orbit
+    read -r _ first project _ flight _ orbit _ <<< "$1"
+    if [[ "$first" == *.template ]]; then basename "$first" .template; return; fi
     if [[ "$flight" == asc ]]; then echo "${project}SenA${orbit}"; else echo "${project}SenD${orbit}"; fi
 }
 
