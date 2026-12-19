@@ -109,7 +109,10 @@ PIXI_STAGES = frozenset({
 DOLPHIN_SPLIT_STAGES = ("dolphin_wrapped", "dolphin_unwrap", "dolphin_timeseries")
 S1_DOLPHIN_INPUT_FLAGS = "--subdataset /data/VV"
 # dolphin reads the VRTs as rasters; the wavelength is not in their names
-NISAR_DOLPHIN_INPUT_FLAGS = "--input-options.wavelength $(nisar_gslc_files.py data --wavelength)"
+# 2048 blocks instead of 512: the 240 pixel halo is re-read per block (3.75x the data at 512, 1.5x at 2048); the gzip HDF5 read is the bottleneck
+NISAR_DOLPHIN_INPUT_FLAGS = (
+    "--input-options.wavelength $(nisar_gslc_files.py data --wavelength) --worker-settings.block-shape 2048 2048"
+)
 NISAR_SLC_FILES = "$(nisar_gslc_files.py data)"
 DOLPHIN_MODE_CHOICES = ("single-run", "opera")
 REFERENCE_METHOD_CHOICES = ("NONE", "POINT", "MEDIAN", "BORDER", "HIGH_COHERENCE")
