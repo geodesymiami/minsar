@@ -47,7 +47,7 @@ options:
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)
   --iono-method NAME    NISAR ionospheric correction: auto, gunw, split or no; auto is gunw, or split where GUNW pairs leave dates unlinked (Default: dolphin.ionosphericDelay.method)
-  --download EXTENT     NISAR GSLC download: aoi (AOI rows and columns only) or frame (Default: minsar.download, auto for aoi)
+  --whole-frame         NISAR: download the whole GSLC frames (Default: minsar.wholeFrame, auto for no: the AOI rows and columns only); dolphin reads GeoTIFF copies of the AOI window
   --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 32)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
@@ -60,7 +60,7 @@ options:
   --dolphin-config PRESET
                         single-run science preset: disp-s1, disp-s1-downloaded, disp-s1-process, pydantic (Default: disp-s1)
   --stack PARENT        dolphin on the data of \$SCRATCHDIR/PARENT. SAFE: links gslcs/, dem.tif, watermask.tif (default --start dolphin_wrapped);
-                        NISAR: the download step links PARENT's whole-frame GSLCs and GUNWs and cuts the AOI, as --download frame does
+                        NISAR: the download step links PARENT's whole-frame GSLCs and GUNWs and cuts the AOI, as --whole-frame does
                         PARENT must contain the AOI, its bursts and the dates (--start-date, --end-date)
   --link-project-dir DIR  testing: symlink data/, geometry/, watermask.tif, dolphin/geometry/ from an existing project (e.g. ../PopoCSLCSenD143)
   --reference-method METHOD
@@ -699,11 +699,13 @@ while [[ $# -gt 0 ]]; do
             gen_args+=("$1" "$2")
             shift 2
             ;;
+        --whole-frame)
+            cli_template_options+=("minsar.wholeFrame" "yes")
+            gen_args+=("$1")
+            shift
+            ;;
         --download)
-            [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
-            cli_template_options+=("minsar.download" "$2")
-            gen_args+=("$1" "$2")
-            shift 2
+            die "--download is no longer an option: use --whole-frame for the whole frame (default: the AOI only)"
             ;;
         --parallel)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"

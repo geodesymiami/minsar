@@ -378,7 +378,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--tropo-method",
         "--tropo-missing",
         "--iono-method",
-        "--download",
+        
         "--parallel",
         "--resolution",
         "--ministack-size",
@@ -404,6 +404,7 @@ ISCE3_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--no-dolphin-split",
         "--preset-naming",
         "--no-preset-naming",
+        "--whole-frame",
     ),
     "optional_unless_dash": (),
     "optional_numeric": (),

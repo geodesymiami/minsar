@@ -19,7 +19,7 @@ from minsar.objects import message_rsmas
 from minsar.utils import nisar_gslc
 
 DESCRIPTION = (
-    "Download NISAR GSLCs into data/ (one per date) and write the dolphin VRTs; with --extent frame they point to ZSTD GeoTIFF copies of the AOI window, read faster than the gzip HDF5. --iono-method gunw also downloads the GUNW pairs into interferograms/; "
+    "Download NISAR GSLCs into data/ (one per date) and write the dolphin VRTs; with --whole-frame they point to ZSTD GeoTIFF copies of the AOI window, read faster than the gzip HDF5. --iono-method gunw also downloads the GUNW pairs into interferograms/; "
     "split keeps frequency B (HH) next to frequency A for the split-spectrum ionosphere estimate. "
     "When the AOI spans several frames of the track, each frame goes to frames/ and the frames of a date (pair) are merged; "
     "frames in different UTM zones are not merged (that would resample the complex SLC) and stop the run. "
@@ -27,11 +27,11 @@ DESCRIPTION = (
 )
 EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml
-  nisar_download.py --config sweets_config.yaml --extent frame
+  nisar_download.py --config sweets_config.yaml --whole-frame
   nisar_download.py --config sweets_config.yaml --iono-method gunw
   nisar_download.py --config sweets_config.yaml --iono-method split
-  nisar_download.py --config sweets_config.yaml --extent frame --frames 70,71 --iono-method gunw
-  nisar_download.py --config sweets_config.yaml --extent frame --iono-method gunw --stack $SCRATCHDIR/NorthCalifF69NisarD143
+  nisar_download.py --config sweets_config.yaml --whole-frame --frames 70,71 --iono-method gunw
+  nisar_download.py --config sweets_config.yaml --whole-frame --iono-method gunw --stack $SCRATCHDIR/NorthCalifF69NisarD143
 """
 GUNW_DIR = "interferograms"
 FRAMES_DIR = "frames"
@@ -55,11 +55,11 @@ RETRY_SCHEDULE = ((2 * 3600, 60), (6 * 3600, 300), (48 * 3600, 900))
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, default=Path("sweets_config.yaml"), help="sweets config YAML (default: sweets_config.yaml)")
-    parser.add_argument("--extent", choices=("aoi", "frame"), default="aoi", help="download the AOI rows and columns only, or the whole frame (default: aoi)")
+    parser.add_argument("--whole-frame", action="store_true", help="download the whole frames (default: the AOI rows and columns only)")
     parser.add_argument("--iono-method", choices=IONO_METHODS, default="no", help="gunw: also download the GUNW pairs; split: also keep frequency B (default: %(default)s)")
     parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL, metavar="N", help=f"downloads at once (default: {DEFAULT_PARALLEL})")
     parser.add_argument("--frames", type=_frame_list, metavar="LIST", help="frames of the track to use, e.g. 70,71 (default: the frame of the config, else every frame touching the AOI)")
-    parser.add_argument("--stack", type=Path, metavar="PARENT", help="link the GSLCs and GUNWs of PARENT (a project downloaded with --extent frame) instead of downloading; needs --extent frame")
+    parser.add_argument("--stack", type=Path, metavar="PARENT", help="link the GSLCs and GUNWs of PARENT (a project downloaded with --whole-frame) instead of downloading; needs --whole-frame")
     return parser
 
 
@@ -711,7 +711,7 @@ def write_dolphin_inputs(paths: list[Path], bbox: tuple[float, float, float, flo
     print(f"GeoTIFF copies of the AOI window: {len(jobs)}")
 
 
-def download(work_dir: Path, config: Path, extent: str, iono_method: str, parallel: int, frames_wanted: list[int] | None = None, stack: Path | None = None) -> None:
+def download(work_dir: Path, config: Path, whole_frame: bool, iono_method: str, parallel: int, frames_wanted: list[int] | None = None, stack: Path | None = None) -> None:
     """Download GSLCs (and GUNWs), or link them from the --stack parent, write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
 
@@ -743,10 +743,10 @@ def download(work_dir: Path, config: Path, extent: str, iono_method: str, parall
         frame_dir.mkdir(exist_ok=True)
         print(f"The AOI spans frames {', '.join(map(str, frames))} of track {search.track}: merged per date")
     dates = sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products})
-    print(f"NISAR GSLC: {len(dates)} dates, frame {'+'.join(map(str, frames))}, --extent {extent}")
+    print(f"NISAR GSLC: {len(dates)} dates, frame {'+'.join(map(str, frames))}, {'whole frame' if whole_frame else 'AOI'}")
     if stack is not None:
         paths = [link_from_parent(product, frame_dir, stack) for product in products]
-    elif extent == "frame":
+    elif whole_frame:
         with ThreadPoolExecutor(max_workers=parallel) as pool:
             paths = list(pool.map(lambda product: download_whole(product, frame_dir), products))
     else:
@@ -762,7 +762,7 @@ def download(work_dir: Path, config: Path, extent: str, iono_method: str, parall
         if partial_dates:
             print(f"Dates without all frames (part of the AOI empty): {' '.join(partial_dates)}")
         paths = merge_by_key(paths, nisar_gslc.gslc_date, partial(merge_gslcs, frequencies=frequencies), data_dir, bbox, frames, parallel)
-    write_dolphin_inputs(paths, bbox, frequencies, as_tif=extent == "frame", parallel=parallel)
+    write_dolphin_inputs(paths, bbox, frequencies, as_tif=whole_frame, parallel=parallel)
     gslc_dates = sorted(nisar_gslc.gslc_date(path) for path in paths)
     print(f"GSLC dates: {' '.join(gslc_dates)}")
 
@@ -793,13 +793,13 @@ def main(iargs: list[str] | None = None) -> int:
     if not (work_dir / inps.config).is_file():
         parser.error(f"sweets config not found: {inps.config}")
     message_rsmas.log(str(work_dir), os.path.basename(__file__) + " " + " ".join(iargs if iargs is not None else sys.argv[1:]))
-    if inps.stack is not None and inps.extent != "frame":
-        parser.error("--stack needs --extent frame")
+    if inps.stack is not None and not inps.whole_frame:
+        parser.error("--stack needs --whole-frame")
     stack = inps.stack.expanduser().resolve() if inps.stack is not None else None
     if stack is not None and stack == work_dir:
         parser.error("--stack PARENT is this project")
     try:
-        download(work_dir, inps.config, inps.extent, inps.iono_method, inps.parallel, inps.frames, stack)
+        download(work_dir, inps.config, inps.whole_frame, inps.iono_method, inps.parallel, inps.frames, stack)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

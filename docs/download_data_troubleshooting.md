@@ -9,7 +9,7 @@ https://github.com/geodesymiami/rsmas_insar/issues/244
 
 ### NISAR GSLC download: speed and parallel downloads (Dec 2026)
 
-`nisar_download.py --extent aoi` reads only the AOI rows and columns of each GSLC over HTTPS. Benchmark with `testDownBench/bench_download.sh` (31 dates, 2025-10-01 to 2026-12-14, track 151 frame 11). A round is one batch of files downloaded at once: dates / parallel, rounded up.
+`nisar_download.py` (without `--whole-frame`) reads only the AOI rows and columns of each GSLC over HTTPS. Benchmark with `testDownBench/bench_download.sh` (31 dates, 2025-10-01 to 2026-12-14, track 151 frame 11). A round is one batch of files downloaded at once: dates / parallel, rounded up.
 
 HawaiiNisarA151 (-155.8:-154.8, 19.27:19.6), about 770 MB per date:
 

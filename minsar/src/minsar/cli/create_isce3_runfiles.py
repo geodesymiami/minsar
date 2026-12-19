@@ -76,7 +76,6 @@ PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")
 IONO_METHODS = ("auto", "gunw", "split", "no")
 # part of a frame's footprint inside the AOI from which the NISAR resolution defaults to coarse
 WHOLE_FRAME_PART = 0.9
-DOWNLOAD_EXTENTS = ("aoi", "frame")
 DEFAULT_DOWNLOAD_PARALLEL = 32
 TROPO_MISSING_CHOICES = ("era5", "skip", "stop")
 DERAMP_CHOICES = ("no", "linear", "quadratic")
@@ -192,7 +191,6 @@ ARGV_FIX_KW = {
         "--tropo-method",
         "--tropo-missing",
         "--iono-method",
-        "--download",
         "--parallel",
         "--ministack-size",
         "--dolphin-mode",
@@ -212,6 +210,7 @@ ARGV_FIX_KW = {
         "--no-dolphin-split",
         "--preset-naming",
         "--no-preset-naming",
+        "--whole-frame",
     ),
 }
 
@@ -1609,7 +1608,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)")
     parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: auto (gunw, or split where GUNW pairs leave dates unlinked), gunw, split or no (Default: dolphin.ionosphericDelay.method)")
-    parser.add_argument("--download", dest="download_extent", metavar="EXTENT", help="NISAR GSLC download: aoi or frame (Default: minsar.download, auto for aoi)")
+    parser.add_argument("--whole-frame", action="store_true", help="NISAR: download the whole GSLC frames; dolphin reads GeoTIFF copies of the AOI window (Default: minsar.wholeFrame, auto for no)")
     parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
     parser.add_argument("--ministack-size", metavar="N", help="shortcut for --phase-linking.ministack-size")
@@ -1697,6 +1696,16 @@ def _deramp(value: object) -> str:
     if token not in DERAMP_CHOICES:
         raise ValueError(f"unknown dolphin.deramp {value!r} (choices: {', '.join(DERAMP_CHOICES)})")
     return token
+
+
+def _whole_frame(value: object) -> bool:
+    """minsar.wholeFrame: yes for the whole frame; no, auto or empty for the AOI only."""
+    token = str(value if value is not None else "").strip().strip("'\"").lower()
+    if token in {"yes", "true"}:
+        return True
+    if token in {"", "auto", "no", "false", "none"}:
+        return False
+    raise ValueError(f"minsar.wholeFrame must be yes / no / auto: {value!r}")
 
 
 def _download_parallel(value: object) -> int:
@@ -1878,13 +1887,14 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
     from minsar.utils.generate_sweets_config import flight_direction_from_template
 
     from minsar.scripts.set_minsar_aoi import main as set_minsar_aoi
-    from minsar.utils.process_utilities import is_area_given
+    from minsar.utils.process_utilities import check_removed_keys, is_area_given
 
     if set_minsar_aoi([str(template_file)]):
         raise ValueError(f"area options in {template_file}")
     template = Template(str(template_file))
     template.get_options()
     options = template.options
+    check_removed_keys(options)
     project = template_file.stem.replace(".template", "")
     aoi = str(options["minsar.aoi"]).strip().strip("'\"")
     crop = options.get("dolphin.subset.lalo")
@@ -1902,7 +1912,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "tropo_missing": options.get("dolphin.troposphericDelay.missingDates", "auto"),
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
         "deramp": options.get("dolphin.deramp", "auto"),
-        "download_extent": options.get("minsar.download", "auto"),
+        "whole_frame": options.get("minsar.wholeFrame", "auto"),
         "download_parallel": options.get("minsar.downloadParallel", "auto"),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
         "half_window": parse_strides(options.get("dolphin.halfWindow", "auto")),
@@ -2159,7 +2169,7 @@ def _create_files(
             tropo_method=getattr(args, "tropo_method", None),
             tropo_missing=getattr(args, "tropo_missing", None),
             iono_method=getattr(args, "iono_method", None),
-            download_extent=getattr(args, "download_extent", None) or "aoi",
+            whole_frame=bool(getattr(args, "whole_frame", False)),
             download_parallel=getattr(args, "download_parallel", None) or DEFAULT_DOWNLOAD_PARALLEL,
         )
     else:
@@ -2351,7 +2361,7 @@ def _print_plan(
     iono_method: str | None = None,
     iono_note: str | None = None,
     resolution_note: str | None = None,
-    download_extent: str | None = None,
+    whole_frame: bool = False,
     download_parallel: int | None = None,
     size_lines: list[str] | None = None,
 ) -> None:
@@ -2393,7 +2403,7 @@ def _print_plan(
         _out(f"Tropospheric correction: {tropo_method}" + (f", missing dates: {tropo_missing}" if tropo_method != "no" and tropo_missing else ""))
     if workflow == "gslc":
         _out(f"Ionospheric correction: {iono_method}" + (f" ({iono_note})" if iono_note else ""))
-        _out(f"Download: {download_extent}, {download_parallel} at once")
+        _out(f"Download: {'whole frame' if whole_frame else 'AOI'}, {download_parallel} at once")
     for line in size_lines or []:
         _out(line)
     if dolphin_config and workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run":
@@ -2562,7 +2572,7 @@ def _sweets_stage_bodies(
     tropo_method: str | None = None,
     tropo_missing: str | None = None,
     iono_method: str | None = None,
-    download_extent: str = "aoi",
+    whole_frame: bool = False,
     download_parallel: int = DEFAULT_DOWNLOAD_PARALLEL,
 ) -> dict[str, str]:
     """Resolve concrete SAFE, CSLC or NISAR GSLC run-file bodies at generate time."""
@@ -2592,7 +2602,7 @@ def _sweets_stage_bodies(
             tropo_method=tropo_method,
             tropo_missing=tropo_missing,
             iono_method=iono_method,
-            download_extent=download_extent,
+            whole_frame=whole_frame,
             download_parallel=download_parallel,
         )
     download = _sweets_download_script(kind)
@@ -2855,7 +2865,7 @@ def _gslc_stage_bodies(
     tropo_method: str | None,
     tropo_missing: str | None,
     iono_method: str | None,
-    download_extent: str,
+    whole_frame: bool,
     download_parallel: int,
 ) -> dict[str, str]:
     """NISAR GSLC run-file bodies: one frame is one dolphin stack, no COMPASS and no burst stitching inputs."""
@@ -2870,7 +2880,7 @@ def _gslc_stage_bodies(
     frames_flag = f" --frames {','.join(map(str, frames))}" if len(frames) > 1 else ""
     download = _bash_script(
         f"sweets_download.py --config {cfg}",
-        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{frames_flag} --iono-method {iono_method or 'no'}"
+        f"nisar_download.py --config {cfg}{' --whole-frame' if whole_frame else ''} --parallel {download_parallel}{frames_flag} --iono-method {iono_method or 'no'}"
         + (f" --stack {context['stack_dir']}" if context.get("stack_dir") else ""),
     )
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
@@ -3537,13 +3547,13 @@ def main(iargs: list[str] | None = None) -> int:
                 strides_cli = strides_cli or NISAR_RESOLUTION_PRESETS[name]["strides"]
                 half_window_cli = half_window_cli or NISAR_RESOLUTION_PRESETS[name]["half_window"]
                 args.strides_yx, args.half_window_yx = strides_cli, half_window_cli
-            args.download_extent = _normalize_choice(args.download_extent or context.get("download_extent"), DOWNLOAD_EXTENTS, "download extent")
+            args.whole_frame = args.whole_frame or _whole_frame(context.get("whole_frame"))
             args.download_parallel = _download_parallel(args.download_parallel or context.get("download_parallel"))
         else:
             if args.iono_method and args.iono_method != "no":
                 raise ValueError("--iono-method is for NISAR")
-            if args.download_extent:
-                raise ValueError("--download is for NISAR")
+            if args.whole_frame:
+                raise ValueError("--whole-frame is for NISAR")
             if args.download_parallel:
                 raise ValueError("--parallel is for NISAR")
             args.iono_method = None
@@ -3565,7 +3575,7 @@ def main(iargs: list[str] | None = None) -> int:
             print(f"--stack {args.stack} from {gslcs_link}")
         if args.stack and workflow == "gslc":
             context["stack_dir"] = str(_check_nisar_stack_parent(scratch_dir / args.stack, context))
-            args.download_extent = "frame"
+            args.whole_frame = True
         elif args.stack:
             if workflow != "safe" or args.dolphin_mode == "opera":
                 raise ValueError("--stack is for --data-type safe with --dolphin-mode single-run, or NISAR")
@@ -3663,7 +3673,7 @@ def main(iargs: list[str] | None = None) -> int:
             iono_method=getattr(args, "iono_method", None),
             iono_note=getattr(args, "iono_note", None),
             resolution_note=getattr(args, "resolution_note", None),
-            download_extent=getattr(args, "download_extent", None),
+            whole_frame=bool(getattr(args, "whole_frame", False)),
             download_parallel=getattr(args, "download_parallel", None),
             size_lines=_nisar_size_lines(context, args.strides_yx, work_dir, config) if workflow == "gslc" else None,
         )

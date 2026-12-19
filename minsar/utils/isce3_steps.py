@@ -374,7 +374,6 @@ def _argv_consumed(token: str) -> int:
         "--unwrap-method",
         "--tropo-method",
         "--iono-method",
-        "--download",
         "--ministack-size",
         "--half-window-preset",
         "--reference-method",
