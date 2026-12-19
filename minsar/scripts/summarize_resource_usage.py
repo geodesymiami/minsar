@@ -13,6 +13,9 @@ CPU_ratio, MaxMajorFaults, Efficiency (OK/LOW_CPU/HIGH_MAJOR_FAULTS/CHECK), LAUN
 launcher_file_lines, OMP_NUM_THREADS. Unwrap steps also get Unwrapper and Grid (length x width of the unwrapped interferogram).
 Steps run on a node by the local backend (*.node_log) also get Parallel (tasks at once), StepWall (wall time of the step),
 PeakNodeMem (MB used on the node), MeanLoad (load average of the node) and Exit.
+NISAR (ISCE3): Grid (input and output length x width of dolphin); Units of the steps = output grid in burst sizes, rows nisar_<step>.
+A run without failed steps is also copied to OUTDIR/walltimes_memory/walltimes_memory_<YYYYmmddTHHMM>.log, which reruns keep
+(uploaded with pic/; aggregate_resource_usage.py reads them).
 """
 
 import re
@@ -23,6 +26,7 @@ import socket
 import argparse
 import subprocess
 import time
+import shutil
 import h5py
 from collections import defaultdict
 from statistics import mean, median
@@ -282,8 +286,22 @@ def run_header(chain, work_dir, queue, node_steps):
     return lines
 
 
+def _vrt_shape(vrt_file):
+    """(length, width) of a GDAL VRT."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(vrt_file).getroot()
+    return int(root.get('rasterYSize')), int(root.get('rasterXSize'))
+
+
+def isce3_platform(template_file):
+    """NISAR or SENTINEL-1 from asf.platform of the template."""
+    with open(template_file) as f:
+        match = re.search(r'^\s*asf\.platform\s*=\s*(\S+)', f.read(), re.MULTILINE)
+    return memory_units.NISAR if match and match.group(1).upper().startswith('NISAR') else memory_units.SENTINEL1
+
+
 def isce3_header(work_dir, dolphin_config):
-    """Bursts and header lines of an ISCE3 run from its dolphin config: dates, strides, window, unwrapper, workers."""
+    """Bursts, header lines and output-grid units of an ISCE3 run from its dolphin config: dates, strides, window, grid, unwrapper, workers."""
     import yaml
     path = dolphin_config if os.path.isabs(dolphin_config) else os.path.join(work_dir, dolphin_config)
     with open(path) as f:
@@ -305,16 +323,25 @@ def isce3_header(work_dir, dolphin_config):
     on_disk = {os.path.basename(path) for path in glob.glob(os.path.join(work_dir, 'gslcs', 't*', '20*'))}
     left_out = sorted(on_disk - set(dates))
     yx = lambda value: f"{value.get('y')} {value.get('x')}" if isinstance(value, dict) else 'n/a'
+    output_units, grid_line = None, "Grid (length x width): n/a"
+    stack_vrt = os.path.join(work_dir, str(find('work_directory') or ''), 'phase_linking', 'slc_stack.vrt')
+    strides = find('strides')
+    if os.path.isfile(stack_vrt) and isinstance(strides, dict):
+        length, width = _vrt_shape(stack_vrt)
+        out_length, out_width = length // int(strides['y']), width // int(strides['x'])
+        output_units = out_length * out_width / memory_units.NOMINAL_BURST_SIZE_SAMPLES
+        grid_line = f"Grid (length x width): input {length} {width} output {out_length} {out_width}"
     lines = [
         f"Bursts: {len(bursts)}",
         f"Dates: {len(dates)} {dates[0] if dates else 'n/a'} {dates[-1] if dates else 'n/a'}",
         f"Dates left out: {len(left_out)} {' '.join(left_out)}".rstrip(),
         f"Strides (y x): {yx(find('strides'))}",
         f"Half window (y x): {yx(find('half_window'))}",
+        grid_line,
         f"Unwrap method: {find('unwrap_method')}",
         f"Dolphin workers: n_parallel_bursts {find('n_parallel_bursts')} threads_per_worker {find('threads_per_worker')} n_parallel_jobs {find('n_parallel_jobs')}",
     ]
-    return len(bursts), lines
+    return len(bursts), lines, output_units
 
 
 def isce3_tropo_method(work_dir):
@@ -415,11 +442,11 @@ def main(iargs=None):
 
     miaplpy_subset = None
     if isce3:
-        sensor = memory_units.SENTINEL1
+        sensor = isce3_platform(inps.template_file)
         try:
-            bursts, chain_lines = isce3_header(work_dir, inps.dolphin_config)
+            bursts, chain_lines, output_units = isce3_header(work_dir, inps.dolphin_config)
         except Exception as error:      # the record is still written
-            bursts, chain_lines = None, [f"Dolphin config: not read ({error})"]
+            bursts, chain_lines, output_units = None, [f"Dolphin config: not read ({error})"], None
         chain_lines.append(f"Tropospheric correction: {isce3_tropo_method(work_dir)}")
     else:
         units = memory_units.read_memory_units(stack_project_dir(work_dir))
@@ -462,6 +489,7 @@ def main(iargs=None):
     os.makedirs(inps.outdir, exist_ok=True)
     output_file = os.path.join(inps.outdir, OUTPUT_FILE)
 
+    any_failed = False
     with open(output_file, "w") as f:
         f.write("\n".join(header) + "\n")
         for group in sorted(data, key=group_sort_key):
@@ -470,7 +498,11 @@ def main(iargs=None):
             wall_vals = [r["wall_sec"] for r in rows]
             check_exit_status = not group.endswith(EXIT_STATUS_UNRELIABLE)
             failed = sum(r["signal"] or (check_exit_status and r["exit_status"] not in (None, 0)) for r in rows) + unparsed[group]
-            if isce3:
+            any_failed = any_failed or failed > 0
+            if isce3 and sensor == memory_units.NISAR:
+                row_name = 'nisar_' + re.sub(r'^run_\d+_', '', group)
+                row_name, unit_value = (row_name if row_name in config else 'default'), output_units
+            elif isce3:
                 row_name = re.sub(r'^run_\d+_', '', group)
                 row_name, unit_value = (row_name if row_name in config else 'default'), bursts
             else:
@@ -500,6 +532,7 @@ def main(iargs=None):
             node_step = node_steps.get(group)
             if node_step:
                 line += f"  Parallel={node_step['parallel']}  StepWall={format_seconds(node_step['wall'])}  Exit={node_step['exit']}"
+                any_failed = any_failed or node_step['exit'] != 0
                 if node_step['mems']:
                     line += f"  PeakNodeMem={max(node_step['mems'])}  MeanLoad={mean(node_step['loads']):.1f}"
             if "unwrap" in group and not isce3:
@@ -509,6 +542,12 @@ def main(iargs=None):
             f.write(line + "\n")
 
     print(output_file)
+    # a task without memory or wall time did not end normally
+    if data and not any_failed and not any(unparsed.values()):
+        stamp = time.strftime('%Y%m%dT%H%M', time.localtime(max(os.path.getmtime(f) for f in inps.log_files)))
+        history_dir = os.path.join(inps.outdir, memory_units.HISTORY_DIR)
+        os.makedirs(history_dir, exist_ok=True)
+        shutil.copyfile(output_file, os.path.join(history_dir, f"walltimes_memory_{stamp}.log"))
     if not isce3:
         subprocess.run(['check_memory_usage.py', output_file], check=False)
 

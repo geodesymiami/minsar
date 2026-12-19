@@ -111,6 +111,10 @@ Tasks at once = `min(cores // num_threads, floor(0.9 * node memory / memory per 
 
 **Record.** Every run writes `walltimes_memory.log` into the `pic` directory that is uploaded (`mintpy_*/pic`, `miaplpy_*/network_*/pic`, `<dolphin dir>/pic`), also after a failed step (ISCE2: in the project directory). Header: `Chain` (ISCE2 or ISCE3), `Command`, `Host`, `Queue`, `Scheme`, `Backend` (local or slurm), `Cores`, `Node memory`, `Job`, `Total`, `Version`; ISCE3 also dates used and left out, strides, half window, unwrap method and dolphin workers. Steps run by the local runner get `Parallel` (tasks at once), `StepWall`, `Exit`, `PeakNodeMem` (MB) and `MeanLoad` of the node, sampled every 30 s into `run_NN_<step>.node_log`. A `MeanLoad` far below `Cores` shows a step that does not use the node. The launchers add one line per dataset with the path of its record to `$TE/log`.
 
+**History.** A run whose steps all completed also keeps a copy, `pic/walltimes_memory/walltimes_memory_<YYYYmmddTHHMM>.log` (time of its newest time log). It is uploaded with `pic`; the upload does not delete, so the data server collects every completed run. Failed or stopped runs get no copy.
+
+**NISAR (ISCE3).** The header has `Sensor: NISAR` and `Grid (length x width): input L W output L W` (dolphin `slc_stack.vrt` and strides). Steps are matched to the rows `nisar_<step>` with memory_grid `output`: the dolphin output grid in burst sizes. These rows only feed the size estimate of `minsarIsce3App.bash --dry-run` (`Size:` and `Estimate:` lines); the job files use the `dolphin_*` rows.
+
 ## After a run: was the memory well used?
 
 ```
@@ -130,7 +134,7 @@ Reads the newest `walltimes_memory.log` of the project (also printed at the end 
 
 ## Updating `job_defaults.cfg` after new runs
 
-1. `aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs --diff` and the same with `--sensor Alos2`. Reads all `walltimes_memory.log` under `$SCRATCHDIR` (project directory, `mintpy*/pic/`, `miaplpy*/network*/pic/`), writes `docs/memory_<sensor>_tables.md` and `docs/memory_<sensor>.png`. `--since YYYY-MM-DD` restricts it to recent runs, `--exclude` leaves projects out.
+1. `aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs --diff` and the same with `--sensor Alos2` and `--sensor NISAR`. Reads all `walltimes_memory.log` and the history copies under `$SCRATCHDIR` (project directory, `pic/`, `mintpy*/pic/`, `miaplpy*/network*/pic/`, `dolphin*/pic/`; a run found twice counts once), writes `docs/memory_<sensor>_tables.md` and `docs/memory_<sensor>.png`. `--since YYYY-MM-DD` restricts it to recent runs, `--exclude` leaves projects out. On Jetstream, `--root /data/HDF5EOS` uses the runs of all servers.
 2. Read the section "Rows to change": rows whose suggested memory differs by more than 20% from the current one, as complete `job_defaults.cfg` lines (current, suggested) with the number of runs. Suggested = line covering all runs x 1.3. Walltimes (x 2) are in the "Steps" table for reference and are changed by hand.
 3. Paste the accepted lines into `minsar/defaults/job_defaults.cfg`. Nothing is written there automatically. Check rows with few runs or a narrow range of units against the "Steps" table first.
 4. Note the date and what changed under "Update log" of `memory_<sensor>.md`, and commit it with the regenerated tables.

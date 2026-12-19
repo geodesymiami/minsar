@@ -20,16 +20,20 @@ Writes memory_<sensor>_tables.md and memory_<sensor>.png: sources, datasets, per
 memory and walltime against the memory units, and suggested c_memory, s_memory, c_walltime, s_walltime
 (line through the runs, raised to cover all of them, x 1.3 for memory and x 2 for walltime).
 The section 'Rows to change' (--diff) judges memory only; walltimes are listed for reference. Steps with failed tasks are listed separately.
+Reads walltimes_memory.log and the history of completed runs (pic/walltimes_memory/*.log) of each project; a run in both is counted once.
+NISAR: ISCE3 runs, rows nisar_<step>, units = dolphin output grid. On Jetstream, --root /data/HDF5EOS uses all uploaded runs.
 Nothing is written to job_defaults.cfg. See docs/README_memory.md."""
 EXAMPLE = """
 Examples:
   aggregate_resource_usage.py --sensor Sentinel1 --outdir $MINSAR_HOME/docs
   aggregate_resource_usage.py --sensor Alos2 --outdir $MINSAR_HOME/docs --diff --exclude par3CameroonAlos2D89 q1EurekaAlos2D170 q20TamboraAlos2D26
   aggregate_resource_usage.py --sensor Sentinel1 --since 2026-12-02 --outdir tmp_memory
+  aggregate_resource_usage.py --sensor NISAR --root /data/HDF5EOS --outdir $MINSAR_HOME/docs --diff
 """
-SENSORS = {'Sentinel1': memory_units.SENTINEL1, 'Alos2': memory_units.ALOS2}
+SENSORS = {'Sentinel1': memory_units.SENTINEL1, 'Alos2': memory_units.ALOS2, 'NISAR': memory_units.NISAR}
 LOG_NAME = 'walltimes_memory.log'
-LOG_PATTERNS = (LOG_NAME, f'mintpy*/pic/{LOG_NAME}', f'miaplpy*/network*/pic/{LOG_NAME}')
+PIC_DIRS = ('', 'pic/', 'mintpy*/pic/', 'miaplpy*/network*/pic/', 'dolphin*/pic/')
+LOG_PATTERNS = tuple(f'{pic}{name}' for pic in PIC_DIRS for name in (LOG_NAME, f'{memory_units.HISTORY_DIR}/{memory_units.HISTORY_DIR}_*.log'))
 SAFETY_FACTOR = 1.3
 WALLTIME_SAFETY_FACTOR = 2.0
 MIN_RUNS_FOR_SLOPE = 4
@@ -37,6 +41,31 @@ MIN_CORRELATION_FOR_SLOPE = 0.7
 MIN_MEMORY_MB = 500
 MIN_WALLTIME_SEC = 600
 CHANGE_THRESHOLD = 0.2
+
+
+def nisar_dataset_table(datasets):
+    """Return the table lines of the NISAR datasets: dolphin input and output grid, dates, strides, half window."""
+    rows = []
+    for name, header in sorted(datasets.items()):
+        grid = header.get('Grid (length x width)', 'n/a').split()
+        rows.append([name, ' x '.join(grid[1:3]) or 'n/a', ' x '.join(grid[4:6]) or 'n/a', fmt(grid_units(header, '').get('output'), '{:.3f}'),
+                     header.get('Dates', 'n/a').split()[0], header.get('Strides (y x)', 'n/a'), header.get('Half window (y x)', 'n/a')])
+    return table(['Dataset', 'Grid input (length x width)', 'Grid output', '`output` units', 'Dates', 'Strides (y x)', 'Half window (y x)'], rows)
+
+
+def isce2_dataset_table(datasets, alos2):
+    """Return the table lines of the ISCE2 datasets: bursts and looks."""
+    rows = []
+    for name, header in sorted(datasets.items(), key=lambda item: float(item[1]['Bursts'])):
+        units = grid_units(header, '')
+        row = [name, header['Bursts']]
+        if alos2:
+            row += [header['Range looks 1, azimuth looks 1'].replace(' ', ' x '), f"{units['looks1']:.2f}"]
+        row += [header['Range looks, azimuth looks'].replace(' ', ' x '), f"{units['looks']:.3f}"]
+        rows.append(row)
+    header = ['Dataset', 'Burst equivalents = `full` units' if alos2 else 'Bursts = `full` units']
+    header += (['Looks 1 (range x azimuth)', '`looks1` units'] if alos2 else []) + ['Final looks (range x azimuth)', '`looks` units']
+    return table(header, rows)
 
 
 def create_parser():
@@ -64,7 +93,10 @@ def hms(seconds):
 
 
 def grid_units(header, step):
-    """Return the units of all grids of a run: full, looks1 (ALOS-2), looks, subset (MiaplPy steps)."""
+    """Return the units of all grids of a run: full, looks1 (ALOS-2), looks, subset (MiaplPy steps); NISAR: output (dolphin output grid)."""
+    if header['Sensor'] == memory_units.NISAR:
+        grid = header.get('Grid (length x width)', 'n/a').split()
+        return {'output': int(grid[4]) * int(grid[5]) / memory_units.NOMINAL_BURST_SIZE_SAMPLES} if len(grid) == 6 else {}
     full = float(header['Bursts'])
     range_looks, azimuth_looks = (int(v) for v in header['Range looks, azimuth looks'].split())
     units = {'full': full, 'looks': full / (range_looks * azimuth_looks)}
@@ -89,14 +121,16 @@ def read_logs(root, sensor, since, exclude):
             counts['old format'] += 1
             continue
         run_date = header['Run'].split()[0]
-        if header.get('Chain', 'ISCE2') != 'ISCE2':     # ISCE3 records have other units; job_defaults rows are not fitted from them yet
+        # NISAR runs are ISCE3; Sentinel-1 ISCE3 records have other units and are not fitted yet
+        if header.get('Chain', 'ISCE2') != ('ISCE3' if sensor == memory_units.NISAR else 'ISCE2'):
             counts['other chain'] += 1
             continue
         if header['Sensor'] != sensor or (since and run_date < since) or header['Project'] in exclude:
             counts['other sensor or date, excluded'] += 1
             continue
         counts['used'] += 1
-        datasets[header['Project']] = header
+        dataset = header['Project'] + (f" ({header.get('Strides (y x)', 'n/a')} / {header.get('Half window (y x)', 'n/a')})" if sensor == memory_units.NISAR else '')
+        datasets[dataset] = header
         for step in steps:
             key = (header['Project'], step['step'], step['Tasks'], step['MaxMem'], step['MaxWall'])
             if key in seen:
@@ -111,7 +145,7 @@ def read_logs(root, sensor, since, exclude):
                 'all_units': grid_units(header, step['step']),
                 'max_mem': float(step['MaxMem']), 'med_mem': float(step['MedMem']), 'max_wall': seconds_of(step['MaxWall']),
                 'ppn': step.get('LAUNCHER_PPN', ''), 'unwrapper': step.get('Unwrapper') if step.get('Unwrapper') != 'n/a' else None, 'grid': step.get('Grid'),
-                'looks': header['Range looks, azimuth looks'].replace(' ', ' x '),
+                'looks': header.get('Range looks, azimuth looks', 'n/a').replace(' ', ' x '),
             })
     return records, datasets, counts
 
@@ -312,21 +346,10 @@ def main(argv=None):
              f'- Generated: {date.today().isoformat()} on {os.getenv("PLATFORM_NAME") or socket.gethostname()}, root `{args.root}`' + (f', runs since {args.since}' if args.since else '') + (f", excluded: {' '.join(args.exclude)}" if args.exclude else ''),
              f"- Logs: {counts['used']} used, {counts['old format']} skipped (written before the current format), {len(datasets)} datasets, runs of {run_dates[0]} to {run_dates[-1]}",
              '- Unwrap runs: ' + (', '.join(f'{name} {n}' for name, n in sorted(unwrappers.items())) or 'none'),
-             '- Datasets per looks: ' + ', '.join(f'{looks} ({n})' for looks, n in sorted(Counter(h['Range looks, azimuth looks'].replace(' ', ' x ') for h in datasets.values()).items())),
+             '- Datasets per looks: ' + ', '.join(f'{looks} ({n})' for looks, n in sorted(Counter(h.get('Range looks, azimuth looks', 'n/a').replace(' ', ' x ') for h in datasets.values()).items())) if sensor != memory_units.NISAR else '- Datasets per strides / half window: ' + ', '.join(f'{k} ({n})' for k, n in sorted(Counter(f"{h.get('Strides (y x)', 'n/a')} / {h.get('Half window (y x)', 'n/a')}" for h in datasets.values()).items())),
              '', '## Datasets', '', 'Units: grid in Sentinel-1 burst sizes (23811 x 1505 samples).', '']
 
-    alos2 = sensor == memory_units.ALOS2
-    dataset_rows = []
-    for name, header in sorted(datasets.items(), key=lambda item: float(item[1]['Bursts'])):
-        units = grid_units(header, '')
-        row = [name, header['Bursts']]
-        if alos2:
-            row += [header['Range looks 1, azimuth looks 1'].replace(' ', ' x '), f"{units['looks1']:.2f}"]
-        row += [header['Range looks, azimuth looks'].replace(' ', ' x '), f"{units['looks']:.3f}"]
-        dataset_rows.append(row)
-    dataset_header = ['Dataset', 'Burst equivalents = `full` units' if alos2 else 'Bursts = `full` units']
-    dataset_header += (['Looks 1 (range x azimuth)', '`looks1` units'] if alos2 else []) + ['Final looks (range x azimuth)', '`looks` units']
-    lines += table(dataset_header, dataset_rows)
+    lines += nisar_dataset_table(datasets) if sensor == memory_units.NISAR else isce2_dataset_table(datasets, sensor == memory_units.ALOS2)
 
     lines += ['', '## Steps', '',
               f'Runs without failed tasks. MaxMem: largest task of a run. r: correlation of MaxMem with the units of each grid. Suggested: line covering all runs x {SAFETY_FACTOR} (walltime x {WALLTIME_SAFETY_FACTOR:g})'

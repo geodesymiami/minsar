@@ -2250,6 +2250,53 @@ def _create_files(
     return stages
 
 
+NISAR_ESTIMATE_STEPS = ("dolphin_wrapped", "dolphin_unwrap", "dolphin_timeseries", "dolphin_2_he5")
+
+
+def _seconds(text: str) -> float:
+    seconds = 0.0
+    for part in text.split(":"):
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+def _nisar_size_lines(context: dict[str, object], strides: tuple[int, int] | None, work_dir: Path, config: Path) -> list[str]:
+    """Grid, dates and a rough memory/walltime estimate of the dolphin steps from the nisar_* rows of job_defaults.cfg."""
+    import math
+
+    from minsar.utils.memory_units import NOMINAL_BURST_SIZE_SAMPLES
+
+    west, south, east, north = (float(v) for v in _dolphin_bounds(context))
+    metres_per_degree = 111_320.0
+    length = int((north - south) * metres_per_degree / NISAR_GSLC_POSTING_M)
+    width = int((east - west) * metres_per_degree * math.cos(math.radians((north + south) / 2)) / NISAR_GSLC_POSTING_M)
+    stride_y, stride_x = strides or (1, 1)
+    out_length, out_width = length // stride_y, width // stride_x
+    units = out_length * out_width / NOMINAL_BURST_SIZE_SAMPLES
+    data_dir = Path(str(context["stack_dir"])) / "data" if context.get("stack_dir") else work_dir / "data"
+    start, end = str(context.get("start_date") or "").replace("-", ""), str(context.get("end_date") or "").replace("-", "")
+    dates = {m.group(1) for f in data_dir.glob("**/NISAR_L2_*_GSLC_*.h5") for m in [re.search(r"_(\d{8})T", f.name)] if m}
+    dates = {d for d in dates if (not start or d >= start) and (not end or d <= end)}
+    lines = [f"Size: input {length} x {width} ({length * width / 1e6:.1f} M px), output {out_length} x {out_width} ({out_length * out_width / 1e6:.1f} M px, "
+             f"{units:.3f} units), {len(dates) if dates else 'n/a (no GSLCs yet)'} dates"]
+    rows = {}
+    for line in config.read_text().splitlines():
+        fields = line.split()
+        if fields and fields[0].startswith("nisar_"):
+            rows[fields[0].removeprefix("nisar_")] = fields
+    estimates = []
+    for step in NISAR_ESTIMATE_STEPS:
+        if step not in rows:
+            estimates.append(f"{step} n/a")
+            continue
+        fields = rows[step]
+        memory_gb = (float(fields[4]) + units * float(fields[5])) / 1000
+        minutes = (_seconds(fields[1]) + units * (_seconds(fields[2]) if fields[2] != "0" else 0)) / 60
+        estimates.append(f"{step} {memory_gb:.0f} GB {minutes:.0f} min")
+    lines.append("Estimate (nisar_* rows of job_defaults.cfg, rough): " + ", ".join(estimates))
+    return lines
+
+
 def _print_plan(
     workflow: str,
     platform: str,
@@ -2276,6 +2323,7 @@ def _print_plan(
     resolution_note: str | None = None,
     download_extent: str | None = None,
     download_parallel: int | None = None,
+    size_lines: list[str] | None = None,
 ) -> None:
     """Print resolved project summary as soon as names are known.
 
@@ -2316,6 +2364,8 @@ def _print_plan(
     if workflow == "gslc":
         _out(f"Ionospheric correction: {iono_method}" + (f" ({iono_note})" if iono_note else ""))
         _out(f"Download: {download_extent}, {download_parallel} at once")
+    for line in size_lines or []:
+        _out(line)
     if dolphin_config and workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run":
         _out(f"Dolphin config preset: {dolphin_config}")
     if workflow == "disp" or (workflow in DOLPHIN_WORKFLOWS and preset is not None):
@@ -3522,6 +3572,7 @@ def main(iargs: list[str] | None = None) -> int:
             # the config describes the phase linking in DOLPHIN_DIR; only a phase-linking step may rewrite it
             if not (PHASE_LINKING_STAGES & set(selected)) and (work_dir / yaml_name).is_file():
                 embed_config = True
+        config = args.config or Path(__file__).resolve().parents[3] / "defaults/job_defaults.cfg"
         _print_plan(
             workflow,
             platform,
@@ -3548,10 +3599,10 @@ def main(iargs: list[str] | None = None) -> int:
             resolution_note=getattr(args, "resolution_note", None),
             download_extent=getattr(args, "download_extent", None),
             download_parallel=getattr(args, "download_parallel", None),
+            size_lines=_nisar_size_lines(context, args.strides_yx, work_dir, config) if workflow == "gslc" else None,
         )
         if args.dry_run:
             return 0
-        config = args.config or Path(__file__).resolve().parents[3] / "defaults/job_defaults.cfg"
         profiles = _read_profiles(config)
         specs = _build_stage_specs(
             workflow, context, split_dolphin=split_dolphin, dolphin_mode=args.dolphin_mode

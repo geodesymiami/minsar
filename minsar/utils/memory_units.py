@@ -4,6 +4,7 @@ full    bursts (ALOS-2: burst equivalents, SLC samples / samples of one Sentinel
 looks1  full / (range looks 1 x azimuth looks 1)      ALOS-2 only
 looks   full / (final range looks x final azimuth looks)
 subset  MiaplPy subset, passed by the caller
+output  ISCE3 NISAR: dolphin output grid (input grid / strides), read from the run by summarize_resource_usage.py
 
 memory_units.txt in the project directory holds them. See docs/README_memory.md.
 """
@@ -16,9 +17,11 @@ import xml.etree.ElementTree as ET
 NOMINAL_BURST_SIZE_SAMPLES = 23811 * 1505
 BYTES_PER_SLC_SAMPLE = 8
 MEMORY_UNITS_FILE = 'memory_units.txt'
-GRIDS = ('full', 'looks1', 'looks', 'subset')
+GRIDS = ('full', 'looks1', 'looks', 'subset', 'output')
 SENTINEL1 = 'SENTINEL-1'
 ALOS2 = 'ALOS-2'
+NISAR = 'NISAR'
+HISTORY_DIR = 'walltimes_memory'     # pic/walltimes_memory/: one record per completed run, kept across reruns
 USABLE_MEMORY_FRACTION = 0.9     # tasks failed above about 175 GB on 192 GB nodes
 
 _ALOS2_IMG = re.compile(r'^IMG-(?P<pol>[HV]{2})-ALOS2\d{5}(?P<frame>\d{4})-\d{6}-.*?(?:-F(?P<swath>\d))?$')
