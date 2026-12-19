@@ -2854,8 +2854,8 @@ def _yx_token(yx: tuple[int, int]) -> str:
     return f"{yx[0]}" if yx[0] == yx[1] else f"{yx[0]}x{yx[1]}"
 
 
-def looks_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int]) -> str:
-    """Work directory named after the phase-linking looks, so runs with different looks never share one.
+def strides_window_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int]) -> str:
+    """Work directory named after the strides and half-window, so runs with different ones never share a directory.
 
     dolphin_<NAME> for a NISAR --resolution preset, or a Sentinel-1 --half-window-preset at the default strides; else dolphin_s<strides>_hw<half-window>.
     """
@@ -3444,7 +3444,7 @@ def main(iargs: list[str] | None = None) -> int:
                 strides=strides_cli,
             )
         if workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode != "opera" and not args.dolphin_dir:
-            args.dolphin_dir = looks_dolphin_dir(workflow, args.strides_yx, args.half_window_yx)
+            args.dolphin_dir = strides_window_dolphin_dir(workflow, args.strides_yx, args.half_window_yx)
         layer = "wrapped"
         dolphin_dir = DEFAULT_DOLPHIN_DIR
         yaml_name = "dolphin_config.yaml"
