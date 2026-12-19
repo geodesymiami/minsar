@@ -29,6 +29,7 @@ from minsar.utils.dolphin_presets import (
     DOLPHIN_CONFIG_HELP,
     DOLPHIN_PRESET_CHOICES,
     DOLPHIN_PRESET_HELP,
+    DOLPHIN_PRESETS,
     NISAR_GSLC_POSTING_M,
     NISAR_RESOLUTION_PRESETS,
     NO_PRESET_NAMING_HELP,
@@ -1547,7 +1548,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--dolphin-dir",
         default=None,
         metavar="DIR",
-        help="Dolphin work directory name (default: dolphin)",
+        help="Dolphin work directory name (default: dolphin_<preset> from the strides and half-window, else dolphin_s<Y>x<X>_hw<Y>x<X>)",
     )
     parser.add_argument(
         "--from-dolphin-dir",
@@ -2849,12 +2850,25 @@ def _nisar_search_args(context: dict) -> tuple:
     return bbox_wsene(str(context["aoi"])), start, end, int(track_raw), _nisar_frames(context) or None
 
 
-def _nisar_resolution_dolphin_dir(strides: tuple[int, int] | None, half_window: tuple[int, int] | None) -> str | None:
-    """dolphin_<NAME> when strides and half-window are the --resolution NAME preset, so each resolution keeps its own work directory."""
-    for name, preset in NISAR_RESOLUTION_PRESETS.items():
-        if strides is not None and half_window is not None and tuple(strides) == preset["strides"] and tuple(half_window) == preset["half_window"]:
-            return f"dolphin_{name}"
-    return None
+def _yx_token(yx: tuple[int, int]) -> str:
+    return f"{yx[0]}" if yx[0] == yx[1] else f"{yx[0]}x{yx[1]}"
+
+
+def looks_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int]) -> str:
+    """Work directory named after the phase-linking looks, so runs with different looks never share one.
+
+    dolphin_<NAME> for a NISAR --resolution preset, or a Sentinel-1 --half-window-preset at the default strides; else dolphin_s<strides>_hw<half-window>.
+    """
+    strides, half_window = tuple(strides), tuple(half_window)
+    if workflow == "gslc":
+        for name, preset in NISAR_RESOLUTION_PRESETS.items():
+            if strides == preset["strides"] and half_window == preset["half_window"]:
+                return f"dolphin_{name}"
+    elif strides == DEFAULT_STRIDES:
+        for name, preset_half_window in DOLPHIN_PRESETS.items():
+            if half_window == preset_half_window:
+                return f"dolphin_{name}"
+    return f"dolphin_s{_yx_token(strides)}_hw{_yx_token(half_window)}"
 
 
 def _resolve_auto_nisar_resolution(context: dict) -> tuple[str, str]:
@@ -3429,8 +3443,8 @@ def main(iargs: list[str] | None = None) -> int:
                 half_window=half_window_cli,
                 strides=strides_cli,
             )
-        if workflow == "gslc" and not args.dolphin_dir:
-            args.dolphin_dir = _nisar_resolution_dolphin_dir(args.strides_yx, args.half_window_yx)
+        if workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode != "opera" and not args.dolphin_dir:
+            args.dolphin_dir = looks_dolphin_dir(workflow, args.strides_yx, args.half_window_yx)
         layer = "wrapped"
         dolphin_dir = DEFAULT_DOLPHIN_DIR
         yaml_name = "dolphin_config.yaml"

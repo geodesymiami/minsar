@@ -42,7 +42,7 @@ options:
   --end-date DATE       asf.endDate: YYYYMMDD, YYYY-MM-DD or auto
   --<key> VALUE         write a mintpy.*, miaplpy.*, minsar.*, topsStack.*, asf.* or dolphin.* option into the template
   --flight-dir DIR      asc or desc
-  --dolphin-dir DIR     work directory (Default: dolphin; NISAR: dolphin_<resolution> when strides and half-window are a --resolution preset)
+  --dolphin-dir DIR     work directory (Default: dolphin_<preset> from strides and half-window, e.g. dolphin_vvfine, dolphin_standard; else dolphin_s<Y>x<X>_hw<Y>x<X>)
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)
@@ -452,16 +452,6 @@ PY
     gen_args=("${filtered[@]}")
 }
 
-is_science_token() {
-    case "$1" in
-        --unwrap-method|--dolphin-dir|--from-dolphin-dir|--ministack-size|--half-window|--stride|--half-window-preset|--dolphin-mode)
-            return 0
-            ;;
-    esac
-    [[ "$1" == --*.* ]] && return 0
-    return 1
-}
-
 project_from_generator_log() {
     local line rest
     line="$(grep -E '^Project:' "$1" | tail -1)" || return 1
@@ -578,8 +568,6 @@ app_dostep=""
 backend=""
 dry_run=false
 no_run=false
-has_science=false
-explicit_dolphin_dir=false
 explicit_data_type=false
 explicit_dolphin_mode=false
 sleep_time=""
@@ -636,8 +624,6 @@ while [[ $# -gt 0 ]]; do
             ;;
         --dolphin-dir)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
-            explicit_dolphin_dir=true
-            has_science=true
             cli_dolphin_dir="$2"
             gen_args+=("$1" "$2")
             shift 2
@@ -726,20 +712,17 @@ while [[ $# -gt 0 ]]; do
             ;;
         --unwrap-method)
             [[ -n "${2:-}" && "$2" != --* ]] || die "$1 requires a value"
-            has_science=true
             cli_template_options+=("dolphin.unwrap.method" "$2")
             gen_args+=("$1" "$2")
             shift 2
             ;;
         --resolution)
             [[ $# -ge 2 && "$2" != -* ]] || die "$1 requires vvfine, vfine, fine, coarse or vcoarse"
-            has_science=true
             cli_resolution="$2"
             shift 2
             ;;
         --stride)
             [[ $# -ge 3 ]] || die "$1 requires Y X"
-            has_science=true
             cli_template_options+=("dolphin.strides" "$2,$3")
             gen_args+=("$1" "$2" "$3")
             shift 3
@@ -750,9 +733,6 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -?*|--*)
-            if is_science_token "$1"; then
-                has_science=true
-            fi
             if is_flag "$1"; then
                 case "$1" in
                     --safe|--cslc|--disp-S1)
@@ -821,12 +801,6 @@ fi
 
 build_gen_step_args
 filter_gen_args_for_steps
-
-# NISAR: create_isce3_runfiles.py names the directory after the resolution (dolphin_vvfine, ...)
-if [[ "$app_start" == "dolphin_wrapped" && "$explicit_dolphin_dir" != true && "$has_science" != true && ! "${project,,}" =~ nisar[ad][0-9]+$ ]]; then
-    gen_args+=(--dolphin-dir dolphin)
-    filter_gen_args_for_steps
-fi
 
 enter_work_dir
 # A --single-node submission has already logged the command
