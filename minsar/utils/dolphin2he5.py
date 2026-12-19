@@ -24,6 +24,7 @@ try:
     from minsar.utils.dolphin_presets import METHOD_STRING_HELP, OPERA_DISP_METHOD_STRING, normalize_method_string
     from minsar.utils.dolphin_he5_utils import (
         DOLPHIN2HE5_EXAMPLES,
+        DERAMP_CHOICES,
         add_mask_arguments,
         apply_mask_suffix,
         build_mask,
@@ -42,6 +43,7 @@ try:
         regrid_to_geographic,
         resolve_mask_thresholds,
         resolve_required_files,
+        remove_ramp,
         resolve_run_paths,
         same_shape,
         stack_nc_output_path,
@@ -53,6 +55,7 @@ except ImportError:
     from dolphin_presets import METHOD_STRING_HELP, OPERA_DISP_METHOD_STRING, normalize_method_string
     from dolphin_he5_utils import (
         DOLPHIN2HE5_EXAMPLES,
+        DERAMP_CHOICES,
         add_mask_arguments,
         apply_mask_suffix,
         build_mask,
@@ -71,6 +74,7 @@ except ImportError:
         regrid_to_geographic,
         resolve_mask_thresholds,
         resolve_required_files,
+        remove_ramp,
         resolve_run_paths,
         same_shape,
         stack_nc_output_path,
@@ -126,6 +130,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--iono-dir", type=Path, default=None, metavar="DIR", help="subtract the corrections of dolphin_iono.py in DIR (dolphin input only)")
     parser.add_argument("--start-date", metavar="YYYYMMDD", default=None, help="leave out earlier dates; the time series is re-referenced to the first date kept (dolphin input only)")
     parser.add_argument("--end-date", metavar="YYYYMMDD", default=None, help="leave out later dates (dolphin input only)")
+    parser.add_argument("--deramp", choices=DERAMP_CHOICES, default="no", help="remove a ramp fitted over the mask from each date (dolphin input only, default: %(default)s)")
     parser.add_argument(
         "--watermask",
         default=None,
@@ -276,6 +281,8 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
     uncorrected_dates = [d for d in uncorrected_dates if d in kept]
     if inps.start_date or inps.end_date:
         print(f"Dates:      {len(date_list)} ({date_list[0]} - {date_list[-1]})")
+    stack = remove_ramp(stack, mask, (ref_y, ref_x), inps.deramp)
+    print(f"Deramp:     {inps.deramp}")
     method_name = inps.method_string or "dolphin"
     print(f"HE5 name:   {method_name}")
     metadata = build_metadata(
@@ -292,6 +299,7 @@ def run_dolphin(inps, vmin, vmin_sim, suffix: str) -> Path:
     )
     metadata["mintpy.troposphericDelay.method"] = tropo_method
     metadata["mintpy.ionosphericDelay.method"] = iono_method
+    metadata["mintpy.deramp"] = inps.deramp
     if weather_model:
         metadata["mintpy.troposphericDelay.weatherModel"] = weather_model
     if era5_dates:

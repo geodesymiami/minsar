@@ -76,6 +76,7 @@ WHOLE_FRAME_PART = 0.9
 DOWNLOAD_EXTENTS = ("aoi", "frame")
 DEFAULT_DOWNLOAD_PARALLEL = 32
 TROPO_MISSING_CHOICES = ("era5", "skip", "stop")
+DERAMP_CHOICES = ("no", "linear", "quadratic")
 SWEETS_CONFIG = "sweets_config.yaml"
 DATA_TYPE_ALIASES = {
     "safe": "safe",
@@ -982,6 +983,7 @@ def _he5_command(
     tropo_missing: str | None = None,
     iono_method: str | None = None,
     date_flags: str = "",
+    deramp: str = "no",
 ) -> str:
     """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py and dolphin_iono.py when a method is set.
 
@@ -992,6 +994,8 @@ def _he5_command(
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     watermask = f"{dolphin_dir}/unwrapped/warped_watermask.tif"
     he5 = f"dolphin2he5.py {dolphin_dir} --method-string {method} --watermask {watermask}{date_flags}"
+    if deramp != "no":
+        he5 += f" --deramp {deramp}"
     corrections = []
     if tropo_method and tropo_method != "no":
         missing = f" --missing {tropo_missing}" if tropo_missing in TROPO_MISSING_CHOICES else ""
@@ -1634,6 +1638,16 @@ def _tropo_missing(value: object, tropo_method: str) -> str | None:
     return token
 
 
+def _deramp(value: object) -> str:
+    """Ramp removed from the dolphin time series; auto is linear."""
+    token = str(value if value is not None else "").strip().strip("'\"").lower()
+    if token in {"", "auto", "none"}:
+        return "linear"
+    if token not in DERAMP_CHOICES:
+        raise ValueError(f"unknown dolphin.deramp {value!r} (choices: {', '.join(DERAMP_CHOICES)})")
+    return token
+
+
 def _download_parallel(value: object) -> int:
     """Downloads at once; auto or empty is DEFAULT_DOWNLOAD_PARALLEL."""
     token = str(value if value is not None else "").strip().strip("'\"").lower()
@@ -1836,6 +1850,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "tropo_method": normalize_tropo_method(options.get("dolphin.troposphericDelay.method", "auto")),
         "tropo_missing": options.get("dolphin.troposphericDelay.missingDates", "auto"),
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
+        "deramp": options.get("dolphin.deramp", "auto"),
         "download_extent": options.get("minsar.download", "auto"),
         "download_parallel": options.get("minsar.downloadParallel", "auto"),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
@@ -2738,6 +2753,7 @@ def _gslc_stage_bodies(
         tropo_missing=tropo_missing,
         iono_method=iono_method,
         date_flags=date_flags,
+        deramp=_deramp(context.get("deramp")),
     )
     he5 = isce3_steps.he5_run_body(f"{geometry}\n{he5_cmd}", isce3_steps.dolphin_he5_plot_commands(dolphin_dir, he5_glob, newest=True))
     stop = _dolphin_stop_after_stitch_flags()

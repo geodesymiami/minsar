@@ -72,6 +72,7 @@ DOLPHIN2HE5_EXAMPLES = """Examples:
   dolphin2he5.py dolphin --method-string dolphin
   dolphin2he5.py dolphin --method-string dolphin --tropo-dir dolphin/tropo_opera
   dolphin2he5.py dolphin --method-string dolphin --end-date 20261015
+  dolphin2he5.py dolphin --method-string dolphin --deramp quadratic
   dolphin2he5.py stack.nc --method-string dispS1 --watermask stack.nc
   dolphin2he5.py dolphin -m tc --vmin 0.7
   dolphin2he5.py dolphin -m similarity --vmin 0.5
@@ -950,6 +951,55 @@ def read_correction_log(correction_dir: Path, kind: str) -> dict:
         if key in ("method", "weather_model", "reference_date", "era5_dates", "uncorrected_dates"):
             info[key] = value.strip()
     return info
+
+
+DERAMP_CHOICES = ("no", "linear", "quadratic")
+# enough pixels for a stable fit of six coefficients, without the cost of the full grid
+DERAMP_MAX_FIT_PIXELS = 1_000_000
+
+
+def _ramp_terms(rows, cols, shape: tuple[int, int], ramp: str) -> list:
+    """Ramp terms 1, x, y (and x², y², xy for quadratic) on coordinates scaled to 0-1."""
+    y = rows / max(shape[0] - 1, 1)
+    x = cols / max(shape[1] - 1, 1)
+    terms = [np.ones_like(x * y), x, y]
+    if ramp == "quadratic":
+        terms += [x * x, y * y, x * y]
+    return terms
+
+
+def _ramp_design(rows: np.ndarray, cols: np.ndarray, shape: tuple[int, int], ramp: str) -> np.ndarray:
+    return np.stack(np.broadcast_arrays(*_ramp_terms(rows, cols, shape, ramp)), axis=-1)
+
+
+def remove_ramp(stack: np.ndarray, mask: np.ndarray, ref_yx: tuple[int, int], ramp: str) -> np.ndarray:
+    """Subtract from each date a linear or quadratic ramp fitted over mask, zero at ref_yx. Zero stays zero (dolphin nodata)."""
+    if ramp not in DERAMP_CHOICES:
+        raise ValueError(f"unknown --deramp {ramp!r} (choices: {', '.join(DERAMP_CHOICES)})")
+    if ramp == "no":
+        return stack
+    shape = stack.shape[1:]
+    # broadcast column and row vectors: the full-grid design matrix would take GBs at fine resolution
+    rows_all = np.arange(shape[0], dtype=np.float32)[:, None]
+    cols_all = np.arange(shape[1], dtype=np.float32)[None, :]
+    terms_all = _ramp_terms(rows_all, cols_all, shape, ramp)
+    design_ref = _ramp_design(np.float32(ref_yx[0]), np.float32(ref_yx[1]), shape, ramp)
+    rng = np.random.default_rng(0)
+    deramped = stack.astype(np.float32, copy=True)
+    for index in range(stack.shape[0]):
+        layer = deramped[index]
+        has_data = np.isfinite(layer) & (layer != 0)
+        rows, cols = np.nonzero(mask & has_data)
+        if len(rows) < design_ref.size * 10:
+            continue
+        if len(rows) > DERAMP_MAX_FIT_PIXELS:
+            pick = rng.choice(len(rows), DERAMP_MAX_FIT_PIXELS, replace=False)
+            rows, cols = rows[pick], cols[pick]
+        design = _ramp_design(rows.astype(np.float32), cols.astype(np.float32), shape, ramp)
+        coefficients, *_ = np.linalg.lstsq(design, layer[rows, cols], rcond=None)
+        ramp_surface = sum(c * t for c, t in zip(coefficients, terms_all)) - design_ref @ coefficients
+        layer[has_data] -= ramp_surface[has_data].astype(np.float32)
+    return deramped
 
 
 def subtract_corrections(stack: np.ndarray, date_list, correction_dir: Path, ref_yx: tuple[int, int], kind: str):
