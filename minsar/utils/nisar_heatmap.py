@@ -35,7 +35,7 @@ Examples:
     nisar_heatmap.py --region galapagos --direction DESCENDING
     nisar_heatmap.py --bbox -120 32 -114 36        # custom box (W S E N)
     nisar_heatmap.py --aoi my_polygon.geojson      # custom polygon
-    nisar_heatmap.py --region all --outdir $MINSAR_HOME/tools/processing_reports/NISAR_GSLC_COVERAGE
+    nisar_heatmap.py --region all --outdir $MINSAR_HOME/tools/processing_reports/famelung/NISAR_GSLC_COVERAGE
 """
 import argparse
 import json
