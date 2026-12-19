@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -32,6 +33,8 @@ ERA5_LAG_DAYS = 95
 HEIGHT_MAX = 10000.0
 AOI_MARGIN_DEG = 0.3
 MISSING_CHOICES = ("era5", "skip", "stop")
+CROP_ATTEMPTS = 4
+CROP_RETRY_WAIT_S = 120
 
 EXAMPLES = """Examples:
   dolphin_tropo.py dolphin --method opera
@@ -138,6 +141,24 @@ def search_opera_tropo_urls(times: dict[str, datetime]) -> list[str]:
     return [by_model_time[key] for key in sorted(by_model_time) if key in needed]
 
 
+def crop_with_retries(urls_file: Path, acquisition_times: list[datetime], height_tif: Path, cropped_dir: Path, num_workers: int) -> None:
+    """crop_tropo, tried again after a failure; cropped files already there are skipped.
+
+    A server error at the ASF (e.g. 502 Bad Gateway) reaches here as "can't pickle CIMultiDictProxy": the worker cannot send the aiohttp error back.
+    """
+    from opera_utils.tropo import crop_tropo
+
+    for attempt in range(1, CROP_ATTEMPTS + 1):
+        try:
+            crop_tropo(urls_file, acquisition_times, file_bounds=height_tif, output_dir=cropped_dir, num_workers=num_workers)
+            return
+        except Exception as exc:
+            if attempt == CROP_ATTEMPTS:
+                raise
+            print(f"OPERA TROPO crop failed ({type(exc).__name__}: {exc}). Retry {attempt}/{CROP_ATTEMPTS - 1} in {CROP_RETRY_WAIT_S // 60} min", file=sys.stderr, flush=True)
+            time.sleep(CROP_RETRY_WAIT_S)
+
+
 def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path, out_dir: Path, num_workers: int, missing: str) -> tuple[list[str], list[str], list[str]]:
     """Crop the OPERA TROPO cubes to the AOI at the acquisition times and write the LOS corrections.
 
@@ -152,7 +173,7 @@ def run_opera(times: dict[str, datetime], height_tif: Path, incidence_tif: Path,
 
     cropped_dir = out_dir / "cropped"
     if urls:
-        crop_tropo(urls_file, list(times.values()), file_bounds=height_tif, output_dir=cropped_dir, num_workers=num_workers)
+        crop_with_retries(urls_file, list(times.values()), height_tif, cropped_dir, num_workers)
     cropped = {date: cropped_dir / f"tropo_cropped_{acq.strftime(TIME_FORMAT)}.nc" for date, acq in times.items()}
     absent = [date for date, path in cropped.items() if not path.is_file()]
     model_files, era5_dates = list(urls), []
