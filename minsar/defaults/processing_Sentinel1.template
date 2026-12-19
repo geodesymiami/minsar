@@ -53,7 +53,7 @@ mintpy.networkInversion.minTempCoh   = 0.75
 dolphin.unwrap.method                = whirlwind  #[whirlwind / snaphu / spurt / icu / phass], auto for whirlwind
 dolphin.strides                      = 3,6        #[Y,X], auto for 3,6 (30 m pixels); 1,4 for 10 x 20 m
 dolphin.troposphericDelay.method     = opera      #[opera / era5 / no], auto for opera (OPERA TROPO, ECMWF HRES); era5 through RAiDER
-dolphin.troposphericDelay.missingDates = auto  #[era5 / skip / stop], auto for era5 (opera) or skip (era5); dates without model data: era5 fills OPERA gaps, the rest stay uncorrected
+dolphin.troposphericDelay.missingDates = auto  #[era5 / skip / stop], auto for skip; dates without model data stay uncorrected, era5 fills OPERA gaps with ERA5
 dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
 ######################################################
 minsar.insarmaps_flag                = True

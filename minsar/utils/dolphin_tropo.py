@@ -49,7 +49,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("dolphin_dir", metavar="DOLPHIN_DIR", type=Path, help="dolphin work directory with timeseries/")
     parser.add_argument("--method", required=True, choices=["opera", "era5"], help="opera: OPERA TROPO (ECMWF HRES); era5: ERA5 through RAiDER")
-    parser.add_argument("--missing", choices=MISSING_CHOICES, default=None, help="dates without model data: era5 (fill with ERA5, method opera), skip (no correction) or stop (default: era5 for opera, skip for era5)")
+    parser.add_argument("--missing", choices=MISSING_CHOICES, default=None, help="dates without model data: era5 (fill with ERA5, method opera), skip (no correction) or stop (default: skip)")
     parser.add_argument("--geometry-dir", type=Path, default=None, help="directory with height.tif, los_east.tif, los_north.tif (default: found from DOLPHIN_DIR)")
     parser.add_argument("--num-workers", type=int, default=8, help="parallel dates (default: %(default)s)")
     return parser
@@ -332,9 +332,9 @@ def check_corrections(times: dict[str, datetime], out_dir: Path, uncorrected: li
 
 
 def missing_policy(method: str, missing: str | None) -> str:
-    """--missing default per method; era5 only fills OPERA gaps."""
+    """--missing default is skip: dates without a model file stay uncorrected; era5 only fills OPERA gaps."""
     if missing is None:
-        return "era5" if method == "opera" else "skip"
+        return "skip"
     if missing == "era5" and method != "opera":
         raise ValueError("--missing era5 is for --method opera")
     return missing

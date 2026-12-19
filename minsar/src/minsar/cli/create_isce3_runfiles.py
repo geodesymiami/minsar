@@ -1550,7 +1550,7 @@ def create_parser() -> argparse.ArgumentParser:
         help="source DIR for YAML comparison and interferogram/unwrapped inputs (default: dolphin)",
     )
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
-    parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for era5)")
+    parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)")
     parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: auto (gunw, or split where GUNW pairs leave dates unlinked), gunw, split or no (Default: dolphin.ionosphericDelay.method)")
     parser.add_argument("--download", dest="download_extent", metavar="EXTENT", help="NISAR GSLC download: aoi or frame (Default: minsar.download, auto for aoi)")
     parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
@@ -1619,12 +1619,12 @@ def _normalize_choice(value: object, choices: tuple[str, ...], what: str) -> str
 
 
 def _tropo_missing(value: object, tropo_method: str) -> str | None:
-    """Handling of dates without tropo model data; auto is era5 for opera and skip for era5."""
+    """Handling of dates without tropo model data; auto is skip."""
     if tropo_method == "no":
         return None
     token = str(value if value is not None else "").strip().strip("'\"").lower()
     if token in {"", "auto", "none"}:
-        return "era5" if tropo_method == "opera" else "skip"
+        return "skip"
     if token not in TROPO_MISSING_CHOICES:
         raise ValueError(f"unknown --tropo-missing {value!r} (choices: {', '.join(TROPO_MISSING_CHOICES)})")
     if token == "era5" and tropo_method != "opera":
