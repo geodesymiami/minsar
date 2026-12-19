@@ -2802,6 +2802,10 @@ def _config_looks(text: str, key: str) -> tuple[int, int] | None:
     return (int(y_val.group(1)), int(x_val.group(1))) if y_val and x_val else None
 
 
+PHASE_LINKING_STAGES = frozenset({"dolphin", "dolphin_wrapped"})
+DOLPHIN_DIR_STAGES = PHASE_LINKING_STAGES | {"dolphin_unwrap", "dolphin_timeseries", "dolphin_2_he5"}
+
+
 def _check_dolphin_dir_looks(work_dir: Path, dolphin_dir: str, yaml_name: str, half_window: tuple[int, int] | None, strides: tuple[int, int] | None) -> None:
     """Stop when DOLPHIN_DIR holds phase linking of other strides or half-window: dolphin would keep it and label it with the new ones."""
     config = Path(work_dir) / yaml_name
@@ -3436,7 +3440,7 @@ def main(iargs: list[str] | None = None) -> int:
                 extra_pairs=extra_pairs,
             )
             yaml_name = config_yaml_name(dolphin_dir)
-            if "dolphin_wrapped" in selected:
+            if DOLPHIN_DIR_STAGES & set(selected):
                 _check_dolphin_dir_looks(work_dir, dolphin_dir, yaml_name, args.half_window_yx, args.strides_yx)
             # --stack: _check_stack_parent found the GSLCs (a dry run does not link them)
             if (
@@ -3447,6 +3451,9 @@ def main(iargs: list[str] | None = None) -> int:
                 raise ValueError(_missing_slc_message(workflow))
             data_ready = has_cslc_or_gslc(work_dir, workflow)
             embed_config = not (isce3_steps.needs_slc(selected) and data_ready)
+            # the config describes the phase linking in DOLPHIN_DIR; only a phase-linking step may rewrite it
+            if not (PHASE_LINKING_STAGES & set(selected)) and (work_dir / yaml_name).is_file():
+                embed_config = True
         _print_plan(
             workflow,
             platform,
