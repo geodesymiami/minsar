@@ -60,7 +60,7 @@ def plot_network(pairs: list[tuple[str, str]], dates: list[str], unlinked: list[
     if len(spans) > spans.count(shortest):
         ax.plot([], [], color="tab:orange", label=f"{len(spans) - spans.count(shortest)} longer pairs")
     loops = max(len(pairs) - (len(dates) - len(unlinked)) + 1, 0)
-    ax.set_title(f"{len(pairs)} GUNW pairs, {len(dates)} dates, {loops} independent loop{"" if loops == 1 else "s"}")
+    ax.set_title(f"{len(pairs)} GUNW pairs, {len(dates)} dates, {loops} independent loop{'' if loops == 1 else 's'}")
     ax.set_ylabel("pair span (days)")
     ax.set_ylim(bottom=-0.08 * max(spans))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
