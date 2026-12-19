@@ -10,6 +10,7 @@ import re
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -18,15 +19,17 @@ from minsar.objects import message_rsmas
 from minsar.utils import nisar_gslc
 
 DESCRIPTION = (
-    "Download NISAR GSLCs into data/ (one per date), write the dolphin VRTs, and with --gunw the GUNW pairs into interferograms/. "
+    "Download NISAR GSLCs into data/ (one per date) and write the dolphin VRTs. --iono-method gunw also downloads the GUNW pairs into interferograms/; "
+    "split keeps frequency B (HH) next to frequency A for the split-spectrum ionosphere estimate. "
     "When the AOI spans several frames of the track, each frame goes to frames/ and the frames of a date (pair) are merged; "
     "frames in different UTM zones are not merged (that would resample the complex SLC) and stop the run."
 )
 EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml
   nisar_download.py --config sweets_config.yaml --extent frame
-  nisar_download.py --config sweets_config.yaml --gunw
-  nisar_download.py --config sweets_config.yaml --extent frame --frames 70,71 --gunw
+  nisar_download.py --config sweets_config.yaml --iono-method gunw
+  nisar_download.py --config sweets_config.yaml --iono-method split
+  nisar_download.py --config sweets_config.yaml --extent frame --frames 70,71 --iono-method gunw
 """
 GUNW_DIR = "interferograms"
 FRAMES_DIR = "frames"
@@ -42,6 +45,7 @@ EARTHDATA_HOST = "urs.earthdata.nasa.gov"
 RADAR_GRID_CUBES = ("incidenceAngle", "losUnitVectorX", "losUnitVectorY")
 RADAR_GRID_MARGIN = 3
 DEFAULT_PARALLEL = 32
+IONO_METHODS = ("gunw", "split", "no")
 # (seconds since the first failure, wait before the next try): 1 min for 2 h, 5 min until 6 h, 15 min until 2 days
 RETRY_SCHEDULE = ((2 * 3600, 60), (6 * 3600, 300), (48 * 3600, 900))
 
@@ -50,7 +54,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXAMPLE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, default=Path("sweets_config.yaml"), help="sweets config YAML (default: sweets_config.yaml)")
     parser.add_argument("--extent", choices=("aoi", "frame"), default="aoi", help="download the AOI rows and columns only, or the whole frame (default: aoi)")
-    parser.add_argument("--gunw", action="store_true", help="also download the GUNW pairs of these dates (ionosphere phase screens)")
+    parser.add_argument("--iono-method", choices=IONO_METHODS, default="no", help="gunw: also download the GUNW pairs; split: also keep frequency B (default: %(default)s)")
     parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL, metavar="N", help=f"downloads at once (default: {DEFAULT_PARALLEL})")
     parser.add_argument("--frames", type=_frame_list, metavar="LIST", help="frames of the track to use, e.g. 70,71 (default: the frame of the config, else every frame touching the AOI)")
     return parser
@@ -221,15 +225,24 @@ def _copy_radar_grid(src_group, dst_parent, window: tuple[float, float, float, f
         _copy_attrs(item, out[name])
 
 
-def _copy_subset(src, dst, bbox: tuple[float, float, float, float]) -> None:
-    """Copy identification, metadata, the AOI part of three radarGrid cubes and the AOI window of frequency A / HH from an open GSLC."""
+def _copy_subset(src, dst, bbox: tuple[float, float, float, float], frequencies: tuple[str, ...] = (nisar_gslc.FREQUENCY,)) -> None:
+    """Copy identification, metadata, the AOI part of three radarGrid cubes and the AOI window of HH of each frequency from an open GSLC."""
     _copy_tree(src[nisar_gslc.IDENTIFICATION], dst.require_group("/science/LSAR"), "identification")
     _copy_tree(src[nisar_gslc.METADATA], dst.require_group("/science/LSAR/GSLC"), "metadata", skip=("radarGrid",))
-    group = nisar_gslc.frequency_group(src)
     grid = nisar_gslc.grid_info(src)
     rows, cols = nisar_gslc.aoi_window(grid, bbox)
     window = (grid["x"][cols.start], grid["x"][cols.stop - 1], grid["y"][rows.stop - 1], grid["y"][rows.start])
     _copy_radar_grid(src[f"{nisar_gslc.METADATA}/radarGrid"], dst[nisar_gslc.METADATA], window)
+    for frequency in frequencies:
+        _copy_frequency_window(src, dst, frequency, bbox)
+    dst.attrs["subset_rows"] = f"{rows.start}:{rows.stop}"
+    dst.attrs["subset_cols"] = f"{cols.start}:{cols.stop}"
+
+
+def _copy_frequency_window(src, dst, frequency: str, bbox: tuple[float, float, float, float]) -> None:
+    """Copy the AOI window of HH and mask of one frequency group, with its other items whole."""
+    group = nisar_gslc.frequency_group(src, frequency)
+    rows, cols = nisar_gslc.aoi_window(nisar_gslc.grid_info(src, frequency), bbox)
     full_shape = (len(group["yCoordinates"]), len(group["xCoordinates"]))
     out = dst.require_group(group.name)
     for name, item in group.items():
@@ -246,8 +259,6 @@ def _copy_subset(src, dst, bbox: tuple[float, float, float, float]) -> None:
             _copy_tree(item, out, name)
             continue
         _copy_attrs(item, out[name])
-    dst.attrs["subset_rows"] = f"{rows.start}:{rows.stop}"
-    dst.attrs["subset_cols"] = f"{cols.start}:{cols.stop}"
 
 
 def _remote_filesystem():
@@ -374,46 +385,62 @@ def _merge_radar_grid(sources: list, dst_metadata, bounds: tuple[float, float, f
         _copy_attrs(item, out[name])
 
 
-def merge_gslcs(sources: list[Path], out: Path, bbox: tuple[float, float, float, float]) -> Path:
+def _hh_paths(frequencies: tuple[str, ...]) -> list[str]:
+    return [f"{nisar_gslc.GRIDS}/frequency{frequency}/{nisar_gslc.POLARIZATION}" for frequency in frequencies]
+
+
+def _has_all(path: Path, frequencies: tuple[str, ...]) -> bool:
+    return all(_opens(path, group) for group in _hh_paths(frequencies))
+
+
+def _merge_frequency(files: list, dst, frequency: str, bbox: tuple[float, float, float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """Merge HH and mask of one frequency of the frames onto the AOI grid of the first frame's lattice; returns its x and y."""
+    grids = [nisar_gslc.grid_info(src, frequency) for src in files]
+    ref = grids[0]
+    x, y = _lattice(float(ref["x"][0]), float(ref["y"][0]), ref["dx"], ref["dy"], _aoi_bounds(ref["epsg"], bbox, abs(ref["dx"])))
+    overlaps = [_overlap(grid["x"], grid["y"], x, y) for grid in grids]
+    groups = [nisar_gslc.frequency_group(src, frequency) for src in files]
+    first = groups[0]
+    full_shape = (len(first["yCoordinates"]), len(first["xCoordinates"]))
+    out_group = dst.require_group(first.name)
+    for name, item in first.items():
+        if name == "xCoordinates":
+            out_group.create_dataset(name, data=x)
+        elif name == "yCoordinates":
+            out_group.create_dataset(name, data=y)
+        elif getattr(item, "shape", None) == full_shape:
+            if name not in (nisar_gslc.POLARIZATION, "mask"):
+                continue
+            fill = item.attrs.get("_FillValue", np.nan)
+            merged = np.full((len(y), len(x)), fill, dtype=item.dtype)
+            for group, overlap in zip(groups, overlaps):
+                if overlap:
+                    src_rows, src_cols, out_rows, out_cols = overlap
+                    _fill(merged[out_rows, out_cols], group[name][src_rows, src_cols], _empty_test(fill))
+            out_group.create_dataset(name, data=merged, chunks=(min(512, len(y)), min(512, len(x))), compression="gzip", compression_opts=4)
+        else:
+            _copy_tree(item, out_group, name)
+            continue
+        _copy_attrs(item, out_group[name])
+    return x, y
+
+
+def merge_gslcs(sources: list[Path], out: Path, bbox: tuple[float, float, float, float], frequencies: tuple[str, ...] = (nisar_gslc.FREQUENCY,)) -> Path:
     """One GSLC on the AOI grid of the frames' common lattice from the frames of one date; where frames overlap the first one's pixels are kept."""
     import h5py
 
-    if out.is_file() and _opens(out, f"{nisar_gslc.GRIDS}/frequency{nisar_gslc.FREQUENCY}/{nisar_gslc.POLARIZATION}"):
+    if out.is_file() and _has_all(out, frequencies):
         return out
     partial = out.with_suffix(".h5.partial")
     files = [h5py.File(path, "r") for path in sources]
     try:
-        grids = [nisar_gslc.grid_info(src) for src in files]
-        ref = grids[0]
-        x, y = _lattice(float(ref["x"][0]), float(ref["y"][0]), ref["dx"], ref["dy"], _aoi_bounds(ref["epsg"], bbox, abs(ref["dx"])))
-        overlaps = [_overlap(grid["x"], grid["y"], x, y) for grid in grids]
-        groups = [nisar_gslc.frequency_group(src) for src in files]
         with h5py.File(partial, "w") as dst:
             _copy_tree(files[0][nisar_gslc.IDENTIFICATION], dst.require_group("/science/LSAR"), "identification")
             _copy_tree(files[0][nisar_gslc.METADATA], dst.require_group("/science/LSAR/GSLC"), "metadata", skip=("radarGrid",))
+            x, y = _merge_frequency(files, dst, frequencies[0], bbox)
             _merge_radar_grid(files, dst[nisar_gslc.METADATA], (float(x[0]), float(x[-1]), float(y[-1]), float(y[0])))
-            first = groups[0]
-            full_shape = (len(first["yCoordinates"]), len(first["xCoordinates"]))
-            out_group = dst.require_group(first.name)
-            for name, item in first.items():
-                if name == "xCoordinates":
-                    out_group.create_dataset(name, data=x)
-                elif name == "yCoordinates":
-                    out_group.create_dataset(name, data=y)
-                elif getattr(item, "shape", None) == full_shape:
-                    if name not in (nisar_gslc.POLARIZATION, "mask"):
-                        continue
-                    fill = item.attrs.get("_FillValue", np.nan)
-                    merged = np.full((len(y), len(x)), fill, dtype=item.dtype)
-                    for group, overlap in zip(groups, overlaps):
-                        if overlap:
-                            src_rows, src_cols, out_rows, out_cols = overlap
-                            _fill(merged[out_rows, out_cols], group[name][src_rows, src_cols], _empty_test(fill))
-                    out_group.create_dataset(name, data=merged, chunks=(min(512, len(y)), min(512, len(x))), compression="gzip", compression_opts=4)
-                else:
-                    _copy_tree(item, out_group, name)
-                    continue
-                _copy_attrs(item, out_group[name])
+            for frequency in frequencies[1:]:
+                _merge_frequency(files, dst, frequency, bbox)
             dst.attrs["merged_frames"] = ",".join(path.name for path in sources)
     finally:
         for src in files:
@@ -503,18 +530,18 @@ def frame_of(path: Path) -> int:
     return int(match.group(1))
 
 
-def download_subset(url: str, out_dir: Path, bbox: tuple[float, float, float, float]) -> Path:
-    """Read the AOI window from the file at the ASF unless a readable GSLC (subset or whole) is there."""
+def download_subset(url: str, out_dir: Path, bbox: tuple[float, float, float, float], frequencies: tuple[str, ...] = (nisar_gslc.FREQUENCY,)) -> Path:
+    """Read the AOI window from the file at the ASF unless a readable GSLC (subset or whole) with these frequencies is there."""
     import h5py
 
     path = out_dir / url.rsplit("/", 1)[-1]
-    if path.is_file() and _opens(path, f"{nisar_gslc.GRIDS}/frequency{nisar_gslc.FREQUENCY}/{nisar_gslc.POLARIZATION}"):
+    if path.is_file() and _has_all(path, frequencies):
         return path
     partial = path.with_suffix(".h5.partial")
 
     def fetch() -> Path:
         with _remote_filesystem().open(url, "rb", block_size=REMOTE_BLOCK_SIZE, cache_type="blockcache", cache_options={"maxblocks": REMOTE_CACHE_BLOCKS}) as remote, h5py.File(remote, "r") as src, h5py.File(partial, "w") as dst:
-            _copy_subset(src, dst, bbox)
+            _copy_subset(src, dst, bbox, frequencies)
         partial.replace(path)
         return path
 
@@ -588,6 +615,40 @@ def one_mode_per_acquisition(products: list, key) -> list:
     return [product for product in products if id(product) in kept]
 
 
+def without_frequency_b(products: list) -> list[str]:
+    """Dates of products whose mode has no frequency B (mode AABB: AA MHz frequency A, BB MHz frequency B)."""
+    return sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products if mode_and_polarization(product)[0][2:] in ("", "00")})
+
+
+def gslc_products(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> list:
+    """GSLCs to use: with frequency A, one mode per frame and date."""
+    products = search_products("GSLC", bbox, start, end, track, frames_wanted)
+    if not products:
+        frames_text = ",".join(map(str, frames_wanted)) if frames_wanted else "any"
+        raise RuntimeError(f"No NISAR GSLC at the ASF for track {track} frame {frames_text}, {start:%Y%m%d}-{end:%Y%m%d}")
+    products = with_frequency_a(products, track)
+    return one_mode_per_acquisition(products, lambda product: nisar_gslc.gslc_date(Path(product.properties["fileName"])))
+
+
+def gunw_products(bbox: tuple[float, float, float, float], start, end, track, frames: list[int], gslc_dates: list[str]) -> list:
+    """GUNW pairs of the frames whose two dates are GSLC dates, one mode per frame and pair."""
+    pairs = [
+        product
+        for product in search_products("GUNW", bbox, start, end, track, frames)
+        if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates) and int(product.properties["frameNumber"]) in frames
+    ]
+    return one_mode_per_acquisition(pairs, lambda product: gunw_pair_dates(product.properties["fileName"]))
+
+
+def gunw_gaps(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> tuple[list[str], list[str]]:
+    """GSLC dates at the ASF, and those of them the GUNW pairs do not connect to the first."""
+    products = gslc_products(bbox, start, end, track, frames_wanted)
+    frames = sorted({int(product.properties["frameNumber"]) for product in products})
+    dates = sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products})
+    pairs = gunw_products(bbox, start, end, track, frames, dates)
+    return dates, missing_gunw_links(dates, [gunw_pair_dates(product.properties["fileName"]) for product in pairs])
+
+
 def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) -> dict[int, float]:
     """Part of the AOI (0-1) under the footprints of each frame."""
     from shapely.geometry import box, shape
@@ -600,7 +661,7 @@ def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) 
     return {frame: unary_union(geoms).intersection(aoi).area / aoi.area for frame, geoms in footprints.items()}
 
 
-def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: int, frames_wanted: list[int] | None = None) -> None:
+def download(work_dir: Path, config: Path, extent: str, iono_method: str, parallel: int, frames_wanted: list[int] | None = None) -> None:
     """Download GSLCs (and GUNWs), write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
 
@@ -615,12 +676,13 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
     write_vertex_files(work_dir, data_dir, bbox, search)
 
     frames_wanted = frames_wanted or ([int(search.frame)] if search.frame is not None else None)
-    products = search_products("GSLC", bbox, search.start, search.end, search.track, frames_wanted)
-    if not products:
-        frames_text = ",".join(map(str, frames_wanted)) if frames_wanted else "any"
-        raise RuntimeError(f"No NISAR GSLC at the ASF for track {search.track} frame {frames_text}, {search.start:%Y%m%d}-{search.end:%Y%m%d}")
-    products = with_frequency_a(products, search.track)
-    products = one_mode_per_acquisition(products, lambda product: nisar_gslc.gslc_date(Path(product.properties["fileName"])))
+    products = gslc_products(bbox, search.start, search.end, search.track, frames_wanted)
+    frequencies = (nisar_gslc.FREQUENCY,)
+    if iono_method == "split":
+        no_b = without_frequency_b(products)
+        if no_b:
+            raise RuntimeError(f"No frequency B for the split-spectrum ionosphere estimate on: {' '.join(no_b)}")
+        frequencies = (nisar_gslc.FREQUENCY, "B")
     cover = aoi_cover_by_frame(products, bbox)
     # the frame covering most of the AOI first: where frames overlap its pixels are kept
     frames = sorted(cover, key=lambda frame: (-cover[frame], frame))
@@ -639,7 +701,7 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
         # processes: h5py lets one thread at a time read, so threads would wait on each other's requests
         urls = [product.properties["url"] for product in products]
         with ProcessPoolExecutor(max_workers=parallel, mp_context=multiprocessing.get_context("spawn")) as pool:
-            paths = list(pool.map(download_subset, urls, [frame_dir] * len(urls), [bbox] * len(urls)))
+            paths = list(pool.map(download_subset, urls, [frame_dir] * len(urls), [bbox] * len(urls), [frequencies] * len(urls)))
     if len(frames) > 1:
         by_date: dict[str, set[int]] = {}
         for path in paths:
@@ -647,25 +709,21 @@ def download(work_dir: Path, config: Path, extent: str, gunw: bool, parallel: in
         partial_dates = [date for date, have in sorted(by_date.items()) if have != set(frames)]
         if partial_dates:
             print(f"Dates without all frames (part of the AOI empty): {' '.join(partial_dates)}")
-        paths = merge_by_key(paths, nisar_gslc.gslc_date, merge_gslcs, data_dir, bbox, frames, parallel)
+        paths = merge_by_key(paths, nisar_gslc.gslc_date, partial(merge_gslcs, frequencies=frequencies), data_dir, bbox, frames, parallel)
     for path in paths:
-        nisar_gslc.write_vrt(path, bbox)
+        for frequency in frequencies:
+            nisar_gslc.write_vrt(path, bbox, frequency=frequency)
     gslc_dates = sorted(nisar_gslc.gslc_date(path) for path in paths)
     print(f"GSLC dates: {' '.join(gslc_dates)}")
 
-    if not gunw:
+    if iono_method != "gunw":
         return
     gunw_dir = work_dir / GUNW_DIR
     gunw_dir.mkdir(exist_ok=True)
-    pairs = [
-        product
-        for product in search_products("GUNW", bbox, search.start, search.end, search.track, frames)
-        if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates) and int(product.properties["frameNumber"]) in frames
-    ]
-    pairs = one_mode_per_acquisition(pairs, lambda product: gunw_pair_dates(product.properties["fileName"]))
+    pairs = gunw_products(bbox, search.start, search.end, search.track, frames, gslc_dates)
     unconnected = missing_gunw_links(gslc_dates, [gunw_pair_dates(product.properties["fileName"]) for product in pairs])
     if unconnected:
-        raise RuntimeError(f"No GUNW pair connects these GSLC dates to {gslc_dates[0]}: {' '.join(unconnected)}")
+        raise RuntimeError(f"No GUNW pair connects these GSLC dates to {gslc_dates[0]}: {' '.join(unconnected)}. Use --iono-method split")
     print(f"NISAR GUNW: {len({gunw_pair_dates(product.properties['fileName']) for product in pairs})} pairs")
     gunw_frame_dir = gunw_dir / FRAMES_DIR if len(frames) > 1 else gunw_dir
     gunw_frame_dir.mkdir(exist_ok=True)
@@ -683,7 +741,7 @@ def main(iargs: list[str] | None = None) -> int:
         parser.error(f"sweets config not found: {inps.config}")
     message_rsmas.log(str(work_dir), os.path.basename(__file__) + " " + " ".join(iargs if iargs is not None else sys.argv[1:]))
     try:
-        download(work_dir, inps.config, inps.extent, inps.gunw, inps.parallel, inps.frames)
+        download(work_dir, inps.config, inps.extent, inps.iono_method, inps.parallel, inps.frames)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

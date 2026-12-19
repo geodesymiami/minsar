@@ -77,14 +77,17 @@ Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries
 | `dolphin.halfWindow` | `12,12` | phase-linking half-window, 120 m |
 | `dolphin.troposphericDelay.method` | `opera` | as Sentinel-1 |
 | `dolphin.troposphericDelay.missingDates` | `era5` | OPERA gaps filled with ERA5, the rest uncorrected (as Sentinel-1) |
-| `dolphin.ionosphericDelay.method` | `gunw` | `gunw` or `no` (`--iono-method`) |
+| `dolphin.ionosphericDelay.method` | `auto` | `auto`, `gunw`, `split` or `no` (`--iono-method`) |
 
 - Frequency A, HH. The wavelength is read from the GSLC.
 - `download_gslc` searches with `asf_search` and keeps one GSLC per date (validated before provisional before beta). It also downloads the GUNW pairs between the GSLC dates into `interferograms/`, whole (1.4 GB each).
 - Several frames: when the AOI touches more than one frame of the track, each frame's GSLCs go to `data/frames/` and its GUNWs to `interferograms/frames/`. The frames of a date are merged into one GSLC in `data/` (frame field `011-012` in the name), the frames of a pair into one GUNW with the ionosphere layer in `interferograms/`. The merge is a copy onto the AOI grid of the frames' common pixel lattice; where frames overlap, the frame covering most of the AOI wins. In the overlap, the two frames of a date agree (coherence 1.000, 0.001 rad, track 151 frames 11 and 12). A date missing a frame is merged from the frames it has and listed.
 - Frames in different UTM zones (e.g. track 72 frames 78 and 79 over Hawaii, zones 5 and 4) stop the download: merging them would resample the complex SLC. Set `asf.frame` to one frame or change the AOI.
 - An AOI subset has the layout of the product, but of `metadata/radarGrid` only the incidence-angle and line-of-sight cubes over the AOI.
-- Ionosphere: `dolphin_iono.py` inverts the `ionospherePhaseScreen` layers of the GUNW pairs to one screen per date (`tools/disp-nisar`) and writes `dolphin/iono_gunw/iono_correction_<date>.tif`; `dolphin2he5.py --iono-dir` subtracts them. The file with correction is named `..._dolphin_...he5`, the one without `..._dolphinNoIono_...he5`. A GSLC date that no GUNW pair connects stops the download.
+- Ionosphere: `auto` is decided each time the run files are made: `gunw` when the GUNW pairs at the ASF link every GSLC date, else `split`. The run plan says which and why, so a rerun picks up GUNW pairs the ASF has added since.
+  - `gunw`: `dolphin_iono.py` inverts the `ionospherePhaseScreen` layers of the GUNW pairs to one screen per date (`tools/disp-nisar`) and writes `dolphin/iono_gunw/iono_correction_<date>.tif`. A GSLC date that no GUNW pair connects stops the download.
+  - `split`: the download keeps frequency B (5 MHz, 40 m x 5 m posting) next to frequency A. `dolphin_iono.py` runs dolphin on frequency B in `dolphin/freqB` (square pixels of a multiple of 40 m, at least the frequency A pixel) and estimates the ionosphere from the frequency A and B time series (`disp_nisar.ionosphere.gslc`, smoothed with sigma 5 pixels), written to `dolphin/iono_split/`. Every date needs frequency B (mode `4005` and the like).
+  - `dolphin2he5.py --iono-dir` subtracts the corrections and records the method in `mintpy.ionosphericDelay.method`. HE5 names: `..._dolphin_...he5` (gunw), `..._dolphinSplitIono_...he5` (split), `..._dolphinNoIono_...he5` (no).
 - Geometry: `prepare_nisar_geometry.py` writes `dolphin/geometry/` from the radarGrid cubes and `dem.tif`. The incidence angle is not corrected for the terrain slope.
 
 Where the code is:

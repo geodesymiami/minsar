@@ -37,7 +37,7 @@ dolphin.strides                      = 6,6        #[Y,X], pixel = strides x 5 m 
 dolphin.halfWindow                   = 12,12      #[Y,X], phase-linking half-window; window = (2 x halfWindow + 1) x 5 m
 dolphin.troposphericDelay.method     = opera      #[opera / era5 / no], auto for opera (OPERA TROPO, ECMWF HRES); era5 through RAiDER
 dolphin.troposphericDelay.missingDates = auto  #[era5 / skip / stop], auto for era5 (opera) or skip (era5); dates without model data: era5 fills OPERA gaps, the rest stay uncorrected
-dolphin.ionosphericDelay.method      = auto       #[gunw / no], auto for gunw (ionosphere phase screens of the GUNW products)
+dolphin.ionosphericDelay.method      = auto       #[gunw / split / no], auto: gunw (GUNW phase screens), split (frequency A and B of the GSLCs) where GUNW pairs leave dates unlinked
 dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
 ######################################################
 minsar.insarmaps_flag                = False  # needs the HDF-EOS5 file

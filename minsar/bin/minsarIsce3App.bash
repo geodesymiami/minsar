@@ -46,7 +46,7 @@ options:
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for era5)
-  --iono-method NAME    NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)
+  --iono-method NAME    NISAR ionospheric correction: auto, gunw, split or no; auto is gunw, or split where GUNW pairs leave dates unlinked (Default: dolphin.ionosphericDelay.method)
   --download EXTENT     NISAR GSLC download: aoi (AOI rows and columns only) or frame (Default: minsar.download, auto for aoi)
   --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 32)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)

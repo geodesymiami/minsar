@@ -69,7 +69,7 @@ WORKFLOW_CHOICES = ("safe", "cslc", "disp", "gslc")
 # Workflows that end in a dolphin stack
 DOLPHIN_WORKFLOWS = frozenset({"safe", "cslc", "gslc"})
 PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")}
-IONO_METHODS = ("gunw", "no")
+IONO_METHODS = ("auto", "gunw", "split", "no")
 DOWNLOAD_EXTENTS = ("aoi", "frame")
 DEFAULT_DOWNLOAD_PARALLEL = 32
 TROPO_MISSING_CHOICES = ("era5", "skip", "stop")
@@ -964,7 +964,7 @@ def _he5_method_string(
 ) -> str:
     """HE5 post_processing_method label for dolphin2he5."""
     label = dolphin_method_string(preset, dolphin_config, preset_naming=preset_naming, unwrap_method=unwrap_method)
-    return f"{label}NoIono" if iono_method == "no" else label
+    return label + {"no": "NoIono", "split": "SplitIono"}.get(iono_method or "", "")
 
 
 def _he5_command(
@@ -979,7 +979,7 @@ def _he5_command(
 ) -> str:
     """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py and dolphin_iono.py when a method is set.
 
-    iono_method is None for Sentinel-1. For NISAR, "no" adds NoIono to the label so both files can exist.
+    iono_method is None for Sentinel-1. For NISAR, "no" and "split" add NoIono and SplitIono to the label so the files of each method can exist side by side.
     """
     from minsar.utils.sweets_pixi import SWEETS_PATH_EXPORT
 
@@ -1545,7 +1545,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for era5)")
-    parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: gunw or no (Default: dolphin.ionosphericDelay.method, auto for gunw)")
+    parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: auto (gunw, or split where GUNW pairs leave dates unlinked), gunw, split or no (Default: dolphin.ionosphericDelay.method)")
     parser.add_argument("--download", dest="download_extent", metavar="EXTENT", help="NISAR GSLC download: aoi or frame (Default: minsar.download, auto for aoi)")
     parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
@@ -2224,6 +2224,7 @@ def _print_plan(
     tropo_method: str | None = None,
     tropo_missing: str | None = None,
     iono_method: str | None = None,
+    iono_note: str | None = None,
     download_extent: str | None = None,
     download_parallel: int | None = None,
 ) -> None:
@@ -2262,7 +2263,7 @@ def _print_plan(
     if workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run" and tropo_method:
         _out(f"Tropospheric correction: {tropo_method}" + (f", missing dates: {tropo_missing}" if tropo_method != "no" and tropo_missing else ""))
     if workflow == "gslc":
-        _out(f"Ionospheric correction: {iono_method}")
+        _out(f"Ionospheric correction: {iono_method}" + (f" ({iono_note})" if iono_note else ""))
         _out(f"Download: {download_extent}, {download_parallel} at once")
     if dolphin_config and workflow in DOLPHIN_WORKFLOWS and dolphin_mode == "single-run":
         _out(f"Dolphin config preset: {dolphin_config}")
@@ -2690,12 +2691,11 @@ def _gslc_stage_bodies(
     cfg = SWEETS_CONFIG
     dolphin_bounds = _dolphin_bounds(context)
     sy, sx = strides if strides is not None else DEFAULT_STRIDES
-    gunw = " --gunw" if iono_method == "gunw" else ""
     frames = _nisar_frames(context)
     frames_flag = f" --frames {','.join(map(str, frames))}" if len(frames) > 1 else ""
     download = _bash_script(
         f"sweets_download.py --config {cfg}",
-        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{frames_flag}{gunw}",
+        f"nisar_download.py --config {cfg} --extent {download_extent} --parallel {download_parallel}{frames_flag} --iono-method {iono_method or 'no'}",
     )
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     he5_glob = _gslc_he5_glob(method)
@@ -2760,6 +2760,25 @@ def _dolphin_bounds(context: dict[str, object]) -> tuple[str, str, str, str]:
     from minsar.utils.generate_sweets_config import bbox_wsene
 
     return bbox_wsene(str(context["crop"]))
+
+
+def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
+    """gunw when the GUNW pairs at the ASF link every GSLC date of the template's AOI, track, frames and dates, else split; with the reason."""
+    from datetime import date
+
+    from minsar.utils.generate_sweets_config import NISAR_START_DEFAULT, bbox_wsene, iso_date
+    from minsar.utils.nisar_download import gunw_gaps
+
+    track_raw = str(context.get("track") or "")
+    if not track_raw:
+        raise ValueError(f"asf.relativeOrbit is not set in {context.get('template')}")
+    start = date.fromisoformat(iso_date(str(context.get("start_date") or "") or None, default=NISAR_START_DEFAULT))
+    end = date.fromisoformat(iso_date(str(context.get("end_date") or "") or None, default=date.today().strftime("%Y-%m-%d")))
+    frames = _nisar_frames(context) or None
+    dates, unlinked = gunw_gaps(bbox_wsene(str(context["aoi"])), start, end, int(track_raw), frames)
+    if not unlinked:
+        return "gunw", f"auto: GUNW pairs link all {len(dates)} dates"
+    return "split", f"auto: no GUNW pair links {len(unlinked)} of {len(dates)} dates, {unlinked[0]} … {unlinked[-1]}"
 
 
 def _nisar_frames(context: dict) -> list[int]:
@@ -3259,6 +3278,8 @@ def main(iargs: list[str] | None = None) -> int:
                 args.half_window_yx = half_window_cli
         if workflow == "gslc":
             args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
+            if args.iono_method == "auto":
+                args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
             args.download_extent = _normalize_choice(args.download_extent or context.get("download_extent"), DOWNLOAD_EXTENTS, "download extent")
             args.download_parallel = _download_parallel(args.download_parallel or context.get("download_parallel"))
         else:
@@ -3372,6 +3393,7 @@ def main(iargs: list[str] | None = None) -> int:
             tropo_method=getattr(args, "tropo_method", None),
             tropo_missing=getattr(args, "tropo_missing", None),
             iono_method=getattr(args, "iono_method", None),
+            iono_note=getattr(args, "iono_note", None),
             download_extent=getattr(args, "download_extent", None),
             download_parallel=getattr(args, "download_parallel", None),
         )

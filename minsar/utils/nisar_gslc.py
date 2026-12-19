@@ -81,8 +81,14 @@ def wavelength(h5_path: Path, frequency: str = FREQUENCY) -> float:
         return SPEED_OF_LIGHT / float(frequency_group(hf, frequency)["centerFrequency"][()])
 
 
+def vrt_path(h5_path: Path, frequency: str = FREQUENCY, polarization: str = POLARIZATION) -> Path:
+    """<h5 stem>.<POL>.vrt for frequency A, <h5 stem>.freq<X>.<POL>.vrt for another frequency."""
+    tag = "" if frequency == FREQUENCY else f"freq{frequency}."
+    return Path(h5_path).with_suffix(f".{tag}{polarization}.vrt")
+
+
 def write_vrt(h5_path: Path, bbox: tuple[float, float, float, float], frequency: str = FREQUENCY, polarization: str = POLARIZATION) -> Path:
-    """Write <h5 stem>.<POL>.vrt: the AOI window of one polarization with its georeferencing.
+    """Write vrt_path(): the AOI window of one frequency and polarization with its georeferencing.
 
     GDAL reads a NISAR HDF5 subdataset with an identity geotransform; dolphin needs the real one.
     """
@@ -100,8 +106,8 @@ def write_vrt(h5_path: Path, bbox: tuple[float, float, float, float], frequency:
     y_origin = float(grid["y"][rows.start]) - grid["dy"] / 2
     srs = osr.SpatialReference()
     srs.ImportFromEPSG(grid["epsg"])
-    vrt_path = h5_path.with_suffix(f".{polarization}.vrt")
-    vrt_path.write_text(
+    out = vrt_path(h5_path, frequency, polarization)
+    out.write_text(
         f'<VRTDataset rasterXSize="{n_cols}" rasterYSize="{n_rows}">\n'
         f"  <SRS>{srs.ExportToWkt()}</SRS>\n"
         f"  <GeoTransform>{x_origin}, {grid['dx']}, 0.0, {y_origin}, 0.0, {grid['dy']}</GeoTransform>\n"
@@ -115,4 +121,4 @@ def write_vrt(h5_path: Path, bbox: tuple[float, float, float, float], frequency:
         "  </VRTRasterBand>\n"
         "</VRTDataset>\n"
     )
-    return vrt_path
+    return out

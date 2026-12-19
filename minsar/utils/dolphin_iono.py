@@ -2,34 +2,44 @@
 """Ionospheric corrections for a NISAR dolphin time series: one line-of-sight GeoTIFF per date.
 
 Method gunw inverts the ionospherePhaseScreen layers of the NISAR GUNW products in interferograms/
-(the project's split-spectrum estimate) to one screen per date with disp-nisar. The corrections are
-relative to the first date and in the convention of the dolphin displacement (positive toward the
-satellite); dolphin2he5.py --iono-dir subtracts them.
+(the ASF's split-spectrum estimate) to one screen per date with disp-nisar. Method split runs dolphin on
+frequency B (5 MHz side band) of the GSLCs into DOLPHIN_DIR/freqB and estimates the ionosphere from the
+frequency A and B time series with disp-nisar; it needs no GUNWs. The corrections are relative to the
+first date and in the convention of the dolphin displacement (positive toward the satellite);
+dolphin2he5.py --iono-dir subtracts them.
 Runs in the sweets environment.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
 from minsar.utils import nisar_gslc
 
 GUNW_GLOB = "NISAR_L2_*_GUNW_*.h5"
+FREQ_B = "B"
+FREQ_B_DIR = "freqB"
+DOLPHIN_CONFIG = "dolphin_config.yaml"
+# disp-nisar's smoothing of the split-spectrum estimate, in pixels of the frequency A grid
+SPLIT_SMOOTH_SIGMA = 5.0
 
 EXAMPLES = """Examples:
   dolphin_iono.py dolphin --method gunw
   dolphin_iono.py $SCRATCHDIR/HawaiiKilaueaNisarA151/dolphin --method gunw --num-workers 8
+  dolphin_iono.py dolphin --method split
 """
 
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("dolphin_dir", metavar="DOLPHIN_DIR", type=Path, help="dolphin work directory with timeseries/")
-    parser.add_argument("--method", required=True, choices=["gunw"], help="gunw: ionosphere phase screens of the NISAR GUNW products")
+    parser.add_argument("--method", required=True, choices=["gunw", "split"], help="gunw: phase screens of the NISAR GUNW products; split: split-spectrum from frequency A and B")
     parser.add_argument("--num-workers", type=int, default=4, help="parallel reads and warps (default: %(default)s)")
     return parser
 
@@ -58,10 +68,7 @@ def gunw_pairs(gunw_dir: Path, dates: set[str]) -> list[Path]:
 
 def gunw_corrections(dolphin_dir: Path, num_workers: int) -> Path:
     """Write DOLPHIN_DIR/iono_gunw/iono_correction_<date>.tif and iono.log."""
-    disp_nisar_src = Path(os.environ["MINSAR_HOME"]) / "tools/disp-nisar/src"
-    if not disp_nisar_src.is_dir():
-        raise FileNotFoundError(f"Missing {disp_nisar_src}")
-    sys.path.insert(0, str(disp_nisar_src))
+    _import_disp_nisar()
     from disp_nisar.ionosphere.gunw import get_ionosphere_phase_screen
 
     dolphin_dir = dolphin_dir.resolve()
@@ -95,10 +102,153 @@ def gunw_corrections(dolphin_dir: Path, num_workers: int) -> Path:
     return out_dir
 
 
+def _import_disp_nisar() -> None:
+    disp_nisar_src = Path(os.environ["MINSAR_HOME"]) / "tools/disp-nisar/src"
+    if not disp_nisar_src.is_dir():
+        raise FileNotFoundError(f"Missing {disp_nisar_src}")
+    sys.path.insert(0, str(disp_nisar_src))
+
+
+def freq_b_looks(posting_a: tuple[float, float], posting_b: tuple[float, float], strides_a: tuple[int, int], half_window_a: tuple[int, int]) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Strides (y, x) giving square frequency B pixels at least as large as the frequency A pixels, and a half-window of about the same size in m.
+
+    Postings are (|dy|, dx) in m; frequency B is 40 m x 5 m, so its pixel is a multiple of 40 m.
+    """
+    pixel_a = strides_a[1] * posting_a[1]
+    stride_x = max(1, math.ceil(pixel_a / posting_b[1] - 1e-9))
+    pixel_b = stride_x * posting_b[1]
+    stride_y = round(pixel_b / posting_b[0])
+    if abs(stride_y * posting_b[0] - pixel_b) > 1e-6:
+        raise ValueError(f"Frequency B posting {posting_b[0]:g} m (Y) x {posting_b[1]:g} m (X) gives no square {pixel_b:g} m pixel")
+    half_y = max(1, round(half_window_a[0] * posting_a[0] / posting_b[0]))
+    half_x = max(1, round(half_window_a[1] * posting_a[1] / posting_b[1]))
+    return (stride_y, stride_x), (half_y, half_x)
+
+
+def _postings(gslc: Path) -> tuple[tuple[float, float], tuple[float, float]]:
+    import h5py
+
+    with h5py.File(gslc, "r") as hf:
+        grids = [nisar_gslc.grid_info(hf, frequency) for frequency in (nisar_gslc.FREQUENCY, FREQ_B)]
+    return tuple((abs(grid["dy"]), abs(grid["dx"])) for grid in grids)
+
+
+def run_freq_b_dolphin(dolphin_dir: Path, gslcs: list[Path]) -> Path:
+    """Run dolphin (phase linking, unwrapping, time series) on the frequency B VRTs with the frequency A config; return its timeseries/."""
+    from minsar.utils.dolphin_stage_run import load_displacement_workflow, with_hidden_argv
+    from minsar.utils.nisar_gslc_files import stack_vrts
+
+    config_a = dolphin_dir.parent / DOLPHIN_CONFIG
+    if not config_a.is_file():
+        raise FileNotFoundError(f"Missing {config_a}")
+    vrts_b = stack_vrts(dolphin_dir.parent / "data", FREQ_B)
+    posting_a, posting_b = _postings(gslcs[0])
+    work_b = dolphin_dir / FREQ_B_DIR
+    if work_b.exists():
+        shutil.rmtree(work_b)
+    work_b.mkdir()
+
+    def run() -> None:
+        from dolphin.workflows.config import DisplacementWorkflow
+        from dolphin.workflows.displacement import run as run_displacement
+
+        cfg_a = load_displacement_workflow(config_a)
+        strides_a = (cfg_a.output_options.strides.y, cfg_a.output_options.strides.x)
+        half_window_a = (cfg_a.phase_linking.half_window.y, cfg_a.phase_linking.half_window.x)
+        strides_b, half_window_b = freq_b_looks(posting_a, posting_b, strides_a, half_window_a)
+        print(f"Frequency B: strides {strides_b[0]} {strides_b[1]} (pixel {strides_b[1] * posting_b[1]:g} m), half-window {half_window_b[0]} {half_window_b[1]}")
+        values = cfg_a.model_dump(mode="json")
+        values["cslc_file_list"] = [str(vrt) for vrt in vrts_b]
+        values["work_directory"] = str(work_b)
+        values["input_options"]["wavelength"] = nisar_gslc.wavelength(gslcs[0], FREQ_B)
+        values["output_options"]["strides"] = {"y": strides_b[0], "x": strides_b[1]}
+        values["phase_linking"]["half_window"] = {"y": half_window_b[0], "x": half_window_b[1]}
+        values["unwrap_options"]["run_unwrap"] = True
+        values["timeseries_options"]["run_inversion"] = True
+        values["timeseries_options"]["run_velocity"] = False
+        # frequency A's reference pixel is on another grid; the estimate re-references B to it geographically
+        values["timeseries_options"]["reference_point"] = None
+        cfg_b = DisplacementWorkflow(**values)
+        cfg_b.to_yaml(work_b / DOLPHIN_CONFIG)
+        run_displacement(cfg_b)
+
+    with_hidden_argv(run)
+    return work_b / "timeseries"
+
+
+def fill_gaps(src: Path, dst: Path) -> None:
+    """Copy src to dst with each pixel without estimate set to the nearest estimate.
+
+    The estimate is empty where frequency A or B is masked, and at frequency A's reference pixel, which is 0
+    and so taken as no data; the ionosphere is smooth, so the nearest value stands in for those pixels.
+    """
+    import numpy as np
+    import rasterio
+    from scipy.ndimage import distance_transform_edt
+
+    with rasterio.open(src) as ds:
+        data = ds.read(1)
+        profile = ds.profile
+    empty = ~np.isfinite(data)
+    if empty.all():
+        raise RuntimeError(f"No split-spectrum estimate in {src}")
+    if empty.any():
+        _, (rows, cols) = distance_transform_edt(empty, return_indices=True)
+        data = data[rows, cols]
+    with rasterio.open(dst, "w", **profile) as out:
+        out.write(data, 1)
+
+
+def split_corrections(dolphin_dir: Path) -> Path:
+    """Write DOLPHIN_DIR/iono_split/iono_correction_<date>.tif and iono.log from frequency A and B time series."""
+    _import_disp_nisar()
+    from disp_nisar.ionosphere import get_center_frequencies, run_ionosphere_estimation
+
+    dolphin_dir = dolphin_dir.resolve()
+    rasters = timeseries_rasters(dolphin_dir / "timeseries")
+    reference_date = rasters[0].stem.split("_")[0]
+    gslcs = nisar_gslc.gslc_files(dolphin_dir.parent / "data")
+    if not gslcs:
+        raise FileNotFoundError(f"No {nisar_gslc.GSLC_GLOB} in {dolphin_dir.parent / 'data'}")
+    ts_b = run_freq_b_dolphin(dolphin_dir, gslcs)
+
+    out_dir = dolphin_dir / "iono_split"
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir()
+    f_a, f_b = get_center_frequencies(gslcs[0])
+    results = run_ionosphere_estimation(
+        ts_dir_A=dolphin_dir / "timeseries",
+        ts_dir_B=ts_b,
+        out_dir=out_dir,
+        output_timeseries_paths=rasters,
+        f_A=f_a,
+        f_B=f_b,
+        smooth_sigma=SPLIT_SMOOTH_SIGMA,
+        apply_correction=False,
+    )
+    if len(results) != len(rasters):
+        missing = sorted({path.stem for path in rasters} - {pair for pair, _, _ in results})
+        raise RuntimeError(f"Split-spectrum ionosphere for {len(results)} of {len(rasters)} dates; no frequency B time series for: {' '.join(missing)}")
+    for pair, iono_path, _ in results:
+        fill_gaps(iono_path, out_dir / f"iono_correction_{pair.split('_')[1]}.tif")
+        iono_path.unlink()
+    for subdir in ("ionosphere", "iono_corrected", "non_dispersive"):
+        if (out_dir / subdir).is_dir() and not any((out_dir / subdir).iterdir()):
+            (out_dir / subdir).rmdir()
+    (out_dir / "iono.log").write_text(
+        f"method: split\nreference_date: {reference_date}\nfrequency_A_Hz: {f_a:.0f}\nfrequency_B_Hz: {f_b:.0f}\nsmooth_sigma_px: {SPLIT_SMOOTH_SIGMA:g}\n"
+    )
+    return out_dir
+
+
 def main(iargs: list[str] | None = None) -> int:
     inps = create_parser().parse_args(args=iargs)
     try:
-        print(gunw_corrections(inps.dolphin_dir, inps.num_workers))
+        if inps.method == "split":
+            print(split_corrections(inps.dolphin_dir))
+        else:
+            print(gunw_corrections(inps.dolphin_dir, inps.num_workers))
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
