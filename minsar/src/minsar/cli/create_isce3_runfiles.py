@@ -3002,7 +3002,7 @@ def _nisar_search_args(context: dict) -> tuple:
 
 
 def _yx_token(yx: tuple[int, int]) -> str:
-    return f"{yx[0]}" if yx[0] == yx[1] else f"{yx[0]}x{yx[1]}"
+    return f"{yx[0]}x{yx[1]}"
 
 
 def strides_window_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int]) -> str:
