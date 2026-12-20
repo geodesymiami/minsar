@@ -16,6 +16,7 @@ print_help() {
     cat <<EOF
 usage: ${SCRIPT_NAME} TEMPLATE [OPTIONS]
        ${SCRIPT_NAME} AOI NAME --flight-dir {asc,desc} [create_template and OPTIONS]
+       ${SCRIPT_NAME} NAME --platform NISAR --asf.relativeOrbit N --asf.frame N [OPTIONS]
 
 Run an ISCE3 SAFE/CSLC/DISP workflow (Sentinel-1) or a NISAR GSLC workflow. Use --start --end --dostep for processing steps.
 single-run steps: [download, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
@@ -30,6 +31,7 @@ Additional --section.option flags go to dolphin config.
 AOI and NAME: create_template.py writes \$TE/NAME<SAFE|CSLC|DISPS1>Sen{A,D}NNN.template (--template-dir DIR elsewhere), then the run uses it.
 Per-dataset keys from CUSTOM_TEMPLATE_OPTIONS are applied only to templates written by an AOI run.
 minsar.aoi selects the bursts; dolphin.subset.lalo (default minsar.aoi) crops the dolphin output.
+NAME and --asf.frame (NISAR, no AOI): the whole frame; the AOI and flight direction come from the frame at the ASF, the template is NAMEF<frame>Nisar{A,D}NNN.
 
 options:
   -h, --help            show this help
@@ -88,6 +90,7 @@ Examples:
   ${SCRIPT_NAME} 19.28:19.4,-155.355:-155.200 HawaiiKilauea --flight-dir asc --platform NISAR --start-date 20260601 --end-date 20260930
   ${SCRIPT_NAME} \$TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
   ${SCRIPT_NAME} \$TE/OsborneRoadSlideFrameNisarD143.template --resolution coarse
+  ${SCRIPT_NAME} Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.frame 20
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --data-type cslc --start-date 20170101 --end-date 20211231
 EOF
 }
@@ -588,8 +591,12 @@ if [[ "${1-}" != "-h" && "${1-}" != "--help" ]]; then
     minsar_single_node_dispatch minsarIsce3App.bash minsarIsce3App_singleNode "$@"
 fi
 
-# AOI and NAME: minsarapp_aoi_entry.py writes the template in $TE, then reruns this script on it.
-if [[ -n "${1-}" && -n "${2-}" && "$1" != --* && "$1" != -h && ! -f "$1" && "$1" != *.template && "$2" != -* ]]; then
+# AOI and NAME, or NAME and --asf.frame: minsarapp_aoi_entry.py writes the template in $TE, then reruns this script on it.
+aoi_and_name=false
+name_and_frame=false
+[[ -n "${1-}" && -n "${2-}" && "$1" != --* && "$1" != -h && ! -f "$1" && "$1" != *.template && "$2" != -* ]] && aoi_and_name=true
+[[ -n "${1-}" && "$1" != -* && ! -f "$1" && "$1" != *.template && " ${*:2} " =~ \ --(asf\.)?frame[=\ ] ]] && name_and_frame=true
+if $aoi_and_name || $name_and_frame; then
     export MINSAR_APP_BASH="${BASH_SOURCE[0]}"
     exec python3 "${MINSAR_HOME}/minsar/scripts/minsarapp_aoi_entry.py" "$@"
 fi
@@ -778,7 +785,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ "${#positionals[@]}" -eq 1 && -f "${positionals[0]}" ]] || die "pass a MinSAR template, or AOI and NAME"
+[[ "${#positionals[@]}" -eq 1 && -f "${positionals[0]}" ]] || die "pass a MinSAR template, AOI and NAME, or NAME and --asf.frame"
 if [[ -n "$app_dostep" && ( -n "$app_start" || -n "$app_end" ) ]]; then
     die "--dostep cannot be combined with --start or --end"
 fi

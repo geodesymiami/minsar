@@ -135,24 +135,23 @@ def write_vertex_files(work_dir: Path, data_dir: Path, bbox: tuple[float, float,
         (directory / "vertex.txt").write_text(url + "\n")
 
 
-def search_products(level: str, bbox: tuple[float, float, float, float], start, end, track: int | None, frames: list[int] | None) -> list:
-    """One ASF product per date (GSLC) or date pair (GUNW) for the AOI, track and frame."""
+def search_products(level: str, bbox: tuple[float, float, float, float] | None, start, end, track: int | None, frames: list[int] | None) -> list:
+    """One ASF product per date (GSLC) or date pair (GUNW) for the AOI, track and frame; without bbox the frames select, without start or end every date."""
     import asf_search as asf
 
     from minsar.src.minsar.cli.asf_search_args import _filter_results_by_frame, _keep_one_nisar_version
 
-    west, south, east, north = bbox
-    wkt = f"POLYGON(({west} {south},{east} {south},{east} {north},{west} {north},{west} {south}))"
+    where: dict = {"frame": frames}
+    if bbox is not None:
+        west, south, east, north = bbox
+        where = {"intersectsWith": f"POLYGON(({west} {south},{east} {south},{east} {north},{west} {north},{west} {south}))"}
+    if start is not None:
+        where["start"] = f"{start:%Y-%m-%d}T00:00:00Z"
+    if end is not None:
+        where["end"] = f"{end:%Y-%m-%d}T23:59:59Z"
     results = with_retries(
         f"ASF search {level}",
-        lambda: asf.search(
-            dataset=asf.DATASET.NISAR,
-            processingLevel=level,
-            intersectsWith=wkt,
-            start=f"{start:%Y-%m-%d}T00:00:00Z",
-            end=f"{end:%Y-%m-%d}T23:59:59Z",
-            relativeOrbit=track,
-        ),
+        lambda: asf.search(dataset=asf.DATASET.NISAR, processingLevel=level, relativeOrbit=track, **where),
     )
     products = _keep_one_nisar_version(list(results))
     if frames:
@@ -657,6 +656,25 @@ def gunw_products(bbox: tuple[float, float, float, float], start, end, track, fr
         if set(gunw_pair_dates(product.properties["fileName"])) <= set(gslc_dates) and int(product.properties["frameNumber"]) in frames
     ]
     return one_mode_per_acquisition(pairs, lambda product: gunw_pair_dates(product.properties["fileName"]))
+
+
+def frame_aoi(track: int, frames: list[int], start=None, end=None) -> tuple[str, str]:
+    """AOI (S:N,W:E) that holds the GSLC footprints of the frames of a track at the ASF, and their flight direction (asc / desc)."""
+    import math
+
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
+    products = search_products("GSLC", None, start, end, track, frames)
+    if not products:
+        raise RuntimeError(f"No NISAR GSLC at the ASF for track {track} frame {','.join(map(str, frames))}")
+    products = with_frequency_a(products, track)
+    west, south, east, north = unary_union([shape(product.geometry) for product in products]).bounds
+    directions = {str(product.properties["flightDirection"]).upper() for product in products}
+    if len(directions) != 1:
+        raise RuntimeError(f"Track {track} frame {','.join(map(str, frames))}: flight directions {', '.join(sorted(directions))}")
+    down, up = (lambda value: math.floor(value * 1000) / 1000), (lambda value: math.ceil(value * 1000) / 1000)
+    return f"{down(south):.3f}:{up(north):.3f},{down(west):.3f}:{up(east):.3f}", "asc" if directions.pop().startswith("ASC") else "desc"
 
 
 def frame_part_in_aoi(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> dict[int, float]:

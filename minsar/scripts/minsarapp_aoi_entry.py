@@ -36,6 +36,7 @@ import os
 import re
 import shlex
 import sys
+from datetime import datetime
 from pathlib import Path
 
 
@@ -374,6 +375,66 @@ def stack_template_args(ct_list: list[str], rest: list[str]) -> list[str]:
 
 
 ISCE3_APP_NAME = "minsarIsce3App.bash"
+_FRAME_OPTIONS = ("--asf.frame", "--frame")
+_TRACK_OPTIONS = ("--asf.relativeOrbit", "--relative-orbit", "--path")
+
+
+def _option_value(argv: list[str], names: tuple[str, ...]) -> str | None:
+    """Value of the first of *names* in argv (``--name VALUE`` or ``--name=VALUE``)."""
+    for i, tok in enumerate(argv):
+        name, equals, value = tok.partition("=")
+        if name in names:
+            return value if equals else (argv[i + 1] if i + 1 < len(argv) else None)
+    return None
+
+
+def _search_date(text: str | None):
+    """YYYYMMDD or YYYY-MM-DD as a date; None for auto or not given."""
+    if not text or text == "auto":
+        return None
+    return datetime.strptime(text.replace("-", ""), "%Y%m%d").date()
+
+
+def frame_mode_argv(argv: list[str]) -> list[str]:
+    """``NAME --asf.relativeOrbit N --asf.frame N`` (NISAR whole frame, no AOI) as AOI mode argv.
+
+    The AOI and flight direction come from the frame at the ASF; NAME gets F<frame>. Other argv is returned as it is.
+    """
+    if not argv or argv[0].startswith("-") or (len(argv) > 1 and not argv[1].startswith("-")):
+        return argv
+    frame_text = _option_value(argv, _FRAME_OPTIONS)
+    if frame_text is None:
+        return argv
+    from minsar.utils.nisar_download import frame_aoi
+    from minsar.utils.sar_platform import normalize_sar_platform_token
+
+    def stop(message: str) -> None:
+        print(f"minsarapp_aoi_entry: {message}", file=sys.stderr)
+        sys.exit(1)
+
+    if normalize_sar_platform_token(_option_value(argv, ("--platform",)) or "") != "NISAR":
+        stop("NAME with --asf.frame (no AOI) needs --platform NISAR")
+    track_text = _option_value(argv, _TRACK_OPTIONS)
+    frames = [frame for frame in re.split(r"[,\s]+", frame_text) if frame]
+    if not track_text or not track_text.isdigit() or not frames or not all(frame.isdigit() for frame in frames):
+        stop("NAME with --asf.frame (no AOI) needs --asf.relativeOrbit N and frame numbers")
+    try:
+        aoi, flight_dir = frame_aoi(
+            int(track_text), [int(frame) for frame in frames],
+            _search_date(_option_value(argv, ("--start-date",))), _search_date(_option_value(argv, ("--end-date",))),
+        )
+    except (RuntimeError, ValueError) as exc:
+        stop(str(exc))
+    token = "F" + "-".join(frames)
+    name = argv[0] if argv[0].endswith(token) else argv[0] + token
+    options = argv[1:]
+    given = {_option_name(tok) for tok in options}
+    if "--whole-frame" not in given:
+        options.append("--whole-frame")
+    if "--flight-dir" not in given:
+        options += ["--flight-dir", flight_dir]
+    print(f"Track {track_text} frame {','.join(frames)} ({flight_dir}): AOI {aoi}")
+    return [aoi, name, *options]
 
 
 def _isce3_template_args(ct_list: list[str], rest: list[str], ns) -> None:
@@ -430,6 +491,8 @@ def run() -> None:
     app_name = Path(mapp).name
     isce3 = app_name == ISCE3_APP_NAME
     argv, template_dir = pop_template_dir(raw)
+    if isce3:
+        argv = frame_mode_argv(argv)
     fixed = fix_argv_for_negative_bbox_sn_we(
         list(argv),
         **union_argv_kw(get_create_template_argv_kw(), ISCE3_APP_ARGV_KW if isce3 else MINSAR_APP_ARGV_KW),
