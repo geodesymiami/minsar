@@ -78,6 +78,7 @@ helptext="                                                                      
                           Sentinel-1 without it: existing stack is updated with new dates \n\
    --queue NAME           SLURM queue (sets QUEUENAME. Default:  QUEUENAME from env)\n\
    --single-node          whole run as one job on one node (JOB_SUBMISSION_SCHEME=singleJob_singleNode)\n\
+                          waits for the job; after a timeout it is resubmitted from the step it reached\n\
    --walltime HH:MM[:SS]  walltime of that job (Default: minsarApp_singleNode in job_defaults.cfg)\n\
    --version              print MinSAR and dependency versions (as first argument) \n\
                                                                                  \n\
@@ -118,8 +119,6 @@ if [[ "$1" == "--version" ]]; then
     exec "${MINSAR_HOME}/minsar/scripts/minsar_version.bash"
 fi
 
-minsar_single_node_dispatch minsarApp.bash minsarApp_singleNode "$@"
-
 # AOI + project name: first create templates under $TE, then continue as template mode.
 # Mixed create_template and minsarApp flags are split in minsarapp_aoi_entry.py.
 # Accept AOI as first positional even when it starts with '-' (negative latitude).
@@ -128,6 +127,9 @@ if [[ -n "${1-}" && -n "${2-}" && "$1" != --* && "$1" != *".template" && "$2" !=
   export MINSAR_APP_BASH="${BASH_SOURCE[0]}"
   exec python3 "${SCRIPT_DIR}/../scripts/minsarapp_aoi_entry.py" "$@"
 fi
+
+# after the AOI block: the job file of a --single-node run goes to the project directory, known from the template
+minsar_single_node_dispatch minsarApp.bash minsarApp_singleNode "$@"
 
 cli_command_aoi="${MINSAR_CLI_COMMAND_AOI:-}"
 unset MINSAR_FIRST_ORBIT_TEMPLATE_FILE MINSAR_OPPOSITE_ORBIT_TEMPLATE MINSAR_CLI_COMMAND_AOI

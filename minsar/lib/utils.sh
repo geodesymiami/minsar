@@ -672,10 +672,14 @@ minsar_single_node_dispatch() {
     local submit=(submit_single_node_job.py "$job_name" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
     if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
     if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
-    # minsarApp.bash / minsarIsce3App.bash on a template: job file, .o/.e and the command in the log go to the
+    if [[ "$app" == minsarApp.bash && "${command[1]-}" == *.template ]]; then
+        minsar_single_node_run_workflow "${submit[@]}" -- "${command[@]}"
+        exit $?
+    fi
+    # minsarIsce3App.bash on a template: job file, .o/.e and the command in the log go to the
     # project directory now; the job does not log the command again
     local project_dir=""
-    if [[ "$app" == minsarApp.bash || "$app" == minsarIsce3App.bash ]] && [[ "${command[1]-}" == *.template ]]; then
+    if [[ "$app" == minsarIsce3App.bash ]] && [[ "${command[1]-}" == *.template ]]; then
         project_dir="$SCRATCHDIR/$(basename "${command[1]}" .template)"
         command[1]="$(cd "$(dirname "${command[1]}")" && pwd)/$(basename "${command[1]}")"
         command=(env MINSAR_COMMAND_LOGGED=1 "${command[@]}")
@@ -691,6 +695,41 @@ minsar_single_node_dispatch() {
         printf '%s\n%s * %s\n' "#############################################################################################" "$(date +"%Y%m%d:%H-%M")" "${shown[*]}" >> "$project_log"
     fi
     exit "$return_code"
+}
+
+# minsarApp.bash TEMPLATE --single-node on a login node: job file, .o/.e and the command in the log go to the project
+# directory. run_workflow.bash submits the job and waits; after a timeout it resubmits it from the step it reached
+# (update_single_node_jobfile.py). The job needs neither --single-node (set on a compute node) nor --clean-start (done here).
+# Usage: minsar_single_node_run_workflow SUBMIT_COMMAND ... -- minsarApp.bash TEMPLATE OPTIONS ...
+minsar_single_node_run_workflow() {
+    local submit=()
+    while [[ "$1" != "--" ]]; do submit+=("$1"); shift; done
+    shift
+    local template_file="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+    local project_dir="$SCRATCHDIR/$(basename "$2" .template)"
+    local options=() arg clean_start=0
+    for arg in "${@:3}"; do
+        case "$arg" in
+            --single-node) ;;
+            --clean-start) clean_start=1 ;;
+            *)             options+=("$arg") ;;
+        esac
+    done
+    if [[ "$clean_start" == 1 ]]; then
+        echo "$(date +"%Y%m%d:%H-%M") * Removing existing project directory (--clean-start): $project_dir"
+        rm -rf "$project_dir"
+    fi
+    mkdir -p "$project_dir"
+    cd "$project_dir" || return 1
+    "${submit[@]}" --write-only -- env MINSAR_COMMAND_LOGGED=1 "$1" "$template_file" "${options[@]}" || return 1
+
+    local shown="${MINSAR_CLI_COMMAND_AOI:-}"
+    if [[ -z "$shown" ]]; then
+        local shown_template="${template_file/#${TEMPLATES:-\/nonexistent}/\$TE}"
+        shown="$1 ${shown_template/#${SAMPLESDIR:-\/nonexistent}/\$SAMPLESDIR} ${*:3}"
+    fi
+    printf '%s\n%s * %s\n' "#############################################################################################" "$(date +"%Y%m%d:%H-%M")" "$shown" >> "$project_dir/log"
+    run_workflow.bash --jobfile "$project_dir/${submit[1]}.job"
 }
 
 # True when we should wrap a script-style run as one SLURM .job (HPC login, not already in a job).

@@ -9,17 +9,21 @@ import os
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
+# update_single_node_jobfile.py counts only steps run after this time
+FIRST_SUBMISSION = "# first submission: "
+
 EXAMPLES = """Examples:
-  submit_single_node_job.py minsarApp --walltime-row minsarApp_singleNode --queue pvc -- minsarApp.bash $TE/GalapagosSenD128.template --single-node
+  submit_single_node_job.py minsarApp --walltime-row minsarApp_singleNode --queue pvc --write-only -- minsarApp.bash $TE/GalapagosSenD128.template
   submit_single_node_job.py run_minsar_GalapagosSenD128 --walltime-row minsarApp_singleNode --datasets 2 --dry-run -- run_minsar.bash GalapagosSenD128 GalapagosSenA106
   submit_single_node_job.py minsarIsce3App_qqdGalapagos --walltime-row minsarIsce3App_singleNode --walltime 24:00:00 -- minsarIsce3App.bash $TE/qqdGalapagos.template
 """
 
 
 def create_parser() -> argparse.ArgumentParser:
-    usage = "%(prog)s [-h] NAME --walltime-row ROW [--walltime T] [--datasets N] [--queue QUEUE] [--workdir DIR] [--dry-run] -- COMMAND ..."
+    usage = "%(prog)s [-h] NAME --walltime-row ROW [--walltime T] [--datasets N] [--queue QUEUE] [--workdir DIR] [--write-only] [--dry-run] -- COMMAND ..."
     parser = argparse.ArgumentParser(usage=usage, description="Submit COMMAND as one job on one node.", epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("name", metavar="NAME", help="SLURM job name; the job file is NAME.job in the current directory")
     parser.add_argument("--walltime-row", metavar="ROW", required=True, help="row of job_defaults.cfg with the default walltime")
@@ -27,6 +31,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--datasets", metavar="N", type=int, default=1, help="number of datasets the default walltime is multiplied by (Default: 1)")
     parser.add_argument("--queue", metavar="QUEUE", help="SLURM queue (Default: $QUEUENAME)")
     parser.add_argument("--workdir", metavar="DIR", type=Path, help="directory the job starts in (Default: current directory)")
+    parser.add_argument("--write-only", action="store_true", help="write the job file, do not submit (run_workflow.bash --jobfile submits it)")
     parser.add_argument("--dry-run", action="store_true", help="print the job file, do not submit")
     return parser
 
@@ -101,6 +106,7 @@ def job_text(name: str, command: list[str], queue: str, walltime: str, workdir: 
         f"#SBATCH -e {log_dir}/{name}_%J.e\n"
         f"#SBATCH -p {queue}\n"
         f"#SBATCH -t {walltime}\n"
+        f"{FIRST_SUBMISSION}{int(time.time())}\n"
         f"cd {shlex.quote(str(workdir))}\n"
         f"{shlex.join(command)}\n"
     )
@@ -128,6 +134,9 @@ def main(argv: list[str]) -> int:
         print(f"Would submit {job_file}:\n{text}", end="")
         return 0
     job_file.write_text(text)
+    if args.write_only:
+        print(f"Job file: {job_file}")
+        return 0
     result = subprocess.run(["sbatch", str(job_file)], capture_output=True, text=True)
     print((result.stdout + result.stderr).strip())
     print(f"Job file: {job_file}")

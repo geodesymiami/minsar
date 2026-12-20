@@ -694,8 +694,17 @@ for g in "${globlist[@]}"; do
                     init_queue=$(grep -oP '(?<=#SBATCH -p )[^[:space:]]+' "$file" || true)
                     echo "Job file ${file} timed out with walltime of ${init_walltime}."
 
-                    # Compute a new walltime and (if configured) update queue in the job file
-                    update_walltime_queuename.py "$file" &> /dev/null
+                    if [[ "$(basename "$file")" == "minsarApp.job" ]]; then
+                        # single-node run: start options for the step it reached, walltime within the queue limit
+                        rerun_log_dir="$WORKDIR"
+                        resubmit_pattern="$file"
+                        update_single_node_jobfile.py "$file" || exit 1
+                    else
+                        rerun_log_dir="$RUNFILES_DIR"
+                        resubmit_pattern="$file_pattern"
+                        # Compute a new walltime and (if configured) update queue in the job file
+                        update_walltime_queuename.py "$file" &> /dev/null
+                    fi
                     updated_walltime=$(grep -oP '(?<=#SBATCH -t )[0-9]+:[0-9]+:[0-9]+' "$file")
                     updated_queue=$(grep -oP '(?<=#SBATCH -p )[^[:space:]]+' "$file" || true)
 
@@ -704,7 +713,7 @@ for g in "${globlist[@]}"; do
                     if [[ -n "$init_queue" && -n "$updated_queue" && "$init_queue" != "$updated_queue" ]]; then
                         rerun_line="${rerun_line}   ${init_queue} --> ${updated_queue}"
                     fi
-                    echo "$rerun_line" >> "${RUNFILES_DIR}"/rerun.log
+                    echo "$rerun_line" >> "${rerun_log_dir}"/rerun.log
                     echo "Resubmitting file (${file}) with new walltime of ${updated_walltime}"
                 fi
 
@@ -713,7 +722,8 @@ for g in "${globlist[@]}"; do
 
                 # Resubmit as a new job number
                 #jobnumber=$(submit_jobs.bash $file_pattern --step_name $step_name --step_max_tasks $step_max_tasks --total_max_tasks $SJOBS_TOTAL_MAX_TASKS 2> /dev/null) 
-                jobnumber=$(submit_jobs.bash $file_pattern 2> /dev/null)
+                [[ $state == *"TIMEOUT"* ]] || resubmit_pattern="$file_pattern"
+                jobnumber=$(submit_jobs.bash $resubmit_pattern 2> /dev/null)
                 exit_status="$?"
                 if [[ $exit_status -eq 0 ]]; then
                     jobnumbers+=("$jobnumber")
