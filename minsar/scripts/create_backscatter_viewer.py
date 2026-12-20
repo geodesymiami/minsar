@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import math
 import multiprocessing
 import os
 import sys
 from pathlib import Path
+
+import numpy as np
 
 from minsar.objects.dataset_template import Template
 from minsar.utils import backscatter_utils as bs
@@ -22,7 +25,7 @@ EXAMPLES = """Examples:
   create_backscatter_viewer.py $TE/AppalachiaF70NisarD127.template --db-range 20 60 --outdir backscatter_test
 """
 
-DESCRIPTION = """Writes <project>/backscatter/YYYYMMDD.jpg (multilooked intensity in dB, one gray scale for all dates) and index.html.
+DESCRIPTION = """Writes <project>/backscatter/YYYYMMDD.jpg (multilooked intensity in dB, one gray scale for all dates), mean.jpg and index.html.
 The area is miaplpy.subset.lalo, else mintpy.subset.lalo, else minsar.aoi, else stripmapStack.boundingBox; for NISAR GSLC dolphin.subset.lalo, else minsar.aoi.
 Reads merged/SLC (Sentinel-1, TerraSAR-X, COSMO-SkyMed), merged*/SLC of prep_alos2_slc_for_miaplpy.py (ALOS-2) or data/ (NISAR GSLC)."""
 
@@ -85,31 +88,44 @@ def make_viewer(stack: bs.Stack, snwe, area_source: str, title: str, platform: s
     outdir.mkdir(parents=True, exist_ok=True)
     print(f"{len(readable)} dates, window {window.xsize} x {window.ysize} pixels, looks {x_looks} x {y_looks} (x by y), image {window.xsize // x_looks} x {window.ysize // y_looks}")
 
-    def task(date, limits):
-        return date, stack.files[date], window, y_looks, x_looks, limits, outdir / f"{date}.jpg"
+    tasks = {date: (date, stack.files[date], window, y_looks, x_looks) for date in readable}
+    shape = (window.ysize // y_looks, window.xsize // x_looks)
+    cell = bs.grid_cell(shape)
+    medians, cells = {}, {}
+    db_sum, db_count = np.zeros(shape, dtype=np.float64), np.zeros(shape, dtype=np.int32)
 
-    done = []
+    def finish(date, frame):
+        bs.write_jpeg(frame, *limits, outdir / f"{date}.jpg")
+        valid = np.isfinite(frame)
+        medians[date] = round(float(np.median(frame[valid])), 2) if valid.any() else None
+        cells[date] = bs.block_means(frame, cell)
+        db_sum[valid] += frame[valid]
+        db_count[...] += valid
+
     with multiprocessing.Pool(inps.num_workers) as pool:
         limits = tuple(inps.db_range) if inps.db_range else None
+        sample = []
         if limits is None:
             sample = sorted({readable[round(i * (len(readable) - 1) / max(bs.STRETCH_DATES - 1, 1))] for i in range(bs.STRETCH_DATES)})
-            frames = {date: frame for date, frame, error in pool.imap_unordered(bs.render_frame, [task(date, None) for date in sample]) if frame is not None}
+            frames = {date: frame for date, frame, error in pool.imap_unordered(bs.render_frame, [tasks[date] for date in sample]) if frame is not None}
             if not frames:
                 raise RuntimeError("None of the dates sampled for the gray scale could be read")
             limits = bs.db_range(list(frames.values()))
             for date, frame in frames.items():
-                bs.write_jpeg(frame, *limits, outdir / f"{date}.jpg")
-            done = list(frames)
-        for date, _, error in pool.imap_unordered(bs.render_frame, [task(date, limits) for date in readable if date not in done]):
+                finish(date, frame)
+        for date, frame, error in pool.imap_unordered(bs.render_frame, [tasks[date] for date in readable if date not in sample]):
             if error:
                 print(f"{date} skipped: {error}")
             else:
-                done.append(date)
+                finish(date, frame)
 
-    done.sort()
+    done = sorted(medians)
+    with np.errstate(invalid="ignore"):
+        bs.write_jpeg((db_sum / db_count).astype(np.float32), *limits, outdir / "mean.jpg")
+    stats = {"limits": [round(limits[0], 2), round(limits[1], 2)], "median": [medians[date] for date in done], "cell": cell, "grid": [math.ceil(shape[0] / cell), math.ceil(shape[1] / cell)], "cells": [cells[date] for date in done]}
     looks = f"{x_looks} x {y_looks} looks" + ("" if stack.geocoded else " (range x azimuth), radar coordinates")
     meta = [item for item in (platform, stack.name, f"{len(done)} dates {done[0]} - {done[-1]}", f"{south:g}:{north:g},{west:g}:{east:g} ({area_source})", looks, f"{limits[0]:.1f} to {limits[1]:.1f} dB, uncalibrated") if item]
-    index = bs.write_viewer(outdir, done, title, meta)
+    index = bs.write_viewer(outdir, done, title, meta, (shape[1], shape[0]), stats)
     size_mb = sum((outdir / f"{date}.jpg").stat().st_size for date in done) / 1e6
     print(f"{index}  ({len(done)} frames, {size_mb:.0f} MB, {limits[0]:.1f} to {limits[1]:.1f} dB)")
 

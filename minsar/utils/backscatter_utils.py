@@ -25,6 +25,7 @@ STRIP_SAMPLES = 32_000_000     # complex samples read at once
 STRETCH_DATES = 10
 STRETCH_PERCENTILES = (2, 98)
 JPEG_QUALITY = 85
+GRID_CELLS = 16                # blocks along the longer frame side whose mean dB per date goes into the viewer
 EARTH_RADIUS = 6371000.0
 
 
@@ -228,14 +229,10 @@ def write_jpeg(db: np.ndarray, vmin: float, vmax: float, path: Path) -> None:
 
 
 def render_frame(task):
-    """Worker: (date, frame or None, error or None). The frame is returned without a dB range, else written as JPEG."""
-    date, slc_file, window, y_looks, x_looks, limits, jpeg = task
+    """Worker: (date, dB frame or None, error or None)."""
+    date, slc_file, window, y_looks, x_looks = task
     try:
-        db = intensity_db(slc_file, window, y_looks, x_looks)
-        if limits is None:
-            return date, db, None
-        write_jpeg(db, *limits, jpeg)
-        return date, None, None
+        return date, intensity_db(slc_file, window, y_looks, x_looks), None
     except Exception as exc:  # a date with missing or unreadable data is skipped, not fatal
         return date, None, str(exc).splitlines()[0] if str(exc) else type(exc).__name__
 
@@ -253,6 +250,22 @@ def is_readable(slc_file: Path, window: Window) -> str | None:
     return None
 
 
+def grid_cell(shape: tuple[int, int]) -> int:
+    """Side in pixels of the square cells that divide the longer frame side into GRID_CELLS."""
+    return max(math.ceil(max(shape) / GRID_CELLS), 1)
+
+
+def block_means(db: np.ndarray, cell: int) -> list:
+    """Mean dB of each cell x cell block, row by row, rounded to 0.1; None where a block has no data."""
+    rows, cols = math.ceil(db.shape[0] / cell), math.ceil(db.shape[1] / cell)
+    padded = np.full((rows * cell, cols * cell), np.nan, dtype=np.float32)
+    padded[:db.shape[0], :db.shape[1]] = db
+    blocks = padded.reshape(rows, cell, cols, cell)
+    count = np.isfinite(blocks).sum(axis=(1, 3))
+    means = np.nansum(blocks, axis=(1, 3)) / np.maximum(count, 1)
+    return [round(float(value), 1) if n else None for value, n in zip(means.ravel(), count.ravel())]
+
+
 VIEWER = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -266,22 +279,38 @@ VIEWER = """<!DOCTYPE html>
   h1 { margin: 0; font-size: 18px; font-weight: 600; }
   .meta { margin: 2px 0 8px; color: #9aa2ab; font-size: 13px; overflow-wrap: anywhere; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .controls + .controls { margin-top: 8px; }
   button, select { background: #2b3036; color: inherit; border: 1px solid #454c54; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
   button:hover, select:hover { background: #363c44; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #6cb0ff; outline-offset: 2px; }
+  .group { display: inline-flex; align-items: center; gap: 6px; }
+  .group button { border-radius: 0; margin-left: -1px; padding: 4px 10px; font-size: 13px; }
+  .group button:first-of-type { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .group button:last-of-type { border-radius: 0 6px 6px 0; }
+  .group button[aria-pressed="true"] { background: #2f5f93; border-color: #6cb0ff; }
+  .label, label { color: #9aa2ab; font-size: 13px; }
+  #note { color: #ffd54a; font-size: 13px; font-variant-numeric: tabular-nums; }
   #play { min-width: 76px; }
   #slider { flex: 1 1 220px; min-width: 160px; accent-color: #6cb0ff; }
   #date { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
   #counter { color: #9aa2ab; font-variant-numeric: tabular-nums; min-width: 84px; }
-  label { color: #9aa2ab; }
-  main { padding: 12px 16px; text-align: center; }
+  main { padding: 12px 16px; }
   #stage { position: relative; margin: 0 auto; overflow: hidden; background: #000; cursor: crosshair; touch-action: none; user-select: none; }
-  #frame { position: absolute; max-width: none; }
-  #selection { position: absolute; display: none; border: 1px solid #ffd54a; background: rgba(255, 213, 74, 0.15); pointer-events: none; }
+  #images { position: absolute; inset: 0; }
+  #images img { position: absolute; max-width: none; }
+  #frame { filter: url(#adjust); }
+  #base { filter: url(#adjustBase); opacity: 0.5; display: none; }
+  #selection, #refbox { position: absolute; display: none; pointer-events: none; }
+  #selection { border: 1px solid #ffd54a; background: rgba(255, 213, 74, 0.15); }
+  #refbox { border: 1px dashed #5fe0e6; }
   .keys { color: #6f7780; font-size: 12px; padding: 0 16px 12px; text-align: center; }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="adjust" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="1" intercept="0"/><feFuncG type="linear" slope="1" intercept="0"/><feFuncB type="linear" slope="1" intercept="0"/></feComponentTransfer></filter>
+  <filter id="adjustBase" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="-1" intercept="1"/><feFuncG type="linear" slope="-1" intercept="1"/><feFuncB type="linear" slope="-1" intercept="1"/></feComponentTransfer></filter>
+</svg>
 <header>
   <h1>__TITLE__ backscatter</h1>
   <p class="meta">__META__</p>
@@ -295,23 +324,84 @@ VIEWER = """<!DOCTYPE html>
     <button id="reset" hidden title="back to the full image (Esc or double click)">Full image</button>
     <label>speed <select id="fps"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>20</option></select> fps</label>
   </div>
+  <div class="controls">
+    <span class="group" id="brightness"><span class="label">Brightness</span>
+      <button data-value="measured" aria-pressed="true" title="one gray scale for all dates">As measured</button><button data-value="equalized" aria-pressed="false" title="subtract each date's median">Equalized</button><button data-value="reference" aria-pressed="false" title="subtract each date's level in a rectangle you draw on a stable area">Reference area</button>
+    </span>
+    <span class="group" id="display"><span class="label">Show</span>
+      <button data-value="backscatter" aria-pressed="true">Backscatter</button><button data-value="mean" aria-pressed="false" title="difference from the mean of all dates">Change from mean</button><button data-value="previous" aria-pressed="false" title="difference from the date before">Change from previous</button>
+    </span>
+    <span id="note"></span>
+  </div>
 </header>
-<main><div id="stage"><img id="frame" alt="backscatter" draggable="false"><div id="selection"></div></div></main>
+<main><div id="stage"><div id="images"><img id="frame" alt="backscatter" draggable="false"><img id="base" alt="" draggable="false"></div><div id="refbox"></div><div id="selection"></div></div></main>
 <p class="keys">left / right arrow: step &middot; space: play / pause &middot; Home / End: first / last date &middot; drag a rectangle on the image: zoom &middot; double click or Esc: full image</p>
 <script>
 const DATES = __DATES__;
-const SIZE = __SIZE__;   // frame width, height in pixels
+const SIZE = __SIZE__;     // frame width, height in pixels
+const STATS = __STATS__;   // limits: gray scale in dB; median: dB per date; cell, grid: block size in pixels and [rows, columns]; cells: block means in dB per date
+const RANGE = STATS.limits[1] - STATS.limits[0];
+const CHANGE_DB = 6;       // change that maps to black / white
 const PRELOAD = 20, KEEP = 200;
-const stage = document.getElementById('stage'), selection = document.getElementById('selection'), resetButton = document.getElementById('reset');
-let view = {x: 0, y: 0, w: 1, h: 1};   // displayed part of the frame, as fractions of its width and height
-let drag = null;
-const frame = document.getElementById('frame'), slider = document.getElementById('slider');
-const dateLabel = document.getElementById('date'), counter = document.getElementById('counter');
+const frame = document.getElementById('frame'), base = document.getElementById('base'), images = document.getElementById('images'), slider = document.getElementById('slider');
+const dateLabel = document.getElementById('date'), counter = document.getElementById('counter'), note = document.getElementById('note');
 const playButton = document.getElementById('play'), fps = document.getElementById('fps');
+const stage = document.getElementById('stage'), selection = document.getElementById('selection'), refbox = document.getElementById('refbox'), resetButton = document.getElementById('reset');
 const cache = new Map();
 let index = 0, playing = false, playToken = 0;
+let view = {x: 0, y: 0, w: 1, h: 1};   // displayed part of the frame, as fractions of its width and height
+let drag = null;
+let brightness = 'measured', display = 'backscatter';
+let reference = null, referenceLevels = null, referenceLevel = 0, referenceArmed = false;
 slider.max = DATES.length - 1;
 
+function median(values) {
+  const sorted = values.filter((value) => value !== null).sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+}
+const stackMedian = median(STATS.median);
+
+function setReference(rect) {
+  // level of each date in the rectangle, from the block means; the nearest block when the rectangle holds no block center
+  const rows = STATS.grid[0], cols = STATS.grid[1], picked = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = (c + 0.5) * STATS.cell / SIZE[0], y = (r + 0.5) * STATS.cell / SIZE[1];
+    if (x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h) picked.push(r * cols + c);
+  }
+  if (!picked.length) {
+    const c = Math.min(cols - 1, Math.floor((rect.x + rect.w / 2) * SIZE[0] / STATS.cell)), r = Math.min(rows - 1, Math.floor((rect.y + rect.h / 2) * SIZE[1] / STATS.cell));
+    picked.push(r * cols + c);
+  }
+  reference = rect;
+  referenceLevels = STATS.cells.map((cells) => {
+    const values = picked.map((k) => cells[k]).filter((value) => value !== null);
+    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  });
+  referenceLevel = median(referenceLevels);
+}
+function offsetDb(i) {   // dB subtracted from date i
+  if (brightness === 'equalized') return STATS.median[i] - stackMedian;
+  if (brightness === 'reference' && referenceLevels && referenceLevels[i] !== null) return referenceLevels[i] - referenceLevel;
+  return 0;
+}
+function setFilter(id, slope, intercept) {
+  document.querySelectorAll('#' + id + ' feComponentTransfer > *').forEach((f) => { f.setAttribute('slope', slope); f.setAttribute('intercept', intercept); });
+}
+function render() {
+  // gray is linear in dB, so subtracting dB is a shift in gray; a change image is the frame averaged with
+  // the inverted comparison image (mid gray = no change), stretched so +-CHANGE_DB fills the gray scale
+  const offset = offsetDb(index), change = display !== 'backscatter';
+  setFilter('adjust', 1, -offset / RANGE);
+  images.style.filter = change ? 'contrast(' + (RANGE / CHANGE_DB) + ')' : 'none';
+  base.style.display = change ? 'block' : 'none';
+  if (display === 'mean') { base.src = 'mean.jpg'; setFilter('adjustBase', -1, 1); }
+  if (display === 'previous') { const previous = Math.max(index - 1, 0); base.src = load(previous).src; setFilter('adjustBase', -1, 1 + offsetDb(previous) / RANGE); }
+  const parts = [];
+  if (referenceArmed) parts.push('drag a rectangle on a stable area');
+  else if (brightness !== 'measured') parts.push((offset > 0 ? '\\u2212' : '+') + Math.abs(offset).toFixed(1) + ' dB applied');
+  if (change) parts.push('gray: no change, white: +' + CHANGE_DB + ' dB, black: \\u2212' + CHANGE_DB + ' dB');
+  note.textContent = parts.join(' \\u00b7 ');
+}
 function load(i) {
   if (!cache.has(i)) { const image = new Image(); image.src = DATES[i] + '.jpg'; cache.set(i, image); }
   return cache.get(i);
@@ -320,6 +410,7 @@ function show(i) {
   index = (i + DATES.length) % DATES.length;
   const date = DATES[index];
   frame.src = load(index).src;
+  render();
   dateLabel.textContent = date.slice(0, 4) + '-' + date.slice(4, 6) + '-' + date.slice(6);
   counter.textContent = (index + 1) + ' / ' + DATES.length;
   slider.value = index;
@@ -340,30 +431,32 @@ function advance(token) {
 }
 function step(delta) { setPlaying(false); show(index + delta); }
 
-document.getElementById('prev').onclick = () => step(-1);
-document.getElementById('next').onclick = () => step(1);
-playButton.onclick = () => setPlaying(!playing);
-slider.oninput = () => { setPlaying(false); show(Number(slider.value)); };
-
 function layout() {
-  // the displayed part fills the space under the header; the frame is scaled and shifted behind the stage
-  const main = stage.parentElement;
-  const availableW = main.clientWidth - 32;
+  // the displayed part fills the space under the header; the images are scaled and shifted behind the stage
+  const availableW = stage.parentElement.clientWidth - 32;
   const availableH = Math.max(window.innerHeight - document.querySelector('header').offsetHeight - document.querySelector('.keys').offsetHeight - 40, 200);
   const aspect = (view.w * SIZE[0]) / (view.h * SIZE[1]);
   const stageW = Math.min(availableW, availableH * aspect), stageH = stageW / aspect;
   const imageW = stageW / view.w, imageH = imageW * SIZE[1] / SIZE[0];
   stage.style.width = stageW + 'px'; stage.style.height = stageH + 'px';
-  frame.style.width = imageW + 'px'; frame.style.height = imageH + 'px';
-  frame.style.left = (-view.x * imageW) + 'px'; frame.style.top = (-view.y * imageH) + 'px';
-  frame.style.imageRendering = imageW / SIZE[0] >= 2 ? 'pixelated' : 'auto';
+  for (const image of [frame, base]) {
+    image.style.width = imageW + 'px'; image.style.height = imageH + 'px';
+    image.style.left = (-view.x * imageW) + 'px'; image.style.top = (-view.y * imageH) + 'px';
+    image.style.imageRendering = imageW / SIZE[0] >= 2 ? 'pixelated' : 'auto';
+  }
+  const showReference = brightness === 'reference' && reference;
+  refbox.style.display = showReference ? 'block' : 'none';
+  if (showReference) {
+    refbox.style.left = ((reference.x - view.x) * imageW) + 'px'; refbox.style.top = ((reference.y - view.y) * imageH) + 'px';
+    refbox.style.width = (reference.w * imageW) + 'px'; refbox.style.height = (reference.h * imageH) + 'px';
+  }
   resetButton.hidden = view.w === 1 && view.h === 1;
 }
 function setView(next) { view = next; layout(); }
 function fullImage() { setView({x: 0, y: 0, w: 1, h: 1}); }
 function pointerPosition(event) {
   const box = stage.getBoundingClientRect();
-  return {x: Math.min(Math.max(event.clientX - box.left, 0), box.width), y: Math.min(Math.max(event.clientY - box.top, 0), box.height), box: box};
+  return {x: Math.min(Math.max(event.clientX - box.left, 0), box.width), y: Math.min(Math.max(event.clientY - box.top, 0), box.height)};
 }
 stage.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
@@ -382,12 +475,31 @@ stage.addEventListener('pointerup', () => {
   const rect = drag && drag.rect, box = stage.getBoundingClientRect();
   drag = null; selection.style.display = 'none';
   if (!rect || rect.w < 8 || rect.h < 8) return;   // a click, not a rectangle
-  setView({x: view.x + rect.x / box.width * view.w, y: view.y + rect.y / box.height * view.h, w: rect.w / box.width * view.w, h: rect.h / box.height * view.h});
+  const part = {x: view.x + rect.x / box.width * view.w, y: view.y + rect.y / box.height * view.h, w: rect.w / box.width * view.w, h: rect.h / box.height * view.h};
+  if (referenceArmed) { referenceArmed = false; setReference(part); layout(); render(); }
+  else setView(part);
 });
 stage.addEventListener('pointercancel', () => { drag = null; selection.style.display = 'none'; });
 stage.addEventListener('dblclick', fullImage);
 resetButton.onclick = fullImage;
 window.addEventListener('resize', layout);
+
+function pressOnly(group, button) { group.querySelectorAll('button').forEach((other) => other.setAttribute('aria-pressed', other === button ? 'true' : 'false')); }
+document.getElementById('brightness').addEventListener('click', (event) => {
+  if (event.target.tagName !== 'BUTTON') return;
+  brightness = event.target.dataset.value;
+  referenceArmed = brightness === 'reference';   // each click on Reference area asks for a new rectangle
+  pressOnly(event.currentTarget, event.target); layout(); render();
+});
+document.getElementById('display').addEventListener('click', (event) => {
+  if (event.target.tagName !== 'BUTTON') return;
+  display = event.target.dataset.value;
+  pressOnly(event.currentTarget, event.target); render();
+});
+document.getElementById('prev').onclick = () => step(-1);
+document.getElementById('next').onclick = () => step(1);
+playButton.onclick = () => setPlaying(!playing);
+slider.oninput = () => { setPlaying(false); show(Number(slider.value)); };
 document.addEventListener('keydown', (event) => {
   if (event.target.tagName === 'SELECT' || event.target.tagName === 'INPUT') return;   // these handle their own keys
   if (event.key === 'ArrowLeft') step(-1);
@@ -411,13 +523,13 @@ fromHash();
 """
 
 
-def write_viewer(outdir: Path, dates: list[str], title: str, meta: list[str]) -> Path:
-    """Write index.html: a viewer that plays, steps through and zooms into <date>.jpg in outdir."""
-    from PIL import Image
+def write_viewer(outdir: Path, dates: list[str], title: str, meta: list[str], size: tuple[int, int], stats: dict) -> Path:
+    """Write index.html: a viewer that plays, steps through, zooms into and normalizes <date>.jpg in outdir.
 
-    with Image.open(outdir / f"{dates[0]}.jpg") as image:
-        size = list(image.size)
-    page = VIEWER.replace("__TITLE__", html.escape(title)).replace("__META__", " &middot; ".join(html.escape(item) for item in meta)).replace("__DATES__", json.dumps(dates)).replace("__SIZE__", json.dumps(size))
+    size is the frame (width, height); stats holds limits, median, cell, grid and cells (see the script in the page).
+    """
+    page = VIEWER.replace("__TITLE__", html.escape(title)).replace("__META__", " &middot; ".join(html.escape(item) for item in meta))
+    page = page.replace("__DATES__", json.dumps(dates)).replace("__SIZE__", json.dumps(list(size))).replace("__STATS__", json.dumps(stats, separators=(",", ":")))
     path = outdir / "index.html"
     path.write_text(page)
     return path
