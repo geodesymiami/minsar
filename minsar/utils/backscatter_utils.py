@@ -275,9 +275,9 @@ VIEWER = """<!DOCTYPE html>
   #counter { color: #9aa2ab; font-variant-numeric: tabular-nums; min-width: 84px; }
   label { color: #9aa2ab; }
   main { padding: 12px 16px; text-align: center; }
-  #frame { max-width: 100%; max-height: calc(100vh - 150px); cursor: zoom-in; background: #000; }
-  #frame.full { max-width: none; max-height: none; cursor: zoom-out; }
-  main.full { overflow: auto; text-align: left; }
+  #stage { position: relative; margin: 0 auto; overflow: hidden; background: #000; cursor: crosshair; touch-action: none; user-select: none; }
+  #frame { position: absolute; max-width: none; }
+  #selection { position: absolute; display: none; border: 1px solid #ffd54a; background: rgba(255, 213, 74, 0.15); pointer-events: none; }
   .keys { color: #6f7780; font-size: 12px; padding: 0 16px 12px; text-align: center; }
 </style>
 </head>
@@ -292,14 +292,19 @@ VIEWER = """<!DOCTYPE html>
     <span id="date"></span>
     <span id="counter"></span>
     <input id="slider" type="range" min="0" value="0" aria-label="date">
+    <button id="reset" hidden title="back to the full image (Esc or double click)">Full image</button>
     <label>speed <select id="fps"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>20</option></select> fps</label>
   </div>
 </header>
-<main><img id="frame" alt="backscatter"></main>
-<p class="keys">left / right arrow: step &middot; space: play / pause &middot; Home / End: first / last date &middot; click the image: full size</p>
+<main><div id="stage"><img id="frame" alt="backscatter" draggable="false"><div id="selection"></div></div></main>
+<p class="keys">left / right arrow: step &middot; space: play / pause &middot; Home / End: first / last date &middot; drag a rectangle on the image: zoom &middot; double click or Esc: full image</p>
 <script>
 const DATES = __DATES__;
+const SIZE = __SIZE__;   // frame width, height in pixels
 const PRELOAD = 20, KEEP = 200;
+const stage = document.getElementById('stage'), selection = document.getElementById('selection'), resetButton = document.getElementById('reset');
+let view = {x: 0, y: 0, w: 1, h: 1};   // displayed part of the frame, as fractions of its width and height
+let drag = null;
 const frame = document.getElementById('frame'), slider = document.getElementById('slider');
 const dateLabel = document.getElementById('date'), counter = document.getElementById('counter');
 const playButton = document.getElementById('play'), fps = document.getElementById('fps');
@@ -339,7 +344,50 @@ document.getElementById('prev').onclick = () => step(-1);
 document.getElementById('next').onclick = () => step(1);
 playButton.onclick = () => setPlaying(!playing);
 slider.oninput = () => { setPlaying(false); show(Number(slider.value)); };
-frame.onclick = () => { frame.classList.toggle('full'); frame.parentElement.classList.toggle('full'); };
+
+function layout() {
+  // the displayed part fills the space under the header; the frame is scaled and shifted behind the stage
+  const main = stage.parentElement;
+  const availableW = main.clientWidth - 32;
+  const availableH = Math.max(window.innerHeight - document.querySelector('header').offsetHeight - document.querySelector('.keys').offsetHeight - 40, 200);
+  const aspect = (view.w * SIZE[0]) / (view.h * SIZE[1]);
+  const stageW = Math.min(availableW, availableH * aspect), stageH = stageW / aspect;
+  const imageW = stageW / view.w, imageH = imageW * SIZE[1] / SIZE[0];
+  stage.style.width = stageW + 'px'; stage.style.height = stageH + 'px';
+  frame.style.width = imageW + 'px'; frame.style.height = imageH + 'px';
+  frame.style.left = (-view.x * imageW) + 'px'; frame.style.top = (-view.y * imageH) + 'px';
+  frame.style.imageRendering = imageW / SIZE[0] >= 2 ? 'pixelated' : 'auto';
+  resetButton.hidden = view.w === 1 && view.h === 1;
+}
+function setView(next) { view = next; layout(); }
+function fullImage() { setView({x: 0, y: 0, w: 1, h: 1}); }
+function pointerPosition(event) {
+  const box = stage.getBoundingClientRect();
+  return {x: Math.min(Math.max(event.clientX - box.left, 0), box.width), y: Math.min(Math.max(event.clientY - box.top, 0), box.height), box: box};
+}
+stage.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  drag = {start: pointerPosition(event), rect: null};
+  stage.setPointerCapture(event.pointerId);
+});
+stage.addEventListener('pointermove', (event) => {
+  if (!drag) return;
+  const now = pointerPosition(event), start = drag.start;
+  drag.rect = {x: Math.min(now.x, start.x), y: Math.min(now.y, start.y), w: Math.abs(now.x - start.x), h: Math.abs(now.y - start.y)};
+  selection.style.left = drag.rect.x + 'px'; selection.style.top = drag.rect.y + 'px';
+  selection.style.width = drag.rect.w + 'px'; selection.style.height = drag.rect.h + 'px';
+  selection.style.display = 'block';
+});
+stage.addEventListener('pointerup', () => {
+  const rect = drag && drag.rect, box = stage.getBoundingClientRect();
+  drag = null; selection.style.display = 'none';
+  if (!rect || rect.w < 8 || rect.h < 8) return;   // a click, not a rectangle
+  setView({x: view.x + rect.x / box.width * view.w, y: view.y + rect.y / box.height * view.h, w: rect.w / box.width * view.w, h: rect.h / box.height * view.h});
+});
+stage.addEventListener('pointercancel', () => { drag = null; selection.style.display = 'none'; });
+stage.addEventListener('dblclick', fullImage);
+resetButton.onclick = fullImage;
+window.addEventListener('resize', layout);
 document.addEventListener('keydown', (event) => {
   if (event.target.tagName === 'SELECT' || event.target.tagName === 'INPUT') return;   // these handle their own keys
   if (event.key === 'ArrowLeft') step(-1);
@@ -347,6 +395,7 @@ document.addEventListener('keydown', (event) => {
   else if (event.key === 'Home') step(-index);
   else if (event.key === 'End') step(DATES.length - 1 - index);
   else if (event.key === ' ') setPlaying(!playing);
+  else if (event.key === 'Escape') fullImage();
   else return;
   event.preventDefault();
 });
@@ -354,6 +403,7 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('keyup', (event) => { if (event.key === ' ' && event.target.tagName === 'BUTTON') event.preventDefault(); });
 function fromHash() { const i = DATES.indexOf(location.hash.slice(1)); show(i < 0 ? 0 : i); }
 window.addEventListener('hashchange', () => { if (DATES[index] !== location.hash.slice(1)) fromHash(); });
+layout();
 fromHash();
 </script>
 </body>
@@ -362,8 +412,12 @@ fromHash();
 
 
 def write_viewer(outdir: Path, dates: list[str], title: str, meta: list[str]) -> Path:
-    """Write index.html: a viewer that plays and steps through <date>.jpg in outdir."""
-    page = VIEWER.replace("__TITLE__", html.escape(title)).replace("__META__", " &middot; ".join(html.escape(item) for item in meta)).replace("__DATES__", json.dumps(dates))
+    """Write index.html: a viewer that plays, steps through and zooms into <date>.jpg in outdir."""
+    from PIL import Image
+
+    with Image.open(outdir / f"{dates[0]}.jpg") as image:
+        size = list(image.size)
+    page = VIEWER.replace("__TITLE__", html.escape(title)).replace("__META__", " &middot; ".join(html.escape(item) for item in meta)).replace("__DATES__", json.dumps(dates)).replace("__SIZE__", json.dumps(size))
     path = outdir / "index.html"
     path.write_text(page)
     return path
