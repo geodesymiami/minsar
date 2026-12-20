@@ -28,7 +28,7 @@ straight from disk (file://); served from a web site (GitHub Pages) they load.
 Regions (--region): conus (default), europe, seasia (= southeastasia),
                     hawaii, galapagos, northernandes, centralamerica, alaska,
                     global; all = one page per region except global, plus
-                    index.html in --outdir, one ASF search per region
+                    README.md linking them, in --outdir, one ASF search per region
 
 Examples:
     nisar_heatmap.py                               # continental US, all frames
@@ -531,26 +531,51 @@ def print_longest(gdf):
              .head(25).to_string(index=False))
 
 
-def write_index(outdir, pages, args, vmin):
-    """index.html in outdir linking each region page, with its frame count."""
-    rows = "\n".join(f'<tr><td><a href="{Path(page).name}">{region}</a></td><td>{n}</td><td>{n_col}</td></tr>'
-                     for region, page, n, n_col in pages)
-    html = f"""<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>NISAR {args.product} coverage</title>
-<style>body {{ font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 24px; }}
-td, th {{ padding: 3px 14px 3px 0; text-align: left; }}</style></head>
-<body>
-<h2>NISAR {args.product} coverage</h2>
-<p>Updated {date.today().isoformat()}. Acquisitions since {args.start}. Frames are colored from {vmin} acquisition dates
-(grey: fewer); the threshold rises by one date every {COLOR_STEP_DAYS} days.</p>
-<table><tr><th>Region</th><th>Frames</th><th>Frames with {vmin}+ dates</th></tr>
+def pages_base_url(outdir):
+    """GitHub Pages URL of outdir when it is in a clone of a GitHub repository, else '' (links stay relative)."""
+    import re
+    import subprocess
+    outdir = Path(outdir).resolve()
+    try:
+        top = subprocess.check_output(["git", "-C", str(outdir), "rev-parse", "--show-toplevel"], text=True,
+                                      stderr=subprocess.DEVNULL).strip()
+        remote = subprocess.check_output(["git", "-C", str(outdir), "remote", "get-url", "origin"], text=True,
+                                         stderr=subprocess.DEVNULL).strip()
+    except (subprocess.CalledProcessError, OSError):
+        return ""
+    m = re.search(r"github\.com[:/]([^/]+)/([^/]+?)(\.git)?$", remote)
+    if not m:
+        return ""
+    rel = outdir.relative_to(Path(top).resolve()).as_posix()
+    return f"https://{m.group(1).lower()}.github.io/{m.group(2)}/" + (f"{rel}/" if rel != "." else "")
+
+
+def write_readme(outdir, pages, args, vmin):
+    """README.md in outdir: what the maps show, a table linking each region page, and the update command."""
+    base = pages_base_url(outdir)
+    regions = ", ".join(region for region, *_ in pages)
+    rows = "\n".join(f"| [{region}]({base}{Path(page).name}) | {n} | {n_col} |" for region, page, n, n_col in pages)
+    readme = f"""# NISAR {args.product} coverage
+
+Interactive maps of NISAR {args.product} frames per region, colored by the number of acquisition dates since {args.start}. \
+Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw a box" gives an AOI as S:N,W:E.
+
+| Region | Frames | Frames with {vmin}+ dates |
+|---|---|---|
 {rows}
-</table>
-</body>
-</html>
+
+Frames are colored from {COLOR_FROM_DATES} dates on {COLOR_FROM_DAY}; the threshold rises by one date every {COLOR_STEP_DAYS} days \
+(NISAR repeat cycle), {vmin} today. Frames with fewer dates are grey. A slider in each map moves the threshold.
+
+Regions: {regions}. Each update overwrites the maps.
+
+Update:
+
+```
+nisar_heatmap.py --region all --outdir $MINSAR_HOME/tools/processing_reports/famelung/NISAR_GSLC_COVERAGE
+```
 """
-    (Path(outdir) / "index.html").write_text(html)
+    (Path(outdir) / "README.md").write_text(readme)
 
 
 def main():
@@ -601,8 +626,8 @@ def main():
             write_html(gdf, page, make_title(args, region, gdf, vmin), bbox, vmin)
             pages.append((region, page, len(gdf), int((gdf.n_dates >= vmin).sum())))
             print(f"Wrote {page} ({len(gdf)} frames)", file=sys.stderr)
-        write_index(outdir, pages, args, vmin)
-        print(f"Wrote {outdir / 'index.html'}", file=sys.stderr)
+        write_readme(outdir, pages, args, vmin)
+        print(f"Wrote {outdir / 'README.md'}", file=sys.stderr)
         return
 
     aoi = None
