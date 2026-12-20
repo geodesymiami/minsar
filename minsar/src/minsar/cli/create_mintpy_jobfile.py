@@ -46,6 +46,10 @@ def seed_mintpy_plot(custom_template_file, processing_dir):
     content = Path(custom_template_file).read_text()
     if template_has_explicit_mintpy_plot(content):
         return
+    if read_template_option(content, "mintpy.plot"):
+        # Any value in the custom template overrides the one seeded into smallbaselineApp.cfg.
+        sys.exit(f"ERROR: {custom_template_file}: mintpy.plot must be yes or no, or left out "
+                 "to set it from the download date span")
 
     from mintpy.smallbaselineApp import get_the_latest_default_template_file
     from mintpy.utils import utils as ut
