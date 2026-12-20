@@ -393,6 +393,11 @@ PHASE_LINKING_BLOCK = 2048  # larger blocks re-read less halo of the gzip GSLCs
 PHASE_LINKING_MIN_BLOCK = 256
 PHASE_LINKING_MEMORY_FRACTION = 0.85
 PHASE_LINKING_BLOCK_OVERHEAD_MB = 6000
+# blocks are threads of one process and barely run in parallel: more at once is slower and costs memory
+# (docs/dolphin_phase_linking_parallelism.md); 4 was fastest at strides 6, 1 at strides 1
+PHASE_LINKING_MAX_BLOCKS = 4
+PHASE_LINKING_MAX_BLOCKS_DENSE = 1
+PHASE_LINKING_DENSE_STRIDE_PIXELS = 36  # strides y * x below this: one block at a time
 DOLPHIN_MINISTACK_SIZE = 15
 DOLPHIN_MAX_NUM_COMPRESSED = 10
 
@@ -423,7 +428,8 @@ def frame_phase_linking_workers(
 ) -> tuple[int, int, int, int]:
     """(n_parallel_bursts, threads_per_worker, n_parallel_jobs, block) for one frame on one node.
 
-    Keeps 2048 blocks and runs as many at once as fit in the node memory (at most cpus/4); a smaller block only when one 2048 block does not fit.
+    Keeps 2048 blocks, a smaller block only when one 2048 block does not fit. Blocks at once: at most 4 (1 when
+    strides y * x < 36), fewer when they do not fit in the node memory; the cores are shared among them.
     """
     cpus = max(1, int(cpus_per_node))
     budget_mb = memory_mb * PHASE_LINKING_MEMORY_FRACTION
@@ -431,7 +437,8 @@ def frame_phase_linking_workers(
     while block > PHASE_LINKING_MIN_BLOCK and phase_linking_block_memory_mb(block, strides, half_window, n_slc) > budget_mb:
         block //= 2
     fit = int(budget_mb // phase_linking_block_memory_mb(block, strides, half_window, n_slc))
-    n_parallel = max(1, min(cpus // 4, fit))
+    most = PHASE_LINKING_MAX_BLOCKS_DENSE if strides[0] * strides[1] < PHASE_LINKING_DENSE_STRIDE_PIXELS else PHASE_LINKING_MAX_BLOCKS
+    n_parallel = max(1, min(most, cpus // 4, fit))
     return n_parallel, max(1, cpus // n_parallel), max(1, cpus // 4), block
 
 
@@ -458,7 +465,7 @@ EXAMPLE = """Examples:
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Print dolphin config worker flags for one node. With --memory-mb (one NISAR frame) also the block size, and blocks at once that fit in memory.",
+        description="Print dolphin config worker flags for one node. With --memory-mb (one NISAR frame) also the block size and the blocks at once (at most 4, 1 for strides y * x < 36, fewer if memory is short).",
         epilog=EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

@@ -130,12 +130,12 @@ SLCs in the ministack = ministack size + compressed SLCs of the earlier ministac
 | fine | 6,6 12,12 | 15 GB |
 | coarse | 20,20 12,12 | 7 GB |
 
-**Sizing.** `frame_phase_linking_workers` (`minsar/utils/dolphin_presets.py`) keeps 2048 blocks (fewer halo re-reads of the gzip GSLCs) and runs as many at once as fit in 85% of the node memory, at most cores / 4; only when one 2048 block does not fit does it halve the block. Node cores and memory are those of the job's queue, or of the node itself on a compute node (`NODE_SHARE` applies). The dolphin config gets the result as `--n-parallel-bursts`, `--worker-settings.threads-per-worker` and `--worker-settings.block-shape`; when the GSLCs are not downloaded yet, the `dolphin_wrapped` run file computes them before `dolphin config` (`NISAR_WORKER_FLAGS`). For 30 dates:
+**Sizing.** `frame_phase_linking_workers` (`minsar/utils/dolphin_presets.py`) keeps 2048 blocks (fewer halo re-reads of the gzip GSLCs) and runs at most 4 at once, 1 when strides y x < 36 (vvfine, vfine), fewer when they do not fit in 85% of the node memory; the cores are shared among them. Only when one 2048 block does not fit does it halve the block. More blocks at once are slower, not faster (`dolphin_phase_linking_parallelism.md`). Node cores and memory are those of the job's queue, or of the node itself on a compute node (`NODE_SHARE` applies). The dolphin config gets the result as `--n-parallel-bursts`, `--worker-settings.threads-per-worker` and `--worker-settings.block-shape`; when the GSLCs are not downloaded yet, the `dolphin_wrapped` run file computes them before `dolphin config` (`NISAR_WORKER_FLAGS`). For 30 dates:
 
 | Node | vvfine | fine |
 |---|---|---|
-| pvc (96 cores, 1 TB) | 8 x 2048 (queues.cfg 1,000,000 MB), 9 x 2048 (node 1,031,000 MB) | 24 x 2048 |
-| skx (48 cores, 192 GB) | 1 x 2048 | 10 x 2048 |
+| pvc (96 cores, 1 TB) | 1 x 2048, 96 threads | 4 x 2048, 24 threads |
+| skx (48 cores, 192 GB) | 1 x 2048, 48 threads | 4 x 2048, 12 threads |
 
 `--worker-settings.block-shape Y X` and `--worker-settings.n-parallel-bursts N` on the `minsarIsce3App.bash` command line override the sizing. Speed is another matter: measured on one pvc node, more blocks at once in one process do not speed phase linking up (1 at a time was fastest at vvfine, 4 at fine), and one process per tile was 10-30x faster; see `dolphin_phase_linking_parallelism.md`.
 

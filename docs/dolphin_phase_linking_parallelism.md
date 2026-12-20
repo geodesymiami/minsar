@@ -99,7 +99,7 @@ Not proven. Each block runs `estimate_neighbors` and `run_phase_linking` (JAX) i
 
 ## Consequences
 
-1. **Blocks at once:** in one process the best setting measured is 1 block at a time at vvfine and 4 at fine (coarse not measured). The sizing in `dolphin_presets.py` (as many as fit in 85% of node memory, at most cores / 4) picks the slowest and most memory-hungry setting: 9 at vvfine and 24 at fine on pvc.
+1. **Blocks at once:** in one process the best setting measured is 1 block at a time at vvfine and 4 at fine (coarse not measured). The sizing in `dolphin_presets.py` used to run as many as fit in 85% of node memory (9 at vvfine and 24 at fine on pvc), the slowest and most memory-hungry setting; it now runs at most 4, and 1 when strides y x < 36 (vfine is inferred, not measured).
 2. **Tile processes:** a frame cut into overlapping tiles, one `run_dolphin_wrapped.py` per tile with 1-2 cores each, joined afterwards. Dolphin's burst path (`dolphin_stage_run.py`: `ProcessPoolExecutor` over bursts, then stitching) is the model. Not implemented. Open points: halo and the join without seams, the PS step once per frame, and the process count from node memory (about 3-5 GB per process plus its tile).
 3. **GeoTIFF copies** are not needed for phase linking speed.
 
