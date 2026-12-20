@@ -58,7 +58,7 @@ class TestEffectiveTemplate(unittest.TestCase):
             proc = td / "mintpy"
             MOD.seed_mintpy_plot(str(custom), str(proc))
             text = (proc / "smallbaselineApp.cfg").read_text()
-            self.assertRegex(text, r"(?m)^\s*mintpy\.plot\s*=\s*no\s*$")
+            self.assertRegex(text, r"(?m)^mintpy\.plot\s*=\s*no\s")
 
 
 if __name__ == "__main__":
