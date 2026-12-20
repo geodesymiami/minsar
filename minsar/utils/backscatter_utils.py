@@ -27,6 +27,9 @@ STRETCH_PERCENTILES = (2, 98)
 JPEG_QUALITY = 85
 GRID_CELLS = 16                # blocks along the longer frame side whose mean dB per date goes into the viewer
 EARTH_RADIUS = 6371000.0
+INC_LOCAL_BAND = 2             # ISCE incLocal.rdr: band 2 is the local incidence angle with the DEM slope
+INC_LOCAL_LIMITS = (5.0, 85.0)  # degrees; tan() beyond these exaggerates layover and shadow
+S1_DOWNLOAD_DIRS = ("SLC", "BURST")
 
 
 @dataclass
@@ -50,6 +53,7 @@ class Stack:
     files: dict[str, Path]
     lat_file: Path | None = None
     lon_file: Path | None = None
+    inc_local_file: Path | None = None
     window: Window | None = field(default=None)
 
 
@@ -86,7 +90,8 @@ def _radar_stack(merged_dir: Path) -> Stack:
         raise RuntimeError(f"No SLC in {merged_dir}/SLC")
     if not (lat and lon):
         raise RuntimeError(f"No lat/lon lookup files in {geom}")
-    return Stack(merged_dir.name.removeprefix("merged").lstrip("_"), False, files, lat, lon)
+    inc_local = _first_existing([geom / "incLocal.rdr.full.vrt", geom / "incLocal.rdr.vrt"])
+    return Stack(merged_dir.name.removeprefix("merged").lstrip("_"), False, files, lat, lon, inc_local)
 
 
 def find_stacks(project_dir: Path, options: dict) -> list[Stack]:
@@ -180,35 +185,80 @@ def choose_looks(window: Window, max_size: int) -> tuple[int, int]:
     return y_looks, min(x_looks, window.xsize)
 
 
-def intensity_db(slc_file: Path, window: Window, y_looks: int, x_looks: int) -> np.ndarray:
-    """Multilooked intensity of the window in dB, north up; NaN where there is no data."""
-    from osgeo import gdal
-
-    gdal.UseExceptions()
-    dataset = gdal.Open(str(slc_file))   # kept: the band is invalid once its dataset is released
-    band = dataset.GetRasterBand(1)
-    n_cols, n_rows = window.xsize // x_looks, window.ysize // y_looks
-    if not (n_cols and n_rows):
-        raise ValueError(f"window of {window.xsize} x {window.ysize} pixels is smaller than {x_looks} x {y_looks} looks")
-    power_sum = np.zeros((n_rows, n_cols), dtype=np.float64)
-    count = np.zeros((n_rows, n_cols), dtype=np.int64)
-    strip_rows = max(STRIP_SAMPLES // (n_cols * x_looks * y_looks), 1)
-    for row in range(0, n_rows, strip_rows):
-        rows = min(strip_rows, n_rows - row)
-        slc = band.ReadAsArray(window.xoff, window.yoff + row * y_looks, n_cols * x_looks, rows * y_looks)
-        power = slc.real.astype(np.float32) ** 2 + slc.imag.astype(np.float32) ** 2
-        valid = np.isfinite(power) & (power > 0)
-        power[~valid] = 0
-        power_sum[row:row + rows] = power.reshape(rows, y_looks, n_cols, x_looks).sum(axis=(1, 3), dtype=np.float64)
-        count[row:row + rows] = valid.reshape(rows, y_looks, n_cols, x_looks).sum(axis=(1, 3))
+def _db(power_sum: np.ndarray, count: np.ndarray, window: Window) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore"):
         db = (10 * np.log10(power_sum / count)).astype(np.float32)
-    db[count == 0] = np.nan
+    db[(count == 0) | ~np.isfinite(db)] = np.nan
     if window.flip_ud:
         db = db[::-1]
     if window.flip_lr:
         db = db[:, ::-1]
     return db
+
+
+def intensity_db(slc_file: Path, window: Window, y_looks: int, x_looks: int, inc_local_file: Path | None = None) -> dict[str, np.ndarray]:
+    """Multilooked intensity of the window in dB, north up; NaN where there is no data.
+
+    'intensity' is |slc|^2. With inc_local_file also 'flat': |slc|^2 * tan(local incidence angle), the
+    angle-based approximation of terrain-flattened gamma0, which takes out the brightness of slopes facing the radar.
+    """
+    from osgeo import gdal
+
+    gdal.UseExceptions()
+    dataset = gdal.Open(str(slc_file))   # kept: the band is invalid once its dataset is released
+    band = dataset.GetRasterBand(1)
+    inc_dataset = gdal.Open(str(inc_local_file)) if inc_local_file else None
+    n_cols, n_rows = window.xsize // x_looks, window.ysize // y_looks
+    if not (n_cols and n_rows):
+        raise ValueError(f"window of {window.xsize} x {window.ysize} pixels is smaller than {x_looks} x {y_looks} looks")
+    names = ["intensity", "flat"] if inc_dataset else ["intensity"]
+    power_sum = {name: np.zeros((n_rows, n_cols), dtype=np.float64) for name in names}
+    count = {name: np.zeros((n_rows, n_cols), dtype=np.int64) for name in names}
+    strip_rows = max(STRIP_SAMPLES // (n_cols * x_looks * y_looks), 1)
+    for row in range(0, n_rows, strip_rows):
+        rows = min(strip_rows, n_rows - row)
+        box = (window.xoff, window.yoff + row * y_looks, n_cols * x_looks, rows * y_looks)
+        slc = band.ReadAsArray(*box)
+        power = slc.real.astype(np.float32) ** 2 + slc.imag.astype(np.float32) ** 2
+        valid = np.isfinite(power) & (power > 0)
+        strips = {"intensity": (power, valid)}
+        if inc_dataset:
+            angle = inc_dataset.GetRasterBand(INC_LOCAL_BAND).ReadAsArray(*box).astype(np.float32)
+            flat_valid = valid & np.isfinite(angle) & (angle != 0)
+            strips["flat"] = (power * np.tan(np.radians(np.clip(angle, *INC_LOCAL_LIMITS))), flat_valid)
+        for name, (values, good) in strips.items():
+            values[~good] = 0
+            power_sum[name][row:row + rows] = values.reshape(rows, y_looks, n_cols, x_looks).sum(axis=(1, 3), dtype=np.float64)
+            count[name][row:row + rows] = good.reshape(rows, y_looks, n_cols, x_looks).sum(axis=(1, 3))
+    return {name: _db(power_sum[name], count[name], window) for name in names}
+
+
+def sentinel1_calibration_db(project_dir: Path, dates: list[str]) -> list[float] | None:
+    """Calibration constant of each date in dB (20 log10 of the betaNought table of its SAFE), None unless found for all dates.
+
+    Subtracting it from the intensity in dB gives beta0. It differs between Sentinel-1 satellites.
+    """
+    import zipfile
+
+    def beta_db(product: Path) -> float | None:
+        if product.suffix == ".zip":
+            with zipfile.ZipFile(product) as archive:
+                names = sorted(name for name in archive.namelist() if "/annotation/calibration/calibration-" in name)
+                text = archive.read(names[0]).decode() if names else ""
+        else:
+            files = sorted(product.glob("annotation/calibration/calibration-*.xml"))
+            text = files[0].read_text() if files else ""
+        values = [float(value) for vector in re.findall(r"<betaNought[^>]*>([^<]*)<", text) for value in vector.split()]
+        return round(20 * math.log10(sum(values) / len(values)), 2) if values else None
+
+    constants = []
+    for date in dates:
+        products = [path for name in S1_DOWNLOAD_DIRS for path in sorted((project_dir / name).glob(f"S1*_SLC__*_{date}T*")) if path.suffix in (".SAFE", ".zip")]
+        constant = beta_db(products[0]) if products else None
+        if constant is None:
+            return None
+        constants.append(constant)
+    return constants
 
 
 def db_range(frames: list[np.ndarray]) -> tuple[float, float]:
@@ -229,10 +279,10 @@ def write_jpeg(db: np.ndarray, vmin: float, vmax: float, path: Path) -> None:
 
 
 def render_frame(task):
-    """Worker: (date, dB frame or None, error or None)."""
-    date, slc_file, window, y_looks, x_looks = task
+    """Worker: (date, dB frames by image set or None, error or None)."""
+    date, slc_file, window, y_looks, x_looks, inc_local_file = task
     try:
-        return date, intensity_db(slc_file, window, y_looks, x_looks), None
+        return date, intensity_db(slc_file, window, y_looks, x_looks, inc_local_file), None
     except Exception as exc:  # a date with missing or unreadable data is skipped, not fatal
         return date, None, str(exc).splitlines()[0] if str(exc) else type(exc).__name__
 
@@ -274,6 +324,7 @@ VIEWER = """<!DOCTYPE html>
 <title>__TITLE__ backscatter</title>
 <style>
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: #16181b; color: #e6e8ea; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   header { position: sticky; top: 0; z-index: 1; background: #1e2125; border-bottom: 1px solid #33383e; padding: 10px 16px; }
   h1 { margin: 0; font-size: 18px; font-weight: 600; }
@@ -326,7 +377,10 @@ VIEWER = """<!DOCTYPE html>
   </div>
   <div class="controls">
     <span class="group" id="brightness"><span class="label">Brightness</span>
-      <button data-value="measured" aria-pressed="true" title="one gray scale for all dates">As measured</button><button data-value="equalized" aria-pressed="false" title="subtract each date's median">Equalized</button><button data-value="reference" aria-pressed="false" title="subtract each date's level in a rectangle you draw on a stable area">Reference area</button>
+      <button data-value="measured" aria-pressed="true" title="one gray scale for all dates">As measured</button><button data-value="calibrated" id="calibrated" aria-pressed="false" title="subtract each date's calibration constant (beta0); it differs between satellites">Calibrated</button><button data-value="equalized" aria-pressed="false" title="subtract each date's median">Equalized</button><button data-value="reference" aria-pressed="false" title="subtract each date's level in a rectangle you draw on a stable area">Reference area</button>
+    </span>
+    <span class="group" id="imageset" hidden><span class="label">Image</span>
+      <button data-value="intensity" aria-pressed="true">Intensity</button><button data-value="flat" aria-pressed="false" title="intensity x tan(local incidence angle): slopes facing the radar are no longer bright">Terrain-flattened</button>
     </span>
     <span class="group" id="display"><span class="label">Show</span>
       <button data-value="backscatter" aria-pressed="true">Backscatter</button><button data-value="mean" aria-pressed="false" title="difference from the mean of all dates">Change from mean</button><button data-value="previous" aria-pressed="false" title="difference from the date before">Change from previous</button>
@@ -339,8 +393,11 @@ VIEWER = """<!DOCTYPE html>
 <script>
 const DATES = __DATES__;
 const SIZE = __SIZE__;     // frame width, height in pixels
-const STATS = __STATS__;   // limits: gray scale in dB; median: dB per date; cell, grid: block size in pixels and [rows, columns]; cells: block means in dB per date
-const RANGE = STATS.limits[1] - STATS.limits[0];
+// cell, grid: block size in pixels and [rows, columns]; calibration: dB per date or null;
+// sets: per image set its directory, gray scale limits in dB, median dB per date and block means in dB per date
+const STATS = __STATS__;
+let imageSet = STATS.sets.intensity, RANGE = 1, stackMedian = 0;
+const calibrationMedian = STATS.calibration ? median(STATS.calibration) : 0;
 const CHANGE_DB = 6;       // change that maps to black / white
 const PRELOAD = 20, KEEP = 200;
 const frame = document.getElementById('frame'), base = document.getElementById('base'), images = document.getElementById('images'), slider = document.getElementById('slider');
@@ -359,7 +416,13 @@ function median(values) {
   const sorted = values.filter((value) => value !== null).sort((a, b) => a - b);
   return sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
 }
-const stackMedian = median(STATS.median);
+function useSet(name) {
+  imageSet = STATS.sets[name];
+  RANGE = imageSet.limits[1] - imageSet.limits[0];
+  stackMedian = median(imageSet.median);
+  cache.clear();
+  if (reference) setReference(reference);
+}
 
 function setReference(rect) {
   // level of each date in the rectangle, from the block means; the nearest block when the rectangle holds no block center
@@ -373,14 +436,15 @@ function setReference(rect) {
     picked.push(r * cols + c);
   }
   reference = rect;
-  referenceLevels = STATS.cells.map((cells) => {
+  referenceLevels = imageSet.cells.map((cells) => {
     const values = picked.map((k) => cells[k]).filter((value) => value !== null);
     return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   });
   referenceLevel = median(referenceLevels);
 }
 function offsetDb(i) {   // dB subtracted from date i
-  if (brightness === 'equalized') return STATS.median[i] - stackMedian;
+  if (brightness === 'calibrated') return STATS.calibration[i] - calibrationMedian;
+  if (brightness === 'equalized') return imageSet.median[i] - stackMedian;
   if (brightness === 'reference' && referenceLevels && referenceLevels[i] !== null) return referenceLevels[i] - referenceLevel;
   return 0;
 }
@@ -394,7 +458,7 @@ function render() {
   setFilter('adjust', 1, -offset / RANGE);
   images.style.filter = change ? 'contrast(' + (RANGE / CHANGE_DB) + ')' : 'none';
   base.style.display = change ? 'block' : 'none';
-  if (display === 'mean') { base.src = 'mean.jpg'; setFilter('adjustBase', -1, 1); }
+  if (display === 'mean') { base.src = imageSet.dir + 'mean.jpg'; setFilter('adjustBase', -1, 1); }
   if (display === 'previous') { const previous = Math.max(index - 1, 0); base.src = load(previous).src; setFilter('adjustBase', -1, 1 + offsetDb(previous) / RANGE); }
   const parts = [];
   if (referenceArmed) parts.push('drag a rectangle on a stable area');
@@ -403,7 +467,7 @@ function render() {
   note.textContent = parts.join(' \\u00b7 ');
 }
 function load(i) {
-  if (!cache.has(i)) { const image = new Image(); image.src = DATES[i] + '.jpg'; cache.set(i, image); }
+  if (!cache.has(i)) { const image = new Image(); image.src = imageSet.dir + DATES[i] + '.jpg'; cache.set(i, image); }
   return cache.get(i);
 }
 function show(i) {
@@ -491,6 +555,11 @@ document.getElementById('brightness').addEventListener('click', (event) => {
   referenceArmed = brightness === 'reference';   // each click on Reference area asks for a new rectangle
   pressOnly(event.currentTarget, event.target); layout(); render();
 });
+document.getElementById('imageset').addEventListener('click', (event) => {
+  if (event.target.tagName !== 'BUTTON') return;
+  useSet(event.target.dataset.value);
+  pressOnly(event.currentTarget, event.target); show(index);
+});
 document.getElementById('display').addEventListener('click', (event) => {
   if (event.target.tagName !== 'BUTTON') return;
   display = event.target.dataset.value;
@@ -515,6 +584,9 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('keyup', (event) => { if (event.key === ' ' && event.target.tagName === 'BUTTON') event.preventDefault(); });
 function fromHash() { const i = DATES.indexOf(location.hash.slice(1)); show(i < 0 ? 0 : i); }
 window.addEventListener('hashchange', () => { if (DATES[index] !== location.hash.slice(1)) fromHash(); });
+document.getElementById('calibrated').hidden = !STATS.calibration;
+document.getElementById('imageset').hidden = !STATS.sets.flat;
+useSet('intensity');
 layout();
 fromHash();
 </script>
@@ -526,7 +598,7 @@ fromHash();
 def write_viewer(outdir: Path, dates: list[str], title: str, meta: list[str], size: tuple[int, int], stats: dict) -> Path:
     """Write index.html: a viewer that plays, steps through, zooms into and normalizes <date>.jpg in outdir.
 
-    size is the frame (width, height); stats holds limits, median, cell, grid and cells (see the script in the page).
+    size is the frame (width, height); stats holds cell, grid, calibration and sets (see the script in the page).
     """
     page = VIEWER.replace("__TITLE__", html.escape(title)).replace("__META__", " &middot; ".join(html.escape(item) for item in meta))
     page = page.replace("__DATES__", json.dumps(dates)).replace("__SIZE__", json.dumps(list(size))).replace("__STATS__", json.dumps(stats, separators=(",", ":")))

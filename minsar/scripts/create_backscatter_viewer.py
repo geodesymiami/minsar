@@ -25,7 +25,8 @@ EXAMPLES = """Examples:
   create_backscatter_viewer.py $TE/AppalachiaF70NisarD127.template --db-range 20 60 --outdir backscatter_test
 """
 
-DESCRIPTION = """Writes <project>/backscatter/YYYYMMDD.jpg (multilooked intensity in dB, one gray scale for all dates), mean.jpg and index.html.
+DESCRIPTION = """Writes <project>/backscatter/YYYYMMDD.jpg (multilooked intensity in dB, one gray scale for all dates), mean.jpg and index.html,
+and flat/ with the same images terrain-flattened when the stack has a local incidence angle file.
 The area is miaplpy.subset.lalo, else mintpy.subset.lalo, else minsar.aoi, else stripmapStack.boundingBox; for NISAR GSLC dolphin.subset.lalo, else minsar.aoi.
 Reads merged/SLC (Sentinel-1, TerraSAR-X, COSMO-SkyMed), merged*/SLC of prep_alos2_slc_for_miaplpy.py (ALOS-2) or data/ (NISAR GSLC)."""
 
@@ -37,7 +38,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--start-date", metavar="YYYYMMDD", help="first date")
     parser.add_argument("--end-date", metavar="YYYYMMDD", help="last date")
     parser.add_argument("--max-size", metavar="PIXELS", type=int, default=1200, help="longest image side (default: %(default)s)")
-    parser.add_argument("--db-range", metavar=("MIN", "MAX"), nargs=2, type=float, help="gray scale limits in dB (default: 2-98 percentile of 10 dates)")
+    parser.add_argument("--db-range", metavar=("MIN", "MAX"), nargs=2, type=float, help="gray scale limits in dB of the intensity images (default: 2-98 percentile of 10 dates)")
     parser.add_argument("--project-dir", metavar="DIR", type=Path, help="project directory (default: $SCRATCHDIR/<template name>)")
     parser.add_argument("--outdir", metavar="DIR", type=Path, help="output directory (default: <project>/backscatter)")
     parser.add_argument("--num-workers", metavar="N", type=int, default=4, help="dates processed in parallel (default: %(default)s)")
@@ -65,7 +66,7 @@ def platform_label(options: dict) -> str:
     return ""
 
 
-def make_viewer(stack: bs.Stack, snwe, area_source: str, title: str, platform: str, outdir: Path, inps) -> None:
+def make_viewer(stack: bs.Stack, snwe, area_source: str, title: str, platform: str, project_dir: Path, outdir: Path, inps) -> None:
     """Write the frames and index.html of one stack."""
     south, north, west, east = snwe
     if stack.geocoded:
@@ -85,49 +86,64 @@ def make_viewer(stack: bs.Stack, snwe, area_source: str, title: str, platform: s
     if not readable:
         raise RuntimeError(f"No readable SLC from {inps.start_date or 'the first date'} to {inps.end_date or 'the last date'}")
 
-    outdir.mkdir(parents=True, exist_ok=True)
-    print(f"{len(readable)} dates, window {window.xsize} x {window.ysize} pixels, looks {x_looks} x {y_looks} (x by y), image {window.xsize // x_looks} x {window.ysize // y_looks}")
+    inc_local_file = stack.inc_local_file
+    if inc_local_file and bs.is_readable(inc_local_file, window):
+        inc_local_file = None
+    # image sets: name -> subdirectory of outdir
+    subdirs = {"intensity": "", "flat": "flat/"} if inc_local_file else {"intensity": ""}
+    for subdir in subdirs.values():
+        (outdir / subdir).mkdir(parents=True, exist_ok=True)
+    print(f"{len(readable)} dates, window {window.xsize} x {window.ysize} pixels, looks {x_looks} x {y_looks} (x by y), image {window.xsize // x_looks} x {window.ysize // y_looks}" + ("" if inc_local_file or stack.geocoded else ", no local incidence angle: no terrain-flattened set"))
 
-    tasks = {date: (date, stack.files[date], window, y_looks, x_looks) for date in readable}
+    tasks = {date: (date, stack.files[date], window, y_looks, x_looks, inc_local_file) for date in readable}
     shape = (window.ysize // y_looks, window.xsize // x_looks)
     cell = bs.grid_cell(shape)
-    medians, cells = {}, {}
-    db_sum, db_count = np.zeros(shape, dtype=np.float64), np.zeros(shape, dtype=np.int32)
+    limits = {}
+    medians, cells = {name: {} for name in subdirs}, {name: {} for name in subdirs}
+    db_sum, db_count = {name: np.zeros(shape, dtype=np.float64) for name in subdirs}, {name: np.zeros(shape, dtype=np.int32) for name in subdirs}
 
-    def finish(date, frame):
-        bs.write_jpeg(frame, *limits, outdir / f"{date}.jpg")
-        valid = np.isfinite(frame)
-        medians[date] = round(float(np.median(frame[valid])), 2) if valid.any() else None
-        cells[date] = bs.block_means(frame, cell)
-        db_sum[valid] += frame[valid]
-        db_count[...] += valid
+    def finish(date, frames):
+        for name, subdir in subdirs.items():
+            frame = frames[name]
+            bs.write_jpeg(frame, *limits[name], outdir / subdir / f"{date}.jpg")
+            valid = np.isfinite(frame)
+            medians[name][date] = round(float(np.median(frame[valid])), 2) if valid.any() else None
+            cells[name][date] = bs.block_means(frame, cell)
+            db_sum[name][valid] += frame[valid]
+            db_count[name] += valid
 
     with multiprocessing.Pool(inps.num_workers) as pool:
-        limits = tuple(inps.db_range) if inps.db_range else None
-        sample = []
-        if limits is None:
-            sample = sorted({readable[round(i * (len(readable) - 1) / max(bs.STRETCH_DATES - 1, 1))] for i in range(bs.STRETCH_DATES)})
-            frames = {date: frame for date, frame, error in pool.imap_unordered(bs.render_frame, [tasks[date] for date in sample]) if frame is not None}
-            if not frames:
-                raise RuntimeError("None of the dates sampled for the gray scale could be read")
-            limits = bs.db_range(list(frames.values()))
-            for date, frame in frames.items():
-                finish(date, frame)
-        for date, frame, error in pool.imap_unordered(bs.render_frame, [tasks[date] for date in readable if date not in sample]):
+        sample = sorted({readable[round(i * (len(readable) - 1) / max(bs.STRETCH_DATES - 1, 1))] for i in range(bs.STRETCH_DATES)})
+        sampled = {date: frames for date, frames, error in pool.imap_unordered(bs.render_frame, [tasks[date] for date in sample]) if frames is not None}
+        if not sampled:
+            raise RuntimeError("None of the dates sampled for the gray scale could be read")
+        for name in subdirs:
+            limits[name] = bs.db_range([frames[name] for frames in sampled.values()])
+        if inps.db_range:
+            limits["intensity"] = tuple(inps.db_range)
+        for date, frames in sampled.items():
+            finish(date, frames)
+        for date, frames, error in pool.imap_unordered(bs.render_frame, [tasks[date] for date in readable if date not in sample]):
             if error:
                 print(f"{date} skipped: {error}")
             else:
-                finish(date, frame)
+                finish(date, frames)
 
-    done = sorted(medians)
-    with np.errstate(invalid="ignore"):
-        bs.write_jpeg((db_sum / db_count).astype(np.float32), *limits, outdir / "mean.jpg")
-    stats = {"limits": [round(limits[0], 2), round(limits[1], 2)], "median": [medians[date] for date in done], "cell": cell, "grid": [math.ceil(shape[0] / cell), math.ceil(shape[1] / cell)], "cells": [cells[date] for date in done]}
+    done = sorted(medians["intensity"])
+    sets = {}
+    for name, subdir in subdirs.items():
+        with np.errstate(invalid="ignore"):
+            bs.write_jpeg((db_sum[name] / db_count[name]).astype(np.float32), *limits[name], outdir / subdir / "mean.jpg")
+        sets[name] = {"dir": subdir, "limits": [round(limits[name][0], 2), round(limits[name][1], 2)], "median": [medians[name][date] for date in done], "cells": [cells[name][date] for date in done]}
+    calibration = None if stack.geocoded else bs.sentinel1_calibration_db(project_dir, done)
+    stats = {"cell": cell, "grid": [math.ceil(shape[0] / cell), math.ceil(shape[1] / cell)], "calibration": calibration, "sets": sets}
+
     looks = f"{x_looks} x {y_looks} looks" + ("" if stack.geocoded else " (range x azimuth), radar coordinates")
-    meta = [item for item in (platform, stack.name, f"{len(done)} dates {done[0]} - {done[-1]}", f"{south:g}:{north:g},{west:g}:{east:g} ({area_source})", looks, f"{limits[0]:.1f} to {limits[1]:.1f} dB, uncalibrated") if item]
+    gray = f"gray scale {limits['intensity'][0]:.1f} to {limits['intensity'][1]:.1f} dB" + (f", terrain-flattened {limits['flat'][0]:.1f} to {limits['flat'][1]:.1f} dB" if "flat" in limits else "")
+    meta = [item for item in (platform, stack.name, f"{len(done)} dates {done[0]} - {done[-1]}", f"{south:g}:{north:g},{west:g}:{east:g} ({area_source})", looks, gray) if item]
     index = bs.write_viewer(outdir, done, title, meta, (shape[1], shape[0]), stats)
-    size_mb = sum((outdir / f"{date}.jpg").stat().st_size for date in done) / 1e6
-    print(f"{index}  ({len(done)} frames, {size_mb:.0f} MB, {limits[0]:.1f} to {limits[1]:.1f} dB)")
+    size_mb = sum((outdir / subdir / f"{date}.jpg").stat().st_size for date in done for subdir in subdirs.values()) / 1e6
+    print(f"{index}  ({len(done)} dates, {len(subdirs)} image set{'s' if len(subdirs) > 1 else ''}, {size_mb:.0f} MB" + (", calibration constants found" if calibration else "") + ")")
 
 
 def main(iargs: list[str] | None = None) -> int:
@@ -148,7 +164,7 @@ def main(iargs: list[str] | None = None) -> int:
         outdir = (inps.outdir or project_dir / "backscatter").absolute()
         for stack in stacks:
             stack_outdir = outdir.with_name(f"{outdir.name}_{stack.name}") if stack.name else outdir
-            make_viewer(stack, snwe, area_source, title, platform_label(options), stack_outdir, inps)
+            make_viewer(stack, snwe, area_source, title, platform_label(options), project_dir, stack_outdir, inps)
     except (RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
