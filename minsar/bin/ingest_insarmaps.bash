@@ -30,7 +30,7 @@ Examples:
     $SCRIPT_NAME mintpy --json_mbtiles2insarmaps
     $SCRIPT_NAME mintpy --dataset geo --suffix thermal --insarmapshost \$INSARMAPSHOST2 --quiet-summary
     $SCRIPT_NAME mintpy --mask-thresh 0.85 --overwrite
-    $SCRIPT_NAME miaplpy_10_25-7_201502-202505/network_delaunay_4 --subset-lalo 39.82:40.18,-122.882:-122.48 --dataset geo
+    $SCRIPT_NAME miaplpy_10-25-7_201502-202505/network_delaunay_4 --subset-lalo 39.82:40.18,-122.882:-122.48 --dataset geo
     $SCRIPT_NAME timeseries/S1_….he5 -m tc+sim --vmin 0.7 --vmin-sim 0.5
 
   Options:

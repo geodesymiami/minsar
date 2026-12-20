@@ -968,12 +968,12 @@ awk -F= -v key="$2" '{k=$1; gsub(/[ \t]/,"",k)} k==key {v=$2; gsub(/[ \t]/,"",v)
 }
 ###########################################
 function get_miaplpy_params_str() {
-# <ministackSize>_<azimuthWindow>-<rangeWindow> for the MiaplPy directory name; auto or unset gives the default of miaplpyApp_auto.cfg.
+# <ministackSize>-<azimuthWindow>-<rangeWindow> for the MiaplPy directory name; auto or unset gives the default of miaplpyApp_auto.cfg.
 local ministack="${template[miaplpy.inversion.ministackSize]:-auto}"
 if [[ "$ministack" == "auto" || "$ministack" == "None" ]]; then
     ministack=$(cfg_value "${MINSAR_HOME}/additions/miaplpy/miaplpyApp_auto.cfg" "miaplpy.inversion.ministackSize")
 fi
-echo "${ministack}_$(get_miaplpy_window_str)"
+echo "${ministack}-$(get_miaplpy_window_str)"
 }
 ###########################################
 function get_miaplpy_window_str() {

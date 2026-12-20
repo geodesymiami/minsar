@@ -28,13 +28,13 @@ or network date limits do not change either directory's `date_str`.
 | Template addition            | MiaplPy directory            | MintPy directory            | Date behavior                                                     |
 | ---------------------------- | ---------------------------- | --------------------------- | ----------------------------------------------------------------- |
 | Empty or `auto`              | `miaplpy_7-24`               | `mintpy_3-9`                | No date text, although `date_str` is still calculated internally. |
-| `date`                       | `miaplpy_10_7-24_202005-202610`      | `mintpy_3-9_202005-202610`      | Appends the first/last eligible SLC months.                       |
-| Custom value, such as `Big1` | `miaplpy_10_7-24_Big1_202005-202610` | `mintpy_3-9_Big1_202005-202610` | The date portion remains the first/last eligible SLC months.      |
+| `date`                       | `miaplpy_10-7-24_202005-202610`      | `mintpy_3-9_202005-202610`      | Appends the first/last eligible SLC months.                       |
+| Custom value, such as `Big1` | `miaplpy_10-7-24_Big1_202005-202610` | `mintpy_3-9_Big1_202005-202610` | The date portion remains the first/last eligible SLC months.      |
 
 
 The MintPy directory carries the ISCE looks as `<azimuthLooks>-<rangeLooks>` right after `mintpy_`
 (`3-9` above; `get_looks_str()`), because MintPy results depend on them. The MiaplPy directory carries the ministack
-size and the SHP window as `<ministackSize>_<azimuthWindow>-<rangeWindow>` right after `miaplpy_` (`10_7-24` above;
+size and the SHP window as `<ministackSize>-<azimuthWindow>-<rangeWindow>` right after `miaplpy_` (`10-7-24` above;
 `get_miaplpy_params_str()`). The HE5 name carries the same string after `miaplpy_`.
 
 The controlling keys are `minsar.miaplpyDir.addition` and
@@ -51,8 +51,8 @@ when later acquisitions are rejected or when the HE5 export becomes stale.
 
 | Date text                        | Example                                     | Inferred from                                                                                                                     | Meaning                                                                                                                                    |
 | -------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Input MiaplPy directory          | `miaplpy_10_7-24_202005-202610`                     | First and last `merged/SLC/YYYYMMDD` directories that pass `miaplpy.load.startDate` / `miaplpy.load.endDate`, reduced to `YYYYMM` | Source-stack label. It is not recalculated from the final MiaplPy time series or interferogram network.                                    |
-| Input LOS HE5 date portion       | `miaplpy_10_7-24_20200515-XXXXXXXX`                 | First and last dates in that HE5; recent last dates may become `XXXXXXXX` when update mode is enabled                             | Actual range stored in one selected LOS product. Read the internal date dataset to recover an `XXXXXXXX` date.                             |
+| Input MiaplPy directory          | `miaplpy_10-7-24_202005-202610`                     | First and last `merged/SLC/YYYYMMDD` directories that pass `miaplpy.load.startDate` / `miaplpy.load.endDate`, reduced to `YYYYMM` | Source-stack label. It is not recalculated from the final MiaplPy time series or interferogram network.                                    |
+| Input LOS HE5 date portion       | `miaplpy_10-7-24_20200515-XXXXXXXX`                 | First and last dates in that HE5; recent last dates may become `XXXXXXXX` when update mode is enabled                             | Actual range stored in one selected LOS product. Read the internal date dataset to recover an `XXXXXXXX` date.                             |
 | Requested window                 | `--start-date 20200601 --end-date 20240720` | Command line                                                                                                                      | Inclusive bounds applied separately to both LOS date lists before ascending/descending pairing. The bounds need not be acquisition dates.  |
 | Actual decomposition range       | `20200617-20240714`                         | Minimum and maximum dates from the first member of the matched ascending/descending pairs                                         | Dates encoded in horizontal/vertical HE5 filenames and stored in their date datasets. These are actual acquisitions, not requested bounds. |
 | Horz/vert product directory date | `202005-202610`                             | The input `mintpy*` / `miaplpy*` directory having the longer date-label span; ties use the first input                            | Source-product label. `--start-date`, `--end-date`, and actual matched dates do not currently affect its date portion.                     |
@@ -65,7 +65,7 @@ resulting intervals are combined; they are not intersected.
 ## Tambora example
 
 The requested window is `20200601–20240720`. The input processing directories
-are `miaplpy_10_7-24_202005-202605` for A83 and `miaplpy_10_7-24_202005-202610` for D134.
+are `miaplpy_10-7-24_202005-202605` for A83 and `miaplpy_10-7-24_202005-202610` for D134.
 
 The script selects the newest `network_*` directory by modification time when
 the supplied MiaplPy path does not end in `network_*`. For these inputs, it
@@ -82,11 +82,11 @@ selects `network_delaunay_4` and an HE5 in each network directory.
 
 With the current files and default `--intervals 2`, 85 pairs are found. They
 have a three-day A83-to-D134 shift. The product directory date portion remains
-`miaplpy_10_7-24_202005-202610`, while the horizontal and vertical basenames contain:
+`miaplpy_10-7-24_202005-202610`, while the horizontal and vertical basenames contain:
 
 ```text
-vertical date portion:   miaplpy_10_7-24_20200617-20240714
-horizontal date portion: miaplpy_10_7-24_20200617-20240714
+vertical date portion:   miaplpy_10-7-24_20200617-20240714
+horizontal date portion: miaplpy_10-7-24_20200617-20240714
 ```
 
 The first output date comes from the first input after any automatic input
