@@ -27,7 +27,7 @@ straight from disk (file://); served from a web site (GitHub Pages) they load.
 Regions (--region): conus (default), europe, seasia (= southeastasia),
                     hawaii, galapagos, northernandes, centralamerica, alaska,
                     global; all = one page per region except global, plus
-                    index.html in --outdir, from one global search
+                    index.html in --outdir, one ASF search per region
 
 Examples:
     nisar_heatmap.py                               # continental US, all frames
@@ -555,19 +555,18 @@ def main():
     print(f"Coloring frames from {vmin} dates", file=sys.stderr)
 
     if args.region == "all":
-        args.bbox = None
-        results = search_asf(args, None)
-        if not results:
-            sys.exit("No products found. Check --product spelling or loosen the filters.")
-        gdf_all = aggregate(results)
-        gdf_all = gdf_all[gdf_all.geometry.bounds.eval("maxx - minx") < 180]   # drop antimeridian-wrapped footprints
         outdir = Path(args.outdir)
         outdir.mkdir(parents=True, exist_ok=True)
         pages = []
         for region in sorted(set(REGIONS) - NOT_IN_ALL):
             bbox = REGIONS[region]
-            gdf = frames_in(gdf_all, box(*bbox) if bbox else None, args.min_dates)
-            if gdf.empty:
+            args.region, args.bbox = region, bbox
+            results = search_asf(args, None)
+            gdf = aggregate(results) if results else None
+            if gdf is not None:
+                gdf = gdf[gdf.geometry.bounds.eval("maxx - minx") < 180]   # drop antimeridian-wrapped footprints
+                gdf = frames_in(gdf, box(*bbox), args.min_dates)
+            if gdf is None or gdf.empty:
                 print(f"{region}: no frames", file=sys.stderr)
                 continue
             page = outdir / f"nisar_{args.product.lower()}_{region}.html"
@@ -576,7 +575,6 @@ def main():
             print(f"Wrote {page} ({len(gdf)} frames)", file=sys.stderr)
         write_index(outdir, pages, args, vmin)
         print(f"Wrote {outdir / 'index.html'}", file=sys.stderr)
-        print_longest(gdf_all)
         return
 
     aoi = None
