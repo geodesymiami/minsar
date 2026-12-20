@@ -64,12 +64,14 @@ def build_job_commands(template_file, processing_dir):
     """Build shell command lines for the smallbaseline_wrapper job body."""
     command = []
     command.append(f"check_timeseries_file.bash --dir {processing_dir}")
-    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --dostep load_data || exit 1")
-    command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 || exit 1")
-    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir}")
+    # Trailing && chains to the last line so the job ends with the first failure's status;
+    # unlike `|| exit 1`, a pasted line does not close an interactive shell.
+    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --dostep load_data &&")
+    command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 &&")
+    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} &&")
     # Script reads mintpy.plot from smallbaselineApp.cfg and skips when full plotting is on.
     command.append(
-        f"plot_mintpy_summary_pngs.py --dir {processing_dir} -t smallbaselineApp.cfg"
+        f"plot_mintpy_summary_pngs.py --dir {processing_dir} -t smallbaselineApp.cfg &&"
     )
     command.append(f"create_html.py {processing_dir}/pic")
     return command
