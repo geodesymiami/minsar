@@ -4,7 +4,8 @@
 The step the run reached is read from the *.node_log files of the local runner (run_workflow.bash) in the directory of
 the job file (the project directory). The start options of the command are replaced, and the walltime is multiplied by
 rerun_walltime_factor of the minsarApp_singleNode row of job_defaults.cfg, never above MAX_WALLTIME of the queue.
-Exit status 1: the job should not be resubmitted.
+A run that timed out twice at the same step with a walltime that cannot grow is not resubmitted, unless it is at MiaplPy
+phase linking and more patches finished than at the previous resubmission. Exit status 1: the job should not be resubmitted.
 """
 from __future__ import annotations
 
@@ -28,11 +29,13 @@ WALLTIME_ROW = "minsarApp_singleNode"
 MAX_RESUBMISSIONS = 5
 RESUBMISSIONS = "# resubmissions: "
 RESUMED_WITH = "# resumed with: "
+PROGRESS = "# phase-linking patches done: "
 APP = "minsarApp.bash"
 START_OPTIONS_WITH_VALUE = ("--start", "--isce-start", "--miaplpy-start", "--sleep")
 START_OPTIONS = ("--clean-start",)
 ONE_STEP_OPTIONS = ("--dostep", "--isce-step", "--miaplpy-step")
 LAST_MIAPLPY_STEP = 9      # then save_hdfeos5 (step 10), insarmaps and upload, which --skip-miaplpy reruns alone
+PHASE_LINKING_STEP = 2
 
 
 class NoResubmission(Exception):
@@ -99,6 +102,11 @@ def start_options(project_dir: Path, since: int, options: list[str]) -> list[str
     if isce is not None:
         return ["--start", "ifgram", "--isce-start", str(isce[0])]
     return ["--start", "download"]
+
+
+def phase_linking_patches(project_dir: Path) -> int:
+    """Finished phase-linking patches: phase_linking.py skips them on a rerun, so a timed-out run still progresses."""
+    return len(list(project_dir.glob("miaplpy*/inverted/PATCHES/PATCH_*/flag.npy")))
 
 
 def without_start_options(options: list[str]) -> list[str]:
@@ -171,7 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Step reached: {' '.join(start)}")
         print(f"Command: {shlex.join(new_tokens)}")
         print(f"Walltime: {walltime} --> {new_walltime} ({queue})")
-        if resumed_with == start and seconds(new_walltime) <= seconds(walltime):
+        patches = phase_linking_patches(job_file.parent)
+        print(f"Phase-linking patches done: {patches}")
+        progressed = (start[-2:] == ["--miaplpy-start", str(PHASE_LINKING_STEP)]
+                      and patches > int(comment_value(lines, PROGRESS) or 0))
+        if resumed_with == start and seconds(new_walltime) <= seconds(walltime) and not progressed:
             raise NoResubmission(f"timed out twice at the same step ({' '.join(start)}) with walltime {walltime}")
     except NoResubmission as error:
         print(f"Not resubmitted: {error}", file=sys.stderr)
@@ -186,6 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     lines[walltime_index] = f"#SBATCH -t {new_walltime}"
     set_comment(lines, RESUBMISSIONS, str(resubmissions + 1), walltime_index)
     set_comment(lines, RESUMED_WITH, " ".join(start), walltime_index)
+    set_comment(lines, PROGRESS, str(patches), walltime_index)
     job_file.write_text("\n".join(lines) + "\n")
     with open(job_file.parent / "log", "a") as log:
         log.write(f"{time.strftime('%Y%m%d:%H-%M')} * {shown(new_tokens[app_index:])}\n")
