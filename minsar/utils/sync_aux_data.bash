@@ -11,7 +11,7 @@ Sync auxiliary data dirs (S1orbits, S1aux, WEATHER) between \$SCRATCHDIR (workin
 copies) and \$WORKDIR (permanent archive). Copies only files missing on the target;
 never deletes. With --max-age, a dir is skipped if it was synced in that direction
 less than DAYS ago (marker .last_archive in the \$WORKDIR dir, .last_restore in the
-\$SCRATCHDIR dir).
+\$SCRATCHDIR dir). Does nothing when \$WORKDIR is \$SCRATCHDIR or inside it.
 
 options:
   -h, --help        show this help
@@ -74,8 +74,8 @@ fi
 
 scratch_root=$(cd "$SCRATCHDIR" && pwd -P)
 work_root=$(cd "$WORKDIR" && pwd -P)
-if [[ "$scratch_root" == "$work_root" ]]; then
-    echo "SCRATCHDIR and WORKDIR are the same directory: $scratch_root"
+if [[ "$work_root" == "$scratch_root" || "$work_root" == "$scratch_root"/* ]]; then
+    echo "WORKDIR is SCRATCHDIR or inside it: $work_root"
     exit 0
 fi
 
