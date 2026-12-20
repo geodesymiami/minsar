@@ -10,7 +10,8 @@ GSLCs and distinct acquisition dates per track/frame/direction, and writes:
                  hovering over a frame shows track, frame, direction,
                  mode (bandwidth), number of acquisition dates, number of
                  VALIDATED dates, first and last date. Buttons switch between
-                 both / ascending / descending; a slider sets frame opacity.
+                 both / ascending / descending; a slider sets frame opacity;
+                 "Draw a box" (two clicks) shows the box as S:N,W:E (AOI).
   <out>.geojson  the same frames with their counts (QGIS / Google Earth)
   <out>.png      static version of the map (skip with --no-png)
 
@@ -248,6 +249,14 @@ def write_html(gdf, path, title, bbox, vmin):
   .ctl input[type=range] {{ width: 150px; vertical-align: middle; }}
   .leaflet-tooltip table td {{ padding: 0 4px; }}
   .leaflet-tooltip table td:first-child {{ color: #666; }}
+  .boxbtn {{ background: white; border: 2px solid rgba(0,0,0,.25); border-radius: 4px; padding: 5px 9px;
+             font-size: 12px; cursor: pointer; }}
+  .boxbtn.on {{ background: #333; color: #fff; }}
+  .aoi {{ background: white; padding: 8px 10px; border-radius: 6px; font-size: 12px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.3); display: none; }}
+  .aoi input {{ font-family: Menlo, Consolas, monospace; font-size: 12px; width: 230px; }}
+  .aoi button {{ font-size: 12px; margin-left: 4px; cursor: pointer; }}
+  .drawing, .drawing .leaflet-interactive {{ cursor: crosshair !important; }}
 </style>
 </head>
 <body>
@@ -329,6 +338,82 @@ legend.onAdd = () => {{
   return d;
 }};
 legend.addTo(map);
+
+// Draw a box: click a corner, move the mouse, click the opposite corner; shows S:N,W:E (AOI for subset processing)
+let drawing = false, corner = null, rect = null;
+const boxBtn = L.control({{ position: 'topleft' }});
+boxBtn.onAdd = () => {{
+  const b = L.DomUtil.create('button', 'boxbtn');
+  b.id = 'boxbtn';
+  b.textContent = 'Draw a box';
+  L.DomEvent.disableClickPropagation(b);
+  b.addEventListener('click', () => drawing ? stopDrawing() : startDrawing());
+  return b;
+}};
+boxBtn.addTo(map);
+const aoiBox = L.control({{ position: 'topleft' }});
+aoiBox.onAdd = () => {{
+  const d = L.DomUtil.create('div', 'aoi');
+  d.id = 'aoi';
+  d.innerHTML = `<div style="margin-bottom:4px"><b>AOI</b> (S:N,W:E)</div>
+    <input id="aoitxt" readonly><button id="aoicopy">Copy</button><button id="aoiclear">&times;</button>`;
+  L.DomEvent.disableClickPropagation(d);
+  d.querySelector('#aoicopy').addEventListener('click', () => {{
+    const t = document.getElementById('aoitxt');
+    t.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
+  }});
+  d.querySelector('#aoiclear').addEventListener('click', clearBox);
+  return d;
+}};
+aoiBox.addTo(map);
+
+const wrapLon = x => ((x + 180) % 360 + 360) % 360 - 180;
+function startDrawing() {{
+  clearBox();
+  drawing = true;
+  document.getElementById('boxbtn').classList.add('on');
+  map.getContainer().classList.add('drawing');
+  map.doubleClickZoom.disable();
+}}
+function stopDrawing() {{
+  drawing = false;
+  corner = null;
+  document.getElementById('boxbtn').classList.remove('on');
+  map.getContainer().classList.remove('drawing');
+  map.doubleClickZoom.enable();
+}}
+function clearBox() {{
+  if (rect) map.removeLayer(rect);
+  rect = null;
+  document.getElementById('aoi').style.display = 'none';
+}}
+function showAoi(b) {{
+  const f = v => v.toFixed(3);
+  const s = b.getSouth(), n = b.getNorth(), w = wrapLon(b.getWest()), e = wrapLon(b.getEast());
+  document.getElementById('aoitxt').value = `${{f(s)}}:${{f(n)}},${{f(w)}}:${{f(e)}}`;
+  document.getElementById('aoi').style.display = 'block';
+}}
+map.on('click', ev => {{
+  if (!drawing) return;
+  if (!corner) {{
+    corner = ev.latlng;
+    rect = L.rectangle(L.latLngBounds(corner, corner), {{ color: '#d62728', weight: 2, fill: false, interactive: false }}).addTo(map);
+    return;
+  }}
+  rect.setBounds(L.latLngBounds(corner, ev.latlng));
+  showAoi(rect.getBounds());
+  stopDrawing();
+}});
+map.on('mousemove', ev => {{
+  if (drawing && corner) {{
+    rect.setBounds(L.latLngBounds(corner, ev.latlng));
+    showAoi(rect.getBounds());
+  }}
+}});
+document.addEventListener('keydown', ev => {{
+  if (ev.key === 'Escape' && drawing) {{ clearBox(); stopDrawing(); }}
+}});
 </script>
 </body>
 </html>
