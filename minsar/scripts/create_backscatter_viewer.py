@@ -18,6 +18,7 @@ EXAMPLES = """Examples:
   create_backscatter_viewer.py $TE/AgungSenD32.template --aoi -8.40:-8.30,115.45:115.55 --max-size 800
   create_backscatter_viewer.py $TE/MiamiTsxSMD36.template --start-date 20200101 --end-date 20221231
   create_backscatter_viewer.py $TE/AgamSenyarAlos2D37.template --num-workers 8
+  create_backscatter_viewer.py CerroAzulSenD128/qqCerroAzulSenD128.template --project-dir CerroAzulSenD128
   create_backscatter_viewer.py $TE/AppalachiaF70NisarD127.template --db-range 20 60 --outdir backscatter_test
 """
 
@@ -28,12 +29,13 @@ Reads merged/SLC (Sentinel-1, TerraSAR-X, COSMO-SkyMed), merged*/SLC of prep_alo
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=DESCRIPTION, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("template_file", type=Path, help="template file; the project is $SCRATCHDIR/<template name>")
+    parser.add_argument("template_file", type=Path, help="template file")
     parser.add_argument("--aoi", metavar="AOI", help="AOI instead of the template's: S:N,W:E or WKT POLYGON((lon lat,...))")
     parser.add_argument("--start-date", metavar="YYYYMMDD", help="first date")
     parser.add_argument("--end-date", metavar="YYYYMMDD", help="last date")
     parser.add_argument("--max-size", metavar="PIXELS", type=int, default=1200, help="longest image side (default: %(default)s)")
     parser.add_argument("--db-range", metavar=("MIN", "MAX"), nargs=2, type=float, help="gray scale limits in dB (default: 2-98 percentile of 10 dates)")
+    parser.add_argument("--project-dir", metavar="DIR", type=Path, help="project directory (default: $SCRATCHDIR/<template name>)")
     parser.add_argument("--outdir", metavar="DIR", type=Path, help="output directory (default: <project>/backscatter)")
     parser.add_argument("--num-workers", metavar="N", type=int, default=4, help="dates processed in parallel (default: %(default)s)")
     return parser
@@ -117,11 +119,11 @@ def main(iargs: list[str] | None = None) -> int:
     try:
         if not inps.template_file.is_file():
             raise RuntimeError(f"Template file not found: {inps.template_file}")
-        if "SCRATCHDIR" not in os.environ:
+        if not inps.project_dir and "SCRATCHDIR" not in os.environ:
             raise RuntimeError("SCRATCHDIR is not set")
         options = Template(str(inps.template_file)).get_options()
-        title = inps.template_file.stem
-        project_dir = Path(os.environ["SCRATCHDIR"]) / title
+        project_dir = (inps.project_dir or Path(os.environ["SCRATCHDIR"]) / inps.template_file.stem).absolute()
+        title = project_dir.name
         stacks = bs.find_stacks(project_dir, options)
         if inps.aoi:
             snwe, area_source = _input_to_bounds(inps.aoi), "--aoi"
