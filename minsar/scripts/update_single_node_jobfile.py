@@ -180,9 +180,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Command: {shlex.join(new_tokens)}")
         print(f"Walltime: {walltime} --> {new_walltime} ({queue})")
         patches = phase_linking_patches(job_file.parent)
-        print(f"Phase-linking patches done: {patches}")
-        progressed = (start[-2:] == ["--miaplpy-start", str(PHASE_LINKING_STEP)]
-                      and patches > int(comment_value(lines, PROGRESS) or 0))
+        at_phase_linking = start[-2:] == ["--miaplpy-start", str(PHASE_LINKING_STEP)]
+        if at_phase_linking:
+            print(f"Phase-linking patches done: {patches}")
+        progressed = at_phase_linking and patches > int(comment_value(lines, PROGRESS) or 0)
         if resumed_with == start and seconds(new_walltime) <= seconds(walltime) and not progressed:
             raise NoResubmission(f"timed out twice at the same step ({' '.join(start)}) with walltime {walltime}")
     except NoResubmission as error:
