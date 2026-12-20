@@ -10,7 +10,8 @@ GSLCs and distinct acquisition dates per track/frame/direction, and writes:
                  hovering over a frame shows track, frame, direction,
                  mode (bandwidth), number of acquisition dates, number of
                  VALIDATED dates, first and last date. Buttons switch between
-                 both / ascending / descending; a slider sets frame opacity;
+                 both / ascending / descending; sliders set frame opacity
+                 and the number of dates coloring starts at;
                  "Draw a box" (two clicks) shows the box as S:N,W:E (AOI).
   <out>.geojson  the same frames with their counts (QGIS / Google Earth)
   <out>.png      static version of the map (skip with --no-png)
@@ -201,16 +202,18 @@ def colors_for(values, vmin, vmax):
 
 
 def write_html(gdf, path, title, bbox, vmin):
-    """Standalone Leaflet page on OpenStreetMap (loads Leaflet from a CDN); colors start at vmin dates."""
-    vmax = max(int(gdf.n_dates.max()), vmin + 1)
-    gdf = gdf.copy()
-    gdf["color"] = colors_for(gdf.n_dates, vmin, vmax)
+    """Standalone Leaflet page on OpenStreetMap (loads Leaflet from a CDN). Colors start at vmin dates; a slider in the
+    page moves that lower limit."""
+    import matplotlib
+    import matplotlib.colors as mcolors
+    dmin, dmax = int(gdf.n_dates.min()), int(gdf.n_dates.max())
+    vmin = min(max(vmin, dmin), dmax)
     gdf = gdf.sort_values("n_dates")  # dense frames drawn last = on top
     geojson = json.loads(gdf.to_json())
 
-    stops = [vmin + (vmax - vmin) * i / 4 for i in range(5)]
-    legend_cols = colors_for(stops, vmin, vmax)
-    gradient = ", ".join(legend_cols)
+    cmap = matplotlib.colormaps[CMAP]
+    cmap_stops = [mcolors.to_hex(cmap(i / 20)) for i in range(21)]
+    gradient = ", ".join(cmap_stops)
 
     tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
     attrib = "&copy; OpenStreetMap contributors"
@@ -257,6 +260,7 @@ def write_html(gdf, path, title, bbox, vmin):
   .aoi input {{ font-family: Menlo, Consolas, monospace; font-size: 12px; width: 230px; }}
   .aoi button {{ font-size: 12px; margin-left: 4px; cursor: pointer; }}
   .drawing, .drawing .leaflet-interactive {{ cursor: crosshair !important; }}
+  .drawing .leaflet-tooltip-pane {{ display: none; }}
 </style>
 </head>
 <body>
@@ -269,9 +273,20 @@ L.tileLayer({json.dumps(tiles)}, {{ attribution: {json.dumps(attrib)}, maxZoom: 
 
 let fillOpacity = 0.3;
 let dirFilter = 'ALL';
+let colorFrom = {vmin};
+const maxDates = {dmax};
+const cmapStops = {json.dumps(cmap_stops)};
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function colorFor(n) {{
+  if (n < colorFrom) return '{BELOW_THRESHOLD_COLOR}';
+  const t = Math.min(1, (n - colorFrom) / Math.max(maxDates - colorFrom, 1)) * (cmapStops.length - 1);
+  const i = Math.min(Math.floor(t), cmapStops.length - 2), w = t - i;
+  const a = hexRgb(cmapStops[i]), b = hexRgb(cmapStops[i + 1]);
+  return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * w)).join(',') + ')';
+}}
 
 function style(f) {{
-  return {{ color: '#222', weight: 0.6, opacity: 0.8, fillColor: f.properties.color, fillOpacity: fillOpacity }};
+  return {{ color: '#222', weight: 0.6, opacity: 0.8, fillColor: colorFor(f.properties.n_dates), fillOpacity: fillOpacity }};
 }}
 function tip(p) {{
   return `<table>
@@ -292,7 +307,7 @@ function draw() {{
     style: style,
     onEachFeature: (f, l) => {{
       l.bindTooltip(tip(f.properties), {{ sticky: true }});
-      l.on('mouseover', () => {{ l.setStyle({{ weight: 2.5, color: '#000', opacity: 1 }}); l.bringToFront(); }});
+      l.on('mouseover', () => {{ if (!drawing) {{ l.setStyle({{ weight: 2.5, color: '#000', opacity: 1 }}); l.bringToFront(); }} }});
       l.on('mouseout',  () => layer.resetStyle(l));
     }}
   }}).addTo(map);
@@ -311,7 +326,8 @@ ctl.onAdd = () => {{
       <button data-dir="ASCENDING">Ascending</button>
       <button data-dir="DESCENDING">Descending</button>
     </div>
-    <label>Opacity <input id="op" type="range" min="0" max="100" value="${{fillOpacity * 100}}"></label>`;
+    <label>Opacity <input id="op" type="range" min="0" max="100" value="${{fillOpacity * 100}}"></label><br>
+    <label>Color from <input id="cfrom" type="range" min="{dmin}" max="{dmax}" step="1" value="{vmin}"> <b id="cfromval">{vmin}</b> dates</label>`;
   L.DomEvent.disableClickPropagation(d);
   L.DomEvent.disableScrollPropagation(d);
   d.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {{
@@ -320,6 +336,12 @@ ctl.onAdd = () => {{
     dirFilter = b.dataset.dir;
     draw();
   }}));
+  d.querySelector('#cfrom').addEventListener('input', e => {{
+    colorFrom = Number(e.target.value);
+    document.getElementById('cfromval').textContent = colorFrom;
+    layer.setStyle(style);
+    updateLegend();
+  }});
   d.querySelector('#op').addEventListener('input', e => {{
     fillOpacity = e.target.value / 100;
     layer.setStyle(style);
@@ -332,12 +354,18 @@ const legend = L.control({{ position: 'bottomright' }});
 legend.onAdd = () => {{
   const d = L.DomUtil.create('div', 'legend');
   d.innerHTML = `<b>Acquisition dates per frame</b><div class="bar"></div>
-    <div class="ticks"><span>{vmin}</span><span>{(vmin + vmax) // 2}</span><span>{vmax}</span></div>
-    <div style="margin-top:4px"><span style="display:inline-block;width:12px;height:10px;background:{BELOW_THRESHOLD_COLOR};border:1px solid #888"></span> fewer than {vmin}</div>
+    <div class="ticks"><span id="tlo"></span><span id="tmid"></span><span>${{maxDates}}</span></div>
+    <div style="margin-top:4px"><span style="display:inline-block;width:12px;height:10px;background:{BELOW_THRESHOLD_COLOR};border:1px solid #888"></span> fewer than <span id="tbelow"></span></div>
     <div id="nframes" style="margin-top:4px;color:#666">${{layer.getLayers().length}} frames</div>`;
   return d;
 }};
 legend.addTo(map);
+function updateLegend() {{
+  document.getElementById('tlo').textContent = colorFrom;
+  document.getElementById('tmid').textContent = Math.round((colorFrom + maxDates) / 2);
+  document.getElementById('tbelow').textContent = colorFrom;
+}}
+updateLegend();
 
 // Draw a box: click a corner, move the mouse, click the opposite corner; shows S:N,W:E (AOI for subset processing)
 let drawing = false, corner = null, rect = null;
