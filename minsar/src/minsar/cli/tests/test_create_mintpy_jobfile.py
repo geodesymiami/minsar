@@ -43,9 +43,8 @@ class TestEffectiveTemplate(unittest.TestCase):
                 "mintpy.plot = yes\n"
             )
             proc = td / "mintpy"
-            out = MOD.effective_template_for_job(str(custom), str(proc))
-            self.assertEqual(out, str(custom))
-            self.assertFalse((proc / ".minsar_mintpy_template.template").exists())
+            MOD.seed_mintpy_plot(str(custom), str(proc))
+            self.assertFalse((proc / "smallbaselineApp.cfg").exists())
 
     def test_omitted_mintpy_plot_injects_from_span(self):
         with tempfile.TemporaryDirectory() as td:
@@ -57,10 +56,8 @@ class TestEffectiveTemplate(unittest.TestCase):
                 "mintpy.plot.maxMemory = auto\n"
             )
             proc = td / "mintpy"
-            out = MOD.effective_template_for_job(str(custom), str(proc))
-            injected = proc / ".minsar_mintpy_template.template"
-            self.assertEqual(out, str(injected))
-            text = injected.read_text()
+            MOD.seed_mintpy_plot(str(custom), str(proc))
+            text = (proc / "smallbaselineApp.cfg").read_text()
             self.assertRegex(text, r"(?m)^\s*mintpy\.plot\s*=\s*no\s*$")
 
 

@@ -31,38 +31,33 @@ def create_parser(iargs=None):
     return inps
 
 
-def effective_template_for_job(custom_template_file, processing_dir):
-    """Return template path for smallbaselineApp; inject mintpy.plot if $TE omits it.
+def seed_mintpy_plot(custom_template_file, processing_dir):
+    """Write mintpy.plot into {processing_dir}/smallbaselineApp.cfg if the custom template omits it.
 
-    If the custom template already sets mintpy.plot to yes/no, use it as-is.
-    Otherwise write ``{processing_dir}/.minsar_mintpy_template.template`` with
-    ``mintpy.plot`` from the download date span (does not rewrite $TE).
+    The value comes from the download date span. smallbaselineApp.py keeps work-dir cfg
+    values for keys the custom template does not set, so the $TE template is used as-is.
     """
     from minsar.utils.ssaraopt_to_mintpy_plot import (
-        apply_mintpy_plot_line,
         mintpy_plot_from_ssaraopt_span,
         read_template_option,
         template_has_explicit_mintpy_plot,
     )
 
-    custom_path = Path(custom_template_file)
-    content = custom_path.read_text()
+    content = Path(custom_template_file).read_text()
     if template_has_explicit_mintpy_plot(content):
-        return str(custom_path)
+        return
+
+    from mintpy.smallbaselineApp import get_the_latest_default_template_file
+    from mintpy.utils import utils as ut
 
     start = read_template_option(content, "asf.startDate") or read_template_option(content, "ssaraopt.startDate")
     end = read_template_option(content, "asf.endDate") or read_template_option(content, "ssaraopt.endDate")
     plot_val = mintpy_plot_from_ssaraopt_span(start, end)
-    proc = Path(processing_dir)
-    proc.mkdir(parents=True, exist_ok=True)
-    out = proc / ".minsar_mintpy_template.template"
-    out.write_text(apply_mintpy_plot_line(content, plot_val))
-    print(
-        f"WARNING: {custom_path} omits mintpy.plot; "
-        f"using mintpy.plot = {plot_val} from the download date span in {out}",
-        file=sys.stderr,
-    )
-    return str(out)
+    Path(processing_dir).mkdir(parents=True, exist_ok=True)
+    cfg_file = get_the_latest_default_template_file(os.path.abspath(processing_dir))
+    ut.update_template_file(cfg_file, {"mintpy.plot": plot_val})
+    print(f"WARNING: {custom_template_file} omits mintpy.plot; set mintpy.plot = {plot_val} "
+          f"from the download date span in {cfg_file}", file=sys.stderr)
 
 
 def build_job_commands(template_file, processing_dir):
@@ -95,11 +90,8 @@ def main(iargs=None):
 
     message_rsmas.log(inps.work_dir, os.path.basename(__file__) + ' ' + ' '.join(input_arguments))
 
-    template_for_job = effective_template_for_job(
-        inps.custom_template_file,
-        inps.processing_dir,
-    )
-    command = build_job_commands(template_for_job, inps.processing_dir)
+    seed_mintpy_plot(inps.custom_template_file, inps.processing_dir)
+    command = build_job_commands(inps.custom_template_file, inps.processing_dir)
 
     # Join the list into a string with linefeeds
     final_command = ['\n'.join(command)]
