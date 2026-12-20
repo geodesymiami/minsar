@@ -929,7 +929,7 @@ function get_mintpy_date_str() {
 
 ###########################################
 function get_miaplpy_dir_name() {
-# miaplpy_<ministackSize>_<azimuthWindow>-<rangeWindow> (get_miaplpy_params_str), followed by date, lalo or name per miaplpyDir.addition; nothing for 'auto'
+# miaplpy_<ministackSize>-<azimuthWindow>-<rangeWindow> (get_miaplpy_params_str), followed by date, lalo or name per miaplpyDir.addition; nothing for 'auto'
 # save_hdfeos5.py reads the ministack size and window for the he5 name from this directory name.
 # Appends _exMMDD-MMDD when excludeSeason is set (template only; not from disk).
 # Appends get_product_suffix (minsar.product.suffix) after that.
