@@ -137,7 +137,7 @@ SLCs in the ministack = ministack size + compressed SLCs of the earlier ministac
 | pvc (96 cores, 1 TB) | 8 x 2048 (queues.cfg 1,000,000 MB), 9 x 2048 (node 1,031,000 MB) | 24 x 2048 |
 | skx (48 cores, 192 GB) | 1 x 2048 | 10 x 2048 |
 
-`--worker-settings.block-shape Y X` and `--worker-settings.n-parallel-bursts N` on the `minsarIsce3App.bash` command line override the sizing.
+`--worker-settings.block-shape Y X` and `--worker-settings.n-parallel-bursts N` on the `minsarIsce3App.bash` command line override the sizing. Speed is another matter: measured on one pvc node, more blocks at once in one process do not speed phase linking up (1 at a time was fastest at vvfine, 4 at fine), and one process per tile was 10-30x faster; see `dolphin_phase_linking_parallelism.md`.
 
 Limits:
 - `--dry-run` prints the estimate but does not compare it with the queue's walltime limit (skx-dev: 2 h).
