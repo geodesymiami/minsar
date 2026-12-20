@@ -377,11 +377,14 @@ def he5_method_filename_token(value) -> str:
 
 
 def dir_looks(path, method):
-    """<az>-<rg> (MintPy looks, MiaplPy window) from a <method>_<az>-<rg>[_...] directory in path, or None."""
+    """From the directory name in path: <az>-<rg> of mintpy_<az>-<rg>[_...] (looks), <ministack>_<az>-<rg> of
+    miaplpy_<ministack>_<az>-<rg>[_...] (ministack size and window); None if there is no such directory."""
+    prefix = r'([0-9]{1,3})_' if method == 'miaplpy' else r'()'
     for part in os.path.abspath(path).split(os.sep):
-        match = re.match(rf'{method}_([0-9]{{1,3}})-([0-9]{{1,3}})(_|$)', part)
+        match = re.match(rf'{method}_{prefix}([0-9]{{1,3}})-([0-9]{{1,3}})(_|$)', part)
         if match:
-            return f'{match.group(1)}-{match.group(2)}'
+            ministack = f'{match.group(1)}_' if match.group(1) else ''
+            return f'{ministack}{match.group(2)}-{match.group(3)}'
     return None
 
 

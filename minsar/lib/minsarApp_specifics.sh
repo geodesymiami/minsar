@@ -929,15 +929,15 @@ function get_mintpy_date_str() {
 
 ###########################################
 function get_miaplpy_dir_name() {
-# miaplpy_<azimuthWindow>-<rangeWindow> (get_miaplpy_window_str), followed by date, lalo or name per miaplpyDir.addition; nothing for 'auto'
-# save_hdfeos5.py reads the window for the he5 name from this directory name.
+# miaplpy_<ministackSize>_<azimuthWindow>-<rangeWindow> (get_miaplpy_params_str), followed by date, lalo or name per miaplpyDir.addition; nothing for 'auto'
+# save_hdfeos5.py reads the ministack size and window for the he5 name from this directory name.
 # Appends _exMMDD-MMDD when excludeSeason is set (template only; not from disk).
 # Appends get_product_suffix (minsar.product.suffix) after that.
 date_str=$(get_date_str)
 if [ -z ${template[minsar.miaplpyDir.addition]} ] || [ ${template[minsar.miaplpyDir.addition]} == "auto" ]; then
-   miaplpy_dir_name=miaplpy_$(get_miaplpy_window_str)
+   miaplpy_dir_name=miaplpy_$(get_miaplpy_params_str)
 elif [ ${template[minsar.miaplpyDir.addition]} == "date" ]; then
-   miaplpy_dir_name=miaplpy_$(get_miaplpy_window_str)_${date_str}
+   miaplpy_dir_name=miaplpy_$(get_miaplpy_params_str)_${date_str}
 elif [ ${template[minsar.miaplpyDir.addition]} == "lalo" ]; then
    if  [ ! -z ${template[miaplpy.subset.lalo]} ]; then
        subset_lalo="${template[miaplpy.subset.lalo]}"
@@ -954,9 +954,9 @@ elif [ ${template[minsar.miaplpyDir.addition]} == "lalo" ]; then
    lon_min=${lon_array[0]}
    lon_max=${lon_array[1]}
    lalo_str=$(printf "%.2f_%.2f_%.2f_%.2f\n" "$lat_min" "$lat_max" "$lon_min" "$lon_max")
-   miaplpy_dir_name="miaplpy_$(get_miaplpy_window_str)_${lalo_str}_$date_str"
+   miaplpy_dir_name="miaplpy_$(get_miaplpy_params_str)_${lalo_str}_$date_str"
 else
-   miaplpy_dir_name=miaplpy_$(get_miaplpy_window_str)_"${template[minsar.miaplpyDir.addition]}"_${date_str}
+   miaplpy_dir_name=miaplpy_$(get_miaplpy_params_str)_"${template[minsar.miaplpyDir.addition]}"_${date_str}
 fi
 unset IFS
 echo "${miaplpy_dir_name}$(get_exclude_season_suffix)$(get_product_suffix)"
@@ -965,6 +965,15 @@ echo "${miaplpy_dir_name}$(get_exclude_season_suffix)$(get_product_suffix)"
 function cfg_value() {
 # Value of KEY in a "key = value" cfg FILE (last occurrence).
 awk -F= -v key="$2" '{k=$1; gsub(/[ \t]/,"",k)} k==key {v=$2; gsub(/[ \t]/,"",v); print v}' "$1" | tail -1
+}
+###########################################
+function get_miaplpy_params_str() {
+# <ministackSize>_<azimuthWindow>-<rangeWindow> for the MiaplPy directory name; auto or unset gives the default of miaplpyApp_auto.cfg.
+local ministack="${template[miaplpy.inversion.ministackSize]:-auto}"
+if [[ "$ministack" == "auto" || "$ministack" == "None" ]]; then
+    ministack=$(cfg_value "${MINSAR_HOME}/additions/miaplpy/miaplpyApp_auto.cfg" "miaplpy.inversion.ministackSize")
+fi
+echo "${ministack}_$(get_miaplpy_window_str)"
 }
 ###########################################
 function get_miaplpy_window_str() {
