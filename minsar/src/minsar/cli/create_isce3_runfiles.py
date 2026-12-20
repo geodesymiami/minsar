@@ -1597,7 +1597,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--dolphin-dir",
         default=None,
         metavar="DIR",
-        help="Dolphin work directory name (default: dolphin_<preset> from the strides and half-window, else dolphin_s<Y>x<X>_hw<Y>x<X>)",
+        help="Dolphin work directory name (default: dolphin_<preset> from the strides and half-window, else dolphin_s<Y>-<X>_hw<Y>-<X>)",
     )
     parser.add_argument(
         "--from-dolphin-dir",
@@ -3002,7 +3002,7 @@ def _nisar_search_args(context: dict) -> tuple:
 
 
 def _yx_token(yx: tuple[int, int]) -> str:
-    return f"{yx[0]}x{yx[1]}"
+    return f"{yx[0]}-{yx[1]}"
 
 
 def strides_window_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int]) -> str:
