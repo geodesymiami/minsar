@@ -1597,7 +1597,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--dolphin-dir",
         default=None,
         metavar="DIR",
-        help="Dolphin work directory name (default: dolphin_<preset> from the strides and half-window, else dolphin_s<Y>-<X>_hw<Y>-<X>)",
+        help="Dolphin work directory name (default: dolphin_<preset> from the strides and half-window, else dolphin_s<Y>-<X>_hw<Y>-<X>; with _ms<ministack size>)",
     )
     parser.add_argument(
         "--from-dolphin-dir",
@@ -3005,21 +3005,22 @@ def _yx_token(yx: tuple[int, int]) -> str:
     return f"{yx[0]}-{yx[1]}"
 
 
-def strides_window_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int]) -> str:
-    """Work directory named after the strides and half-window, so runs with different ones never share a directory.
+def strides_window_dolphin_dir(workflow: str, strides: tuple[int, int], half_window: tuple[int, int], ministack_size: int) -> str:
+    """Work directory named after the strides, half-window and ministack size, so runs with different ones never share a directory.
 
-    dolphin_<NAME> for a NISAR --resolution preset, or a Sentinel-1 --half-window-preset at the default strides; else dolphin_s<strides>_hw<half-window>.
+    dolphin_<NAME>_ms<N> for a NISAR --resolution preset, or a Sentinel-1 --half-window-preset at the default strides;
+    else dolphin_s<strides>_hw<half-window>_ms<N>.
     """
     strides, half_window = tuple(strides), tuple(half_window)
     if workflow == "gslc":
         for name, preset in NISAR_RESOLUTION_PRESETS.items():
             if strides == preset["strides"] and half_window == preset["half_window"]:
-                return f"dolphin_{name}"
+                return f"dolphin_{name}_ms{ministack_size}"
     elif strides == DEFAULT_STRIDES:
         for name, preset_half_window in DOLPHIN_PRESETS.items():
             if half_window == preset_half_window:
-                return f"dolphin_{name}"
-    return f"dolphin_s{_yx_token(strides)}_hw{_yx_token(half_window)}"
+                return f"dolphin_{name}_ms{ministack_size}"
+    return f"dolphin_s{_yx_token(strides)}_hw{_yx_token(half_window)}_ms{ministack_size}"
 
 
 def _resolve_auto_nisar_resolution(context: dict) -> tuple[str, str]:
@@ -3600,7 +3601,8 @@ def main(iargs: list[str] | None = None) -> int:
                 strides=strides_cli,
             )
         if workflow in DOLPHIN_WORKFLOWS and args.dolphin_mode != "opera" and not args.dolphin_dir:
-            args.dolphin_dir = strides_window_dolphin_dir(workflow, args.strides_yx, args.half_window_yx)
+            ministack_size = int(dict(parse_passthrough_pairs(passthrough)).get("phase-linking.ministack-size") or DOLPHIN_MINISTACK_SIZE)
+            args.dolphin_dir = strides_window_dolphin_dir(workflow, args.strides_yx, args.half_window_yx, ministack_size)
         layer = "wrapped"
         dolphin_dir = DEFAULT_DOLPHIN_DIR
         yaml_name = "dolphin_config.yaml"

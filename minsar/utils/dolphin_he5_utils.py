@@ -1416,7 +1416,7 @@ def _config_yx(text: str, key: str) -> tuple[int, int] | None:
 
 
 def read_dolphin_window_strides(dataset_dir: Path, dolphin_dir: Path) -> str | None:
-    """<window az>-<window rg>_<stride az>-<stride rg> from the dolphin config YAML (full window = 2 * half + 1)."""
+    """<ministack size>_<window az>-<window rg>_<stride az>-<stride rg> from the dolphin config YAML (full window = 2 * half + 1)."""
     name = "dolphin_config.yaml" if dolphin_dir.name == "dolphin" else f"{dolphin_dir.name}_config.yaml"
     for cfg in (dataset_dir / name, dolphin_dir / "dolphin_config.yaml"):
         if not cfg.is_file():
@@ -1424,8 +1424,9 @@ def read_dolphin_window_strides(dataset_dir: Path, dolphin_dir: Path) -> str | N
         text = cfg.read_text(errors="replace")
         half_window = _config_yx(text, "half_window")
         strides = _config_yx(text, "strides")
-        if half_window and strides:
-            return f"{2 * half_window[0] + 1}-{2 * half_window[1] + 1}_{strides[0]}-{strides[1]}"
+        ministack = re.search(r"^\s*ministack_size:\s*(\d+)", text, re.MULTILINE)
+        if half_window and strides and ministack:
+            return f"{ministack.group(1)}_{2 * half_window[0] + 1}-{2 * half_window[1] + 1}_{strides[0]}-{strides[1]}"
     return None
 
 

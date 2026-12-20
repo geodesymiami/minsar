@@ -42,7 +42,7 @@ options:
   --end-date DATE       asf.endDate: YYYYMMDD, YYYY-MM-DD or auto
   --<key> VALUE         write a mintpy.*, miaplpy.*, minsar.*, topsStack.*, asf.* or dolphin.* option into the template
   --flight-dir DIR      asc or desc
-  --dolphin-dir DIR     work directory (Default: dolphin_<preset> from strides and half-window, e.g. dolphin_vvfine, dolphin_standard; else dolphin_s<Y>-<X>_hw<Y>-<X>)
+  --dolphin-dir DIR     work directory (Default: dolphin_<preset> from strides and half-window, e.g. dolphin_vvfine_ms15, dolphin_standard_ms15; else dolphin_s<Y>-<X>_hw<Y>-<X>_ms<N>)
   --unwrap-method NAME  whirlwind, snaphu, spurt, icu or phass (Default: dolphin.unwrap.method, auto for whirlwind)
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)
