@@ -32,7 +32,7 @@ APP = "minsarApp.bash"
 START_OPTIONS_WITH_VALUE = ("--start", "--isce-start", "--miaplpy-start", "--sleep")
 START_OPTIONS = ("--clean-start",)
 ONE_STEP_OPTIONS = ("--dostep", "--isce-step", "--miaplpy-step")
-LAST_MIAPLPY_START = 9     # step 10 (save_hdfeos5) only runs after step 9
+LAST_MIAPLPY_STEP = 9      # then save_hdfeos5 (step 10), insarmaps and upload, which --skip-miaplpy reruns alone
 
 
 class NoResubmission(Exception):
@@ -62,33 +62,42 @@ def node_log_state(node_log: Path, since: int) -> str:
     return "complete" if re.match(r"end \d+ status 0$", lines[-1]) else "started"
 
 
-def resume_step(run_files: Path, since: int) -> int | None:
-    """Step to restart a run_files directory at: the first step that did not complete, or the last one when all that
-    started completed (the run was stopped between two steps). None: no step started since the first submission."""
+def resume_step(run_files: Path, since: int, last_step: int = 99) -> tuple[int, bool] | None:
+    """(step, done) of a run_files directory, for the steps up to LAST_STEP. done: LAST_STEP completed. Else step is
+    where to restart: the first step that did not complete, or the last one when all that started completed (the run was
+    stopped between two steps). None: no step started since the first submission."""
     states: dict[int, list[str]] = {}
     for job_file in run_files.glob("run_[0-9][0-9]_*.job"):
-        states.setdefault(int(job_file.name[4:6]), []).append(node_log_state(job_file.with_suffix(".node_log"), since))
+        step = int(job_file.name[4:6])
+        if step <= last_step:
+            states.setdefault(step, []).append(node_log_state(job_file.with_suffix(".node_log"), since))
     started = sorted(step for step, logs in states.items() if any(logs))
     if not started:
         return None
     incomplete = [step for step in started if any(log != "complete" for log in states[step])]
-    return incomplete[0] if incomplete else started[-1]
+    if incomplete:
+        return incomplete[0], False
+    return started[-1], started[-1] == last_step
 
 
 def start_options(project_dir: Path, since: int, options: list[str]) -> list[str]:
     """minsarApp.bash start options for the step the run reached."""
-    miaplpy_steps = [step for run_files in project_dir.glob("miaplpy*/network_*/run_files")
-                     if (step := resume_step(run_files, since)) is not None]
-    if miaplpy_steps:
-        return ["--start", "miaplpy", "--miaplpy-start", str(min(min(miaplpy_steps), LAST_MIAPLPY_START))]
+    miaplpy = {run_files: state for run_files in project_dir.glob("miaplpy*/network_*/run_files")
+               if (state := resume_step(run_files, since, LAST_MIAPLPY_STEP)) is not None}
+    if miaplpy:
+        # ALOS-2 runs one MiaplPy directory per swath: --skip-miaplpy would also skip a swath that has not started
+        one_run = not any("_swath" in run_files.parts[-3] for run_files in miaplpy)
+        if one_run and all(done for _, done in miaplpy.values()) and "--miaplpy-stop" not in options:
+            return ["--start", "miaplpy", "--skip-miaplpy"]
+        return ["--start", "miaplpy", "--miaplpy-start", str(min(step for step, _ in miaplpy.values()))]
     mintpy = node_log_state(project_dir / "smallbaseline_wrapper.node_log", since)
-    if mintpy == "complete" and "--miaplpy" in options:
-        return ["--start", "miaplpy"]
+    if mintpy == "complete":
+        return ["--start", "mintpy", "--skip-mintpy"]
     if mintpy:
         return ["--start", "mintpy"]
-    isce_step = resume_step(project_dir / "run_files", since)
-    if isce_step is not None:
-        return ["--start", "ifgram", "--isce-start", str(isce_step)]
+    isce = resume_step(project_dir / "run_files", since)
+    if isce is not None:
+        return ["--start", "ifgram", "--isce-start", str(isce[0])]
     return ["--start", "download"]
 
 
@@ -145,6 +154,9 @@ def main(argv: list[str] | None = None) -> int:
         if app_index is None or len(tokens) < app_index + 2 or walltime_index is None or not queue or not since:
             raise NoResubmission(f"not a single-node {APP} job file: {job_file}")
         options = tokens[app_index + 2:]
+        resumed_with = (comment_value(lines, RESUMED_WITH) or "").split()
+        if resumed_with and options[-len(resumed_with):] == resumed_with:
+            options = options[:-len(resumed_with)]     # also the --skip-* option of the previous resubmission
         one_step = [option for option in options if option in ONE_STEP_OPTIONS]
         if one_step:
             raise NoResubmission(f"a {one_step[0]} run is not resubmitted")
@@ -159,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Step reached: {' '.join(start)}")
         print(f"Command: {shlex.join(new_tokens)}")
         print(f"Walltime: {walltime} --> {new_walltime} ({queue})")
-        if comment_value(lines, RESUMED_WITH) == " ".join(start) and seconds(new_walltime) <= seconds(walltime):
+        if resumed_with == start and seconds(new_walltime) <= seconds(walltime):
             raise NoResubmission(f"timed out twice at the same step ({' '.join(start)}) with walltime {walltime}")
     except NoResubmission as error:
         print(f"Not resubmitted: {error}", file=sys.stderr)
