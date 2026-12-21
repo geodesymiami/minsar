@@ -12,7 +12,9 @@ GSLCs and distinct acquisition dates per track/frame/direction, and writes:
                  VALIDATED dates, first and last date. Buttons switch between
                  both / ascending / descending; sliders set frame opacity
                  and the number of dates coloring starts at;
-                 "Draw a box" (two clicks) shows the box as S:N,W:E (AOI).
+                 "Draw a box" (two clicks) shows the box as S:N,W:E (AOI);
+                 an AOI pasted into the AOI field (Enter) is drawn; the
+                 lower left corner shows the lat/lon under the mouse.
   <out>.geojson  the same frames with their counts (QGIS / Google Earth)
   <out>.png      static version of the map (skip with --no-png)
 
@@ -256,8 +258,11 @@ def write_html(gdf, path, title, bbox, vmin):
              font-size: 12px; cursor: pointer; }}
   .boxbtn.on {{ background: #333; color: #fff; }}
   .aoi {{ background: white; padding: 8px 10px; border-radius: 6px; font-size: 12px;
-          box-shadow: 0 1px 4px rgba(0,0,0,.3); display: none; }}
+          box-shadow: 0 1px 4px rgba(0,0,0,.3); }}
   .aoi input {{ font-family: Menlo, Consolas, monospace; font-size: 12px; width: 230px; }}
+  .aoi input.bad {{ outline: 2px solid #d62728; }}
+  .cursorpos {{ background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 4px;
+                font-family: Menlo, Consolas, monospace; font-size: 12px; min-width: 150px; }}
   .aoi button {{ font-size: 12px; margin-left: 4px; cursor: pointer; }}
   .drawing, .drawing .leaflet-interactive {{ cursor: crosshair !important; }}
   .drawing .leaflet-tooltip-pane {{ display: none; }}
@@ -384,7 +389,7 @@ aoiBox.onAdd = () => {{
   const d = L.DomUtil.create('div', 'aoi');
   d.id = 'aoi';
   d.innerHTML = `<div style="margin-bottom:4px"><b>AOI</b> (S:N,W:E)</div>
-    <input id="aoitxt" readonly><button id="aoicopy">Copy</button><button id="aoiclear">&times;</button>`;
+    <input id="aoitxt" placeholder="paste S:N,W:E, Enter"><button id="aoicopy">Copy</button><button id="aoiclear">&times;</button>`;
   L.DomEvent.disableClickPropagation(d);
   d.querySelector('#aoicopy').addEventListener('click', () => {{
     const t = document.getElementById('aoitxt');
@@ -392,9 +397,20 @@ aoiBox.onAdd = () => {{
     (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
   }});
   d.querySelector('#aoiclear').addEventListener('click', clearBox);
+  const t = d.querySelector('#aoitxt');
+  t.addEventListener('keydown', ev => {{ if (ev.key === 'Enter') drawTypedAoi(); }});
+  t.addEventListener('paste', () => setTimeout(drawTypedAoi, 0));
+  t.addEventListener('input', () => t.classList.remove('bad'));
   return d;
 }};
 aoiBox.addTo(map);
+const cursorPos = L.control({{ position: 'bottomleft' }});
+cursorPos.onAdd = () => {{
+  const d = L.DomUtil.create('div', 'cursorpos');
+  d.id = 'cursorpos';
+  return d;
+}};
+cursorPos.addTo(map);
 
 const wrapLon = x => ((x + 180) % 360 + 360) % 360 - 180;
 function startDrawing() {{
@@ -414,13 +430,31 @@ function stopDrawing() {{
 function clearBox() {{
   if (rect) map.removeLayer(rect);
   rect = null;
-  document.getElementById('aoi').style.display = 'none';
+  const t = document.getElementById('aoitxt');
+  t.value = '';
+  t.classList.remove('bad');
+}}
+// S:N,W:E; a box across the dateline has W > E
+function drawTypedAoi() {{
+  const t = document.getElementById('aoitxt');
+  const m = t.value.trim().match(/^(-?\\d+(?:\\.\\d*)?)\\s*:\\s*(-?\\d+(?:\\.\\d*)?)\\s*,\\s*(-?\\d+(?:\\.\\d*)?)\\s*:\\s*(-?\\d+(?:\\.\\d*)?)$/);
+  const [s, n, w, e0] = m ? m.slice(1).map(Number) : [];
+  if (!m || s >= n || Math.abs(s) > 90 || Math.abs(n) > 90 || Math.abs(w) > 180 || Math.abs(e0) > 180 || w === e0) {{
+    t.classList.add('bad');
+    return;
+  }}
+  t.classList.remove('bad');
+  if (drawing) stopDrawing();
+  if (rect) map.removeLayer(rect);
+  const e = e0 < w ? e0 + 360 : e0;
+  rect = L.rectangle([[s, w], [n, e]], {{ color: '#d62728', weight: 2, fill: false, interactive: false }}).addTo(map);
+  map.fitBounds(rect.getBounds(), {{ padding: [40, 40] }});
 }}
 function showAoi(b) {{
   const f = v => v.toFixed(3);
   const s = b.getSouth(), n = b.getNorth(), w = wrapLon(b.getWest()), e = wrapLon(b.getEast());
   document.getElementById('aoitxt').value = `${{f(s)}}:${{f(n)}},${{f(w)}}:${{f(e)}}`;
-  document.getElementById('aoi').style.display = 'block';
+  document.getElementById('aoitxt').classList.remove('bad');
 }}
 map.on('click', ev => {{
   if (!drawing) return;
@@ -434,11 +468,13 @@ map.on('click', ev => {{
   stopDrawing();
 }});
 map.on('mousemove', ev => {{
+  document.getElementById('cursorpos').textContent = `${{ev.latlng.lat.toFixed(4)}}, ${{wrapLon(ev.latlng.lng).toFixed(4)}}`;
   if (drawing && corner) {{
     rect.setBounds(L.latLngBounds(corner, ev.latlng));
     showAoi(rect.getBounds());
   }}
 }});
+map.on('mouseout', () => {{ document.getElementById('cursorpos').textContent = ''; }});
 document.addEventListener('keydown', ev => {{
   if (ev.key === 'Escape' && drawing) {{ clearBox(); stopDrawing(); }}
 }});
@@ -558,7 +594,7 @@ def write_readme(outdir, pages, args, vmin):
     readme = f"""# NISAR {args.product} coverage
 
 Interactive maps of NISAR {args.product} frames per region, colored by the number of acquisition dates since {args.start}. \
-Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw a box" gives an AOI as S:N,W:E.
+Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw a box" gives an AOI as S:N,W:E; an AOI pasted into the AOI field is drawn; the lower left corner shows the lat/lon under the mouse.
 
 | Region | Frames | Frames with {vmin}+ dates |
 |---|---|---|
