@@ -7,11 +7,13 @@ usage() {
     cat <<EOF
 usage: $SCRIPT_NAME [-h] [--restore] [--max-age DAYS] [--dry-run] DIR [DIR ...]
 
-Sync auxiliary data dirs (S1orbits, S1aux, WEATHER) between \$SCRATCHDIR (working
-copies) and \$WORKDIR (permanent archive). Copies only files missing on the target;
-never deletes. With --max-age, a dir is skipped if it was synced in that direction
-less than DAYS ago (marker .last_archive in the \$WORKDIR dir, .last_restore in the
-\$SCRATCHDIR dir). Does nothing when \$WORKDIR is \$SCRATCHDIR or inside it.
+Sync dirs (aux data, code, templates; paths relative to \$SCRATCHDIR) between
+\$SCRATCHDIR (working copies) and \$WORKDIR (permanent archive), to survive scratch
+purges. Archive copies new and changed files; restore copies only files missing on
+\$SCRATCHDIR. Never deletes. With --max-age, a dir is skipped if it was synced in
+that direction less than DAYS ago (marker .last_archive in the \$WORKDIR dir,
+.last_restore in the \$SCRATCHDIR dir). Does nothing when \$WORKDIR is \$SCRATCHDIR
+or inside it.
 
 options:
   -h, --help        show this help
@@ -21,6 +23,8 @@ options:
 
 Examples:
   $SCRIPT_NAME S1orbits S1aux WEATHER
+  $SCRIPT_NAME code/minsar TEMPLATES
+  $SCRIPT_NAME --restore code/minsar TEMPLATES
   $SCRIPT_NAME --max-age 7 S1orbits WEATHER
   $SCRIPT_NAME --restore --max-age 7 WEATHER
   $SCRIPT_NAME --restore --dry-run S1orbits
@@ -85,7 +89,13 @@ else
     src_root="$scratch_root"; dst_root="$work_root"; marker_name=".last_archive"
 fi
 
-rsync_opts=(-a --ignore-existing --exclude=.last_archive --exclude=.last_restore --exclude=.sync.lock)
+rsync_opts=(-a --exclude=.last_archive --exclude=.last_restore --exclude=.sync.lock --exclude=__pycache__ --exclude='*.pyc')
+# restore fills purged files only; archive also carries edited code to \$WORKDIR
+if [[ $restore_flag == "1" ]]; then
+    rsync_opts+=(--ignore-existing)
+else
+    rsync_opts+=(--update)
+fi
 [[ $dry_run_flag == "1" ]] && rsync_opts+=(-n -v)
 
 status=0

@@ -1440,18 +1440,41 @@ function aux_data_dirs_for_run() {
 }
 
 ###########################################
-# restore: $WORKDIR -> $SCRATCHDIR in the background. archive: $SCRATCHDIR -> $WORKDIR, blocking inside
-# a SLURM job (background processes are killed at job end). Each dir syncs at most every 7 days.
+# Code and templates dirs, relative to $SCRATCHDIR, backed up so jobs survive scratch purges.
+function install_dirs_for_run() {
+    local scratch_root dir abs dirs=()
+    scratch_root=$(cd "$SCRATCHDIR" && pwd -P)
+    for dir in "$MINSAR_HOME" "$TEMPLATES"; do
+        abs=$(cd "$dir" 2>/dev/null && pwd -P) || continue
+        [[ "$abs" == "$scratch_root"/* ]] && dirs+=("${abs#"$scratch_root"/}")
+    done
+    echo "${dirs[*]}"
+}
+
+###########################################
+# restore: $WORKDIR -> $SCRATCHDIR. Install dirs block (purged code must be back before jobs start,
+# at most every 3 days because scanning miniforge3 is slow); aux dirs run in the background.
+# archive: $SCRATCHDIR -> $WORKDIR, blocking inside a SLURM job (background processes are killed at
+# job end). Each dir is archived at most every 7 days.
 function sync_aux_data_for_run() {
-    local mode="$1" dirs opts=(--max-age 7)
+    local mode="$1" aux_dirs install_dirs
     local log="$WORK_DIR/out_sync_aux_data_${mode}.log"
-    dirs=$(aux_data_dirs_for_run)
-    [[ -z "$dirs" ]] && return 0
-    [[ "$mode" == "restore" ]] && opts+=(--restore)
-    if [[ "$mode" == "archive" && -n "${SLURM_JOB_ID:-}" ]]; then
-        sync_aux_data.bash "${opts[@]}" $dirs > "$log" 2>&1 || echo "sync_aux_data.bash failed: $log"
+    aux_dirs=$(aux_data_dirs_for_run)
+    install_dirs=$(install_dirs_for_run)
+    if [[ "$mode" == "restore" ]]; then
+        if [[ -n "$install_dirs" ]]; then
+            sync_aux_data.bash --restore --max-age 3 $install_dirs > "$WORK_DIR/out_sync_install_restore.log" 2>&1 \
+                || echo "sync_aux_data.bash failed: $WORK_DIR/out_sync_install_restore.log"
+        fi
+        [[ -n "$aux_dirs" ]] && nohup sync_aux_data.bash --restore --max-age 7 $aux_dirs > "$log" 2>&1 &
+        return 0
+    fi
+    local dirs="$aux_dirs $install_dirs"
+    [[ -z "${dirs// /}" ]] && return 0
+    if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+        sync_aux_data.bash --max-age 7 $dirs > "$log" 2>&1 || echo "sync_aux_data.bash failed: $log"
     else
-        nohup sync_aux_data.bash "${opts[@]}" $dirs > "$log" 2>&1 &
+        nohup sync_aux_data.bash --max-age 7 $dirs > "$log" 2>&1 &
     fi
     return 0
 }

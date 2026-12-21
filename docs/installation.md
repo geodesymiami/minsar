@@ -83,8 +83,8 @@ You can't be sure the new installation works until you have tested it. It is rec
 ### #Orbits and aux files
 This has created directories for the orbits for Sentinel-1 (`$SENTINEL_ORBITS`), which The can be downloaded using `dloadOrbits.py`. The IPF calibration files (`SENTINEL_AUX`) are downloaded from: https://qc.sentinel1.eo.esa.int/aux_cal/ .
 
-### #Keep copys in the case your `$SCRATCHDIR` gets purged
-The `$SENTINEL_ORBITS` and `miniconda3.tar` are located on `$SCRATCHDIR` which  gets purged every couple of weeks. `minsarApp.bash uses `$MINSAR_HOME/tools/miniconda3.tar` and  `$WORKDIR/S1orbits.tar`  if files have been purged`.
+### #Keep copies in case your `$SCRATCHDIR` gets purged
+Jobs can only read `$SCRATCHDIR`, so the installation (`$MINSAR_HOME`, including `tools/miniforge3`), `$TEMPLATES` and the aux data (`S1orbits`, `S1aux`, `WEATHER`) live there and are mirrored to the same relative paths under `$WORKDIR`. `minsarApp.bash` restores purged files at its start (code and templates at most every 3 days) and archives at its end (at most every 7 days). The mirror is a backup only: conda environments work only at their install path. To sync by hand: `sync_aux_data.bash code/minsar TEMPLATES` and `sync_aux_data.bash --restore code/minsar TEMPLATES`.
 
 ### Next steps and possible problems
 * To check your installation, run the testdata as explained [here](https://github.com/geodesymiami/minsar/wiki/Testing-the-code). You need to have the testdata in your `$TESTDATA_ISCE` directory.
