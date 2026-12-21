@@ -72,7 +72,11 @@ def build_job_commands(template_file, processing_dir):
     # unlike `|| exit 1`, a pasted line does not close an interactive shell.
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --dostep load_data &&")
     command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 &&")
-    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} &&")
+    # Weather data download runs during the inversion; wait keeps correct_troposphere off half-written files.
+    command.append(f"{{ download_weather_data.py {processing_dir} > {processing_dir}/download_weather_data.log 2>&1 & }} &&")
+    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --end correct_ionosphere &&")
+    command.append("wait &&")
+    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --start correct_troposphere &&")
     # Script reads mintpy.plot from smallbaselineApp.cfg and skips when full plotting is on.
     command.append(
         f"plot_mintpy_summary_pngs.py --dir {processing_dir} -t smallbaselineApp.cfg &&"
