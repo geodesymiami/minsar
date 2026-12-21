@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from minsar.objects import message_rsmas
-from minsar.utils.sweets_product_download import _format_exc
+from minsar.utils.sweets_product_download import DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS, _format_exc
 
 DESCRIPTION = (
     "Download DEM, water mask, and SAFE or OPERA CSLC products for a sweets config. "
@@ -18,7 +18,7 @@ DESCRIPTION = (
 EXAMPLE = """Examples:
   sweets_download.py --config sweets_config.yaml
   sweets_download.py --config sweets_config.yaml --force
-  sweets_download.py --config sweets_config.yaml --download-retries 10
+  sweets_download.py --config sweets_config.yaml --download-timeout-hours 4
 """
 
 
@@ -30,11 +30,11 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--config", type=Path, default=Path("sweets_config.yaml"), help="sweets config YAML (default: sweets_config.yaml)")
     parser.add_argument("--force", action="store_true", help="re-download all products even when valid files exist")
-    parser.add_argument("--download-retries", type=int, default=10, metavar="N", help="retry SAFE burst download up to N times after ASF RetryError (default: 10)")
+    parser.add_argument("--download-timeout-hours", type=float, default=DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS, metavar="H", help="keep retrying SAFE burst downloads on ASF server/connection errors for up to H hours (default: %(default)g)")
     return parser
 
 
-def download_products(work_dir: Path, config: Path, *, skip_existing: bool = True, download_retries: int = 10) -> None:
+def download_products(work_dir: Path, config: Path, *, skip_existing: bool = True, download_timeout_hours: float = DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS) -> None:
     """Download SWEETS inputs listed in config."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
     from minsar.utils.sweets_product_download import download_cslcs, download_safes
@@ -53,7 +53,7 @@ def download_products(work_dir: Path, config: Path, *, skip_existing: bool = Tru
     if kind == "safe":
         if not hasattr(search, "download_static_layers"):
             get_burst_db()
-        download_safes(search, skip_existing=skip_existing, retries=download_retries)
+        download_safes(search, skip_existing=skip_existing, timeout_hours=download_timeout_hours)
         return
     if kind == "nisar-gslc":
         # nisar_download.py downloads the GSLCs
@@ -79,10 +79,10 @@ def main(iargs: list[str] | None = None) -> int:
         str(work_dir),
         os.path.basename(__file__) + " " + " ".join(iargs if iargs is not None else sys.argv[1:]),
     )
-    if inps.download_retries < 1:
-        parser.error("--download-retries must be >= 1")
+    if inps.download_timeout_hours <= 0:
+        parser.error("--download-timeout-hours must be > 0")
     try:
-        download_products(work_dir, inps.config, skip_existing=not inps.force, download_retries=inps.download_retries)
+        download_products(work_dir, inps.config, skip_existing=not inps.force, download_timeout_hours=inps.download_timeout_hours)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {_format_exc(exc)}", file=sys.stderr)
         return 1

@@ -17,8 +17,14 @@ MISSING_BURSTS_HEADER = (
     "# ASF burst SLC acquisitions skipped (not downloaded; processing continues without them).\n"
     "# Columns: YYYYMMDD orbit swath pol  reason\n"
 )
-DEFAULT_BURST_DOWNLOAD_RETRIES = 10
-BURST_DOWNLOAD_RETRY_SLEEP_SECS = 60
+DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS = 2.0
+BURST_DOWNLOAD_FIRST_SLEEP_SECS = 60
+BURST_DOWNLOAD_MAX_SLEEP_SECS = 600
+RETRYABLE_HTTP_STATUS = {408, 429}
+
+
+class AsfUnavailableError(RuntimeError):
+    """ASF/Earthdata kept failing with server or connection errors until the retry deadline."""
 
 
 class MissingBurstsLog:
@@ -449,27 +455,53 @@ def _format_exc(exc: BaseException) -> str:
     return f"{type(exc).__name__} (no message)"
 
 
-def _download_bursts_with_retries(burst_infos, *, retries: int = DEFAULT_BURST_DOWNLOAD_RETRIES) -> None:
-    """Call burst2safe.download_bursts, retrying ASF HTTP 202 RetryError."""
+def _is_transient_server_error(exc: BaseException) -> bool:
+    import asyncio
+
+    import aiohttp
+
+    if isinstance(exc, aiohttp.ClientResponseError):
+        return exc.status >= 500 or exc.status in RETRYABLE_HTTP_STATUS
+    return isinstance(exc, (aiohttp.ClientConnectionError, aiohttp.ServerTimeoutError, asyncio.TimeoutError))
+
+
+def _download_bursts_with_retries(
+    burst_infos, *, timeout_hours: float = DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS
+) -> None:
+    """Call burst2safe.download_bursts, retrying ASF 202 RetryError and transient server/connection errors."""
     from burst2safe.download import download_bursts
     from tenacity import RetryError
 
-    attempts = max(1, retries)
-    for attempt in range(1, attempts + 1):
+    deadline = time.monotonic() + timeout_hours * 3600
+    sleep_secs = BURST_DOWNLOAD_FIRST_SLEEP_SECS
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             download_bursts(burst_infos)
             return
-        except RetryError as exc:
-            if attempt == attempts:
-                raise RuntimeError(f"Burst download failed after {attempts} attempts (ASF RetryError)") from exc
+        except Exception as exc:
+            server_error = _is_transient_server_error(exc)
+            if not server_error and not isinstance(exc, RetryError):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= sleep_secs:
+                msg = f"Burst download failed after {attempt} attempts over {timeout_hours:g} h: {_format_exc(exc)}"
+                if server_error:
+                    raise AsfUnavailableError(msg) from exc
+                raise RuntimeError(msg) from exc
             print(
-                f"Burst download retry {attempt}/{attempts} after ASF RetryError; sleeping {BURST_DOWNLOAD_RETRY_SLEEP_SECS}s",
+                f"Burst download attempt {attempt} failed ({type(exc).__name__}: {_format_exc(exc)}); "
+                f"retrying in {sleep_secs}s, {remaining / 60:.0f} min left",
                 file=sys.stderr,
             )
-            time.sleep(BURST_DOWNLOAD_RETRY_SLEEP_SECS)
+            time.sleep(sleep_secs)
+            sleep_secs = min(sleep_secs * 2, BURST_DOWNLOAD_MAX_SLEEP_SECS)
 
 
-def download_safes(search, *, skip_existing: bool = True, retries: int = DEFAULT_BURST_DOWNLOAD_RETRIES) -> list[Path]:
+def download_safes(
+    search, *, skip_existing: bool = True, timeout_hours: float = DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS
+) -> list[Path]:
     """Download burst SLCs and build SAFE directories, optionally skipping valid products."""
     from burst2safe import utils as burst_utils
     from burst2safe.safe import Safe
@@ -509,13 +541,15 @@ def download_safes(search, *, skip_existing: bool = True, retries: int = DEFAULT
     for burst_set in valid_sets:
         info = burst_set[0]
         try:
-            _download_bursts_with_retries(burst_set, retries=retries)
+            _download_bursts_with_retries(burst_set, timeout_hours=timeout_hours)
             for item in burst_set:
                 item.add_shape_info()
                 item.add_start_stop_utc()
             safe = Safe(burst_set, search.all_anns, search.out_dir)
             safe_paths.append(safe.create_safe())
             safe.cleanup()
+        except AsfUnavailableError:
+            raise
         except (OSError, RuntimeError, ValueError) as exc:
             missing_log.record(
                 orbit=info.absolute_orbit,
