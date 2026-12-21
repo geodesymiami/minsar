@@ -70,6 +70,8 @@ The last form needs no AOI: it processes the whole frame (as `--whole-frame`, co
 
 Steps: `download_gslc`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries`, `dolphin_2_he5`, `ingest_insarmaps`, `upload`.
 
+The `dolphin_timeseries` job also runs `create_backscatter_viewer.py` into `<dolphin_dir>/pic/backscatter/`, linked from `pic/index.html` and uploaded with it. `--minsar.backscatter_flag False` switches it off.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `minsar.aoi` | from the AOI | area downloaded and processed |

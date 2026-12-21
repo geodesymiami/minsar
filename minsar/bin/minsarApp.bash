@@ -37,6 +37,7 @@ helptext="                                                                      
                                                                                  \n\
    --upload    [--no-upload]    upload data products to jetstream (default)      \n\
    --insarmaps [--no-insarmaps] ingest into insarmaps (default is yes for mintpy no for miaplpy)  \n\
+   --backscatter [--no-backscatter] backscatter viewer in pic/backscatter (default) \n\
                                                                                  \n\
    --start STEP          start processing at the named step [default: download]. \n\
    --end STEP, --stop STEP                                                       \n\
@@ -344,6 +345,14 @@ do
             ;;
         --no-upload)
             upload_flag=0
+            shift
+            ;;
+        --backscatter)
+            backscatter_flag=1
+            shift
+            ;;
+        --no-backscatter)
+            backscatter_flag=0
             shift
             ;;
         --no-orbit-download)
@@ -678,6 +687,11 @@ if [[ ! -v upload_flag ]]; then
    else
        upload_flag=1
    fi
+fi
+
+if [[ ! -v backscatter_flag ]]; then
+   backscatter_flag=1
+   [[ "${template[minsar.backscatter_flag]:-}" == "False" ]] && backscatter_flag=0
 fi
 
 if [ ! -z ${sleep_time+x} ]; then
@@ -1190,6 +1204,12 @@ if [[ $mintpy_flag == "1" ]]; then
         run_command "run_workflow.bash --dostep mintpy"
     fi
 
+    # ALOS-2: the SLCs the viewer reads are made by the MiaplPy prep job
+    if [[ $backscatter_flag == "1" ]] && ! platform_is_alos2 "$platform_str"; then
+        run_command "cmd2jobfile.py --submit -- create_backscatter_viewer.py $template_file --project-dir $WORK_DIR --outdir $mintpy_dir_name/pic/backscatter"
+        run_command "create_html.py $mintpy_dir_name/pic"    # the MintPy job wrote index.html before the viewer existed
+    fi
+
     # summarize profiling logs
     if [[ $PROFILE_FLAG == "True" ]]; then
         run_command "summarize_resource_usage.py $template_file SLC run_files --outdir ${mintpy_dir_name}/pic"
@@ -1282,6 +1302,8 @@ if [[ $miaplpy_flag == "1" ]]; then
         fi
         run_command "create_save_hdfeos5_jobfile.py  $template_file $network_dir --outdir $network_dir/run_files --outfile run_10_save_hdfeos5_radar_0 --queue $QUEUENAME"
         run_command "run_workflow.bash $template_file --dir $miaplpy_dir_name --start 10"
+
+        [[ $backscatter_flag == "1" ]] && run_command "cmd2jobfile.py --submit -- create_backscatter_viewer.py $template_file --project-dir $WORK_DIR --outdir $network_dir/pic/backscatter"
 
         # create index.html with all images
         run_command "create_html.py ${network_dir}/pic"

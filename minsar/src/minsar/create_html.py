@@ -105,6 +105,8 @@ def build_html(directory_path):
     html_content += f'  <h1>{project_name}</h1>\n'
 
     html_content += f'  <h2>{orig_dir}</h2>\n'
+    for viewer in sorted(pathlib.Path(".").glob("backscatter*/index.html")):
+        html_content += f'  <p><a href="{viewer.as_posix()}">Backscatter viewer ({viewer.parent.name})</a></p>\n'
     #if 'miaplpy' in directory_path:
     #   html_content += f'  <h2>network: {network_type}</h2>\n'
 

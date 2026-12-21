@@ -1340,11 +1340,20 @@ def _cslc_dolphin_unwrap_commands(
     ]
 
 
-def _dolphin_plot_commands(dolphin_dir: str = DEFAULT_DOLPHIN_DIR) -> list[str]:
+def _dolphin_plot_commands(dolphin_dir: str = DEFAULT_DOLPHIN_DIR, backscatter_command: str = "") -> list[str]:
+    """Minsar-env tail of a dolphin job; the backscatter viewer comes before create_html.py, which links it."""
     return [
         f"plot_dolphin_summary_pngs.py --dir {dolphin_dir}",
+        *([backscatter_command] if backscatter_command else []),
         f"create_html.py {dolphin_dir}/pic",
     ]
+
+
+def _backscatter_command(workflow: str, stage: str, context: dict[str, object], work_dir: Path, dolphin_dir: str) -> str:
+    """create_backscatter_viewer.py line for the NISAR GSLC timeseries job; '' when off (minsar.backscatter_flag) or not NISAR."""
+    if workflow != "gslc" or stage != "dolphin_timeseries" or not context.get("backscatter") or not context.get("template"):
+        return ""
+    return f"create_backscatter_viewer.py {_q(context['template'])} --project-dir {_q(work_dir)} --outdir {dolphin_dir}/pic/backscatter"
 
 
 def _cslc_dolphin_timeseries_commands(yaml_name: str = "dolphin_config.yaml") -> list[str]:
@@ -1915,6 +1924,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
         "deramp": options.get("dolphin.deramp", "auto"),
         "whole_frame": options.get("minsar.download", "auto"),
+        "backscatter": str(options.get("minsar.backscatter_flag", "auto")).lower() != "false",
         "download_parallel": options.get("minsar.downloadParallel", "auto"),
         "strides": parse_strides(options.get("dolphin.strides", "auto")),
         "half_window": parse_strides(options.get("dolphin.halfWindow", "auto")),
@@ -2272,7 +2282,8 @@ def _create_files(
             run_command = _disp_s1_run_script(command)
         elif name in PIXI_STAGES and profile.execution_mode != "launcher-task-list":
             if name in _DOLPHIN_PIXI_PLOT_TAIL_STAGES:
-                run_command = _pixi_run_script_with_tail(command, _dolphin_plot_commands(dolphin_dir))
+                backscatter_command = _backscatter_command(workflow, name, context, work_dir, dolphin_dir)
+                run_command = _pixi_run_script_with_tail(command, _dolphin_plot_commands(dolphin_dir, backscatter_command))
             else:
                 run_command = _pixi_run_script(command)
         _write_run_file(

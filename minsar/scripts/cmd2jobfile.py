@@ -102,7 +102,7 @@ def main(iargs=None):
                 body = ''
     else:
         # Command mode: all args form one command line
-        job_name = args[0] if args else 'cmd2job'
+        job_name = Path(args[0]).stem
         body = ' '.join(args)
 
     job_obj = JOB_SUBMIT(inps)
