@@ -1556,7 +1556,7 @@ def get_queue_rerun_params(platform_name, queue_name):
 def count_reruns_for_job(job_file_path):
     """
     Count how many times this job file has been rerun (from rerun.log).
-    Used for switch_queue=after_2: switch only after the second timeout.
+    Used for switch_queue=after_N: switch only after the N-th timeout.
     """
     job_dir = os.path.dirname(os.path.abspath(job_file_path))
     job_basename = os.path.basename(job_file_path)
@@ -1608,8 +1608,8 @@ def compute_rerun_walltime_and_queue(job_file_path, config_file='job_defaults.cf
     rerun_count = count_reruns_for_job(job_file_path)
     if switch_raw == 'yes':
         switch_yes = True
-    elif switch_raw == 'after_2':
-        switch_yes = rerun_count >= 1
+    elif re.fullmatch(r'after_\d+', switch_raw):
+        switch_yes = rerun_count >= int(switch_raw.split('_')[1]) - 1
     else:
         switch_yes = False
     factor_switch_str = config[step_name].get('rerun_walltime_factor_switch', 'n/a').strip().lower()
