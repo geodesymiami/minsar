@@ -4,7 +4,8 @@
 Method gunw inverts the ionospherePhaseScreen layers of the NISAR GUNW products in interferograms/
 (the ASF's split-spectrum estimate) to one screen per date with disp-nisar. Method split runs dolphin on
 frequency B (5 MHz side band) of the GSLCs into DOLPHIN_DIR/freqB and estimates the ionosphere from the
-frequency A and B time series with disp-nisar; it needs no GUNWs. The corrections are relative to the
+frequency A and B time series with disp-nisar; it needs no GUNWs. Method parent warps the corrections of
+--parent-dir (the --stack parent's whole-frame estimate) onto this time series' grid. The corrections are relative to the
 first date and in the convention of the dolphin displacement (positive toward the satellite);
 dolphin2he5.py --iono-dir subtracts them.
 Runs in the sweets environment.
@@ -33,13 +34,15 @@ EXAMPLES = """Examples:
   dolphin_iono.py dolphin --method gunw
   dolphin_iono.py $SCRATCHDIR/HawaiiKilaueaNisarA151/dolphin --method gunw --num-workers 8
   dolphin_iono.py dolphin --method split
+  dolphin_iono.py dolphin_fine --method parent --parent-dir $SCRATCHDIR/AppalachiaF20NisarA119/dolphin_coarse_ms15/iono_split
 """
 
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("dolphin_dir", metavar="DOLPHIN_DIR", type=Path, help="dolphin work directory with timeseries/")
-    parser.add_argument("--method", required=True, choices=["gunw", "split"], help="gunw: phase screens of the NISAR GUNW products; split: split-spectrum from frequency A and B")
+    parser.add_argument("--method", required=True, choices=["gunw", "split", "parent"], help="gunw: phase screens of the NISAR GUNW products; split: split-spectrum from frequency A and B; parent: the corrections of --parent-dir")
+    parser.add_argument("--parent-dir", type=Path, metavar="DIR", help="iono_gunw or iono_split directory of the --stack parent (with --method parent)")
     parser.add_argument("--num-workers", type=int, default=4, help="parallel reads and warps (default: %(default)s)")
     return parser
 
@@ -244,10 +247,67 @@ def split_corrections(dolphin_dir: Path) -> Path:
     return out_dir
 
 
+def parent_corrections(dolphin_dir: Path, parent_dir: Path) -> Path:
+    """Write DOLPHIN_DIR/iono_parent/iono_correction_<date>.tif and iono.log: the corrections of parent_dir on this time series' grid.
+
+    The parent's corrections are relative to its first date; a later first date here is subtracted from each date.
+    """
+    import numpy as np
+    import rasterio
+    from rasterio.warp import Resampling, reproject
+
+    dolphin_dir = dolphin_dir.resolve()
+    parent_dir = parent_dir.expanduser().resolve()
+    log = parent_dir / "iono.log"
+    if not log.is_file():
+        raise FileNotFoundError(f"Missing {log}")
+    # dolphin_he5_utils.read_correction_log needs mintpy, which the sweets environment lacks
+    info = {key: value.strip() for key, _, value in (line.partition(":") for line in log.read_text().splitlines())}
+    rasters = timeseries_rasters(dolphin_dir / "timeseries")
+    reference_date = rasters[0].stem.split("_")[0]
+    dates = [path.stem.split("_")[1] for path in rasters]
+    parent_files = {date: parent_dir / f"iono_correction_{date}.tif" for date in [reference_date, *dates]}
+    # the parent's own first date has no file: its correction is zero
+    missing = sorted(date for date, path in parent_files.items() if not path.is_file() and date != info.get("reference_date"))
+    if missing:
+        raise FileNotFoundError(f"No ionosphere correction in {parent_dir} for: {' '.join(missing)}")
+
+    with rasterio.open(rasters[0]) as grid:
+        profile = grid.profile
+        shape, transform, crs = (grid.height, grid.width), grid.transform, grid.crs
+    profile.update(dtype="float32", count=1, nodata=np.nan, compress="deflate")
+
+    def on_grid(date: str) -> np.ndarray:
+        if not parent_files[date].is_file():
+            return np.zeros(shape, dtype=np.float32)
+        warped = np.full(shape, np.nan, dtype=np.float32)
+        with rasterio.open(parent_files[date]) as src:
+            reproject(rasterio.band(src, 1), warped, dst_transform=transform, dst_crs=crs, dst_nodata=np.nan, resampling=Resampling.bilinear)
+        if not np.isfinite(warped).any():
+            raise ValueError(f"{parent_files[date]} does not cover this time series")
+        return warped
+
+    out_dir = dolphin_dir / "iono_parent"
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir()
+    at_reference = on_grid(reference_date)
+    for date in dates:
+        with rasterio.open(out_dir / f"iono_correction_{date}.tif", "w", **profile) as out:
+            out.write(on_grid(date) - at_reference, 1)
+    (out_dir / "iono.log").write_text(f"method: {info.get('method', 'unknown')}\nreference_date: {reference_date}\nparent: {parent_dir}\n")
+    return out_dir
+
+
 def main(iargs: list[str] | None = None) -> int:
-    inps = create_parser().parse_args(args=iargs)
+    parser = create_parser()
+    inps = parser.parse_args(args=iargs)
+    if (inps.method == "parent") != (inps.parent_dir is not None):
+        parser.error("--method parent and --parent-dir go together")
     try:
-        if inps.method == "split":
+        if inps.method == "parent":
+            print(parent_corrections(inps.dolphin_dir, inps.parent_dir))
+        elif inps.method == "split":
             print(split_corrections(inps.dolphin_dir))
         else:
             print(gunw_corrections(inps.dolphin_dir, inps.num_workers))

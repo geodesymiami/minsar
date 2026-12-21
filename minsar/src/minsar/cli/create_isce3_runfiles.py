@@ -1008,12 +1008,14 @@ def _he5_command(
     tropo_method: str | None = None,
     tropo_missing: str | None = None,
     iono_method: str | None = None,
+    iono_parent_dir: str | None = None,
     date_flags: str = "",
     deramp: str = "no",
 ) -> str:
     """dolphin2he5 run-file lines with explicit HE5 method label; first the corrections of dolphin_tropo.py and dolphin_iono.py when a method is set.
 
     iono_method is None for Sentinel-1. For NISAR, "no" and "split" add NoIono and SplitIono to the label so the files of each method can exist side by side.
+    With iono_parent_dir (--stack) the corrections of that directory are warped to this grid; iono_method is then the parent's method.
     """
     from minsar.utils.sweets_pixi import SWEETS_PATH_EXPORT
 
@@ -1027,7 +1029,10 @@ def _he5_command(
         missing = f" --missing {tropo_missing}" if tropo_missing in TROPO_MISSING_CHOICES else ""
         corrections.append(f"dolphin_tropo.py {dolphin_dir} --method {tropo_method}{missing}")
         he5 += f" --tropo-dir {dolphin_dir}/tropo_{tropo_method}"
-    if iono_method and iono_method != "no":
+    if iono_method and iono_method != "no" and iono_parent_dir:
+        corrections.append(f"dolphin_iono.py {dolphin_dir} --method parent --parent-dir {iono_parent_dir}")
+        he5 += f" --iono-dir {dolphin_dir}/iono_parent"
+    elif iono_method and iono_method != "no":
         corrections.append(f"dolphin_iono.py {dolphin_dir} --method {iono_method}")
         he5 += f" --iono-dir {dolphin_dir}/iono_{iono_method}"
     if not corrections:
@@ -1616,7 +1621,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tropo-method", metavar="NAME", help="tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)")
     parser.add_argument("--tropo-missing", metavar="NAME", help="dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)")
-    parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: auto (gunw, or split where GUNW pairs leave dates unlinked), gunw, split or no (Default: dolphin.ionosphericDelay.method)")
+    parser.add_argument("--iono-method", metavar="NAME", help="NISAR ionospheric correction: auto (with --stack the corrections of PARENT; else gunw, or split where GUNW pairs leave dates unlinked), gunw, split or no (Default: dolphin.ionosphericDelay.method)")
     parser.add_argument("--whole-frame", action="store_true", help="NISAR: download the whole GSLC frames; dolphin reads GeoTIFF copies of the AOI window (Default: minsar.download, auto for aoi)")
     parser.add_argument("--parallel", dest="download_parallel", metavar="N", help=f"NISAR downloads at once (Default: minsar.downloadParallel, auto for {DEFAULT_DOWNLOAD_PARALLEL})")
     parser.add_argument("--unwrap-method", metavar="NAME", help=f"unwrap method (Default: dolphin.unwrap.method, auto for {DEFAULT_UNWRAP_METHOD})")
@@ -1638,7 +1643,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--stack",
         metavar="PARENT",
         default=None,
-        help="dolphin on the data of $SCRATCHDIR/PARENT: SAFE its GSLC bursts (no own download or COMPASS); NISAR its whole-frame GSLCs and GUNWs, linked instead of downloaded",
+        help="dolphin on the data of $SCRATCHDIR/PARENT: SAFE its GSLC bursts (no own download or COMPASS); NISAR its whole-frame GSLCs and GUNWs, linked instead of downloaded, and with --iono-method auto its ionosphere corrections",
     )
     parser.add_argument("--run", action="store_true", help="after creating files, run run_isce3_workflow.bash run_files_isce3 --start 1 --end N")
     parser.add_argument("--print-project", action="store_true", help=argparse.SUPPRESS)
@@ -2891,9 +2896,12 @@ def _gslc_stage_bodies(
     slc_files = f"$(nisar_gslc_files.py data{date_flags})"
     frames = _nisar_frames(context)
     frames_flag = f" --frames {','.join(map(str, frames))}" if len(frames) > 1 else ""
+    iono_parent_dir = context.get("iono_parent_dir")
+    # the parent's corrections need neither GUNWs nor frequency B
+    download_iono = "no" if iono_parent_dir else iono_method or "no"
     download = _bash_script(
         f"sweets_download.py --config {cfg}",
-        f"nisar_download.py --config {cfg}{' --whole-frame' if whole_frame else ''} --parallel {download_parallel}{frames_flag} --iono-method {iono_method or 'no'}"
+        f"nisar_download.py --config {cfg}{' --whole-frame' if whole_frame else ''} --parallel {download_parallel}{frames_flag} --iono-method {download_iono}"
         + (f" --stack {context['stack_dir']}" if context.get("stack_dir") else ""),
     )
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
@@ -2908,6 +2916,7 @@ def _gslc_stage_bodies(
         tropo_method=tropo_method,
         tropo_missing=tropo_missing,
         iono_method=iono_method,
+        iono_parent_dir=str(iono_parent_dir) if iono_parent_dir else None,
         date_flags=date_flags,
         deramp=_deramp(context.get("deramp")),
     )
@@ -3044,14 +3053,37 @@ def _resolve_auto_nisar_resolution(context: dict) -> tuple[str, str]:
     return name, f"auto: {name}, the AOI holds {part:.0%} of frame {frame}"
 
 
+def _parent_iono_dir(stack_dir: Path) -> tuple[Path, str] | None:
+    """The --stack parent's ionosphere corrections written last (dolphin*/iono_*/iono.log) and their method; None when it has none."""
+    from minsar.utils.dolphin_he5_utils import read_correction_log
+
+    logs = sorted(stack_dir.glob("dolphin*/iono_*/iono.log"), key=lambda log: log.stat().st_mtime)
+    if not logs:
+        return None
+    iono_dir = logs[-1].parent
+    method = read_correction_log(iono_dir, "iono").get("method")
+    if method not in ("gunw", "split"):
+        raise ValueError(f"--stack: unknown method {method!r} in {logs[-1]}")
+    return iono_dir, method
+
+
 def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
-    """gunw when the GUNW pairs at the ASF link every GSLC date of the template's AOI, track, frames and dates, else split; with the reason."""
+    """The method of the --stack parent's corrections (context["iono_parent_dir"] is set); else gunw when the GUNW pairs at the ASF
+    link every GSLC date of the template's AOI, track, frames and dates, else split. With the reason."""
     from minsar.utils.nisar_download import gunw_gaps
 
+    no_parent = ""
+    if context.get("stack_dir"):
+        stack_dir = Path(str(context["stack_dir"]))
+        parent = _parent_iono_dir(stack_dir)
+        if parent is not None:
+            context["iono_parent_dir"] = str(parent[0])
+            return parent[1], f"from {parent[0].relative_to(stack_dir.parent)}"
+        no_parent = f"no correction in {stack_dir.name}, "
     dates, unlinked = gunw_gaps(*_nisar_search_args(context))
     if not unlinked:
-        return "gunw", f"auto: GUNW pairs link all {len(dates)} dates"
-    return "split", f"auto: no GUNW pair links {len(unlinked)} of {len(dates)} dates, {unlinked[0]} … {unlinked[-1]}"
+        return "gunw", f"auto: {no_parent}GUNW pairs link all {len(dates)} dates"
+    return "split", f"auto: {no_parent}no GUNW pair links {len(unlinked)} of {len(dates)} dates, {unlinked[0]} … {unlinked[-1]}"
 
 
 def _nisar_frames(context: dict) -> list[int]:
@@ -3553,8 +3585,6 @@ def main(iargs: list[str] | None = None) -> int:
                 args.half_window_yx = half_window_cli
         if workflow == "gslc":
             args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
-            if args.iono_method == "auto":
-                args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
             # neither --stride/--half-window nor the template: the resolution follows the AOI
             if strides_cli is None or half_window_cli is None:
                 name, args.resolution_note = _resolve_auto_nisar_resolution(context)
@@ -3601,6 +3631,9 @@ def main(iargs: list[str] | None = None) -> int:
                 work_dir.mkdir(parents=True, exist_ok=True)
                 for dest in link_stack(work_dir, stack_dir):
                     print(f"Linked: {dest} -> {dest.resolve()}")
+        # after --stack: auto takes the parent's corrections
+        if workflow == "gslc" and args.iono_method == "auto":
+            args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
         he5_config, he5_preset, he5_preset_naming = _resolve_he5_naming(work_dir, args, argv)
         args.dolphin_config_preset = he5_config
         args.preset = he5_preset
