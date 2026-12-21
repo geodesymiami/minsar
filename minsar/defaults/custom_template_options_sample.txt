@@ -35,6 +35,16 @@ dolphin.strides = 1,4
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
 dolphin.strides = 1,4
 
+[FernandinaSenD128]
+minsar.aoi = -0.509:-0.259,-91.662:-91.377
+mintpy.geocode.laloStep = 0.0006,0.0006
+miaplpy.subset.lalo = -0.408:-0.34,-91.576:-91.508
+
+[FernandinaSenA106]
+minsar.aoi = -0.509:-0.259,-91.662:-91.377
+mintpy.geocode.laloStep = 0.0006,0.0006
+miaplpy.subset.lalo = -0.408:-0.34,-91.576:-91.508
+
 ###########################
 [HawaiiSenA124]
 minsar.aoi = 19.27:19.6,-155.8:-154.8
