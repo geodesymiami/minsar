@@ -2331,10 +2331,7 @@ def _nisar_size_lines(context: dict[str, object], strides: tuple[int, int] | Non
     stride_y, stride_x = strides or (1, 1)
     out_length, out_width = length // stride_y, width // stride_x
     units = out_length * out_width / NOMINAL_BURST_SIZE_SAMPLES
-    data_dir = Path(str(context["stack_dir"])) / "data" if context.get("stack_dir") else work_dir / "data"
-    start, end = str(context.get("start_date") or "").replace("-", ""), str(context.get("end_date") or "").replace("-", "")
-    dates = {m.group(1) for f in data_dir.glob("**/NISAR_L2_*_GSLC_*.h5") for m in [re.search(r"_(\d{8})T", f.name)] if m}
-    dates = {d for d in dates if (not start or d >= start) and (not end or d <= end)}
+    dates = _gslc_dates_on_disk(context, work_dir)
     lines = [f"Size: input {length} x {width} ({length * width / 1e6:.1f} M px), output {out_length} x {out_width} ({out_length * out_width / 1e6:.1f} M px, "
              f"{units:.3f} units), {len(dates) if dates else 'n/a (no GSLCs yet)'} dates"]
     rows = {}
@@ -3057,18 +3054,37 @@ def _resolve_auto_nisar_resolution(context: dict) -> tuple[str, str]:
     return name, f"auto: {name}, the AOI holds {part:.0%} of frame {frame}"
 
 
-def _parent_iono_dir(stack_dir: Path) -> tuple[Path, str] | None:
-    """The --stack parent's ionosphere corrections written last (dolphin*/iono_*/iono.log) and their method; None when it has none."""
+def _gslc_dates_on_disk(context: dict, work_dir: Path) -> set[str]:
+    """GSLC dates in data/ (the --stack parent's) within asf.startDate and asf.endDate."""
+    data_dir = Path(str(context["stack_dir"])) / "data" if context.get("stack_dir") else work_dir / "data"
+    start, end = str(context.get("start_date") or "").replace("-", ""), str(context.get("end_date") or "").replace("-", "")
+    dates = {m.group(1) for f in data_dir.glob("**/NISAR_L2_*_GSLC_*.h5") for m in [re.search(r"_(\d{8})T", f.name)] if m}
+    return {d for d in dates if (not start or d >= start) and (not end or d <= end)}
+
+
+def _parent_iono_dir(stack_dir: Path, dates: set[str]) -> tuple[Path, str] | None:
+    """The --stack parent's newest ionosphere corrections (dolphin*/iono_*/iono.log) that cover all dates, and their method;
+    None when the parent has none; stops when none covers the dates."""
     from minsar.utils.dolphin_he5_utils import read_correction_log
 
-    logs = sorted(stack_dir.glob("dolphin*/iono_*/iono.log"), key=lambda log: log.stat().st_mtime)
+    logs = sorted(stack_dir.glob("dolphin*/iono_*/iono.log"), key=lambda log: log.stat().st_mtime, reverse=True)
     if not logs:
         return None
-    iono_dir = logs[-1].parent
-    method = read_correction_log(iono_dir, "iono").get("method")
-    if method not in ("gunw", "split"):
-        raise ValueError(f"--stack: unknown method {method!r} in {logs[-1]}")
-    return iono_dir, method
+    ranges = []
+    for log in logs:
+        iono_dir = log.parent
+        values = read_correction_log(iono_dir, "iono")
+        covered = {values.get("reference_date", "")} | {path.stem.removeprefix("iono_correction_") for path in iono_dir.glob("iono_correction_*.tif")}
+        if dates <= covered:
+            if values.get("method") not in ("gunw", "split"):
+                raise ValueError(f"--stack: unknown method {values.get('method')!r} in {log}")
+            return iono_dir, values["method"]
+        span = sorted(d for d in covered if d)
+        ranges.append(f"{iono_dir.relative_to(stack_dir)} {span[0]}-{span[-1]}" if span else str(iono_dir.relative_to(stack_dir)))
+    raise ValueError(
+        f"--stack: no ionosphere correction of {stack_dir.name} covers the {len(dates)} dates {min(dates)}-{max(dates)} "
+        f"({'; '.join(ranges)}); use --start-date/--end-date within one of them, or --iono-method gunw, split or no"
+    )
 
 
 def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
@@ -3079,7 +3095,7 @@ def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     no_parent = ""
     if context.get("stack_dir"):
         stack_dir = Path(str(context["stack_dir"]))
-        parent = _parent_iono_dir(stack_dir)
+        parent = _parent_iono_dir(stack_dir, _gslc_dates_on_disk(context, stack_dir))
         if parent is not None:
             context["iono_parent_dir"] = str(parent[0])
             return parent[1], f"from {parent[0].relative_to(stack_dir.parent)}"
