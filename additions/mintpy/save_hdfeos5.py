@@ -401,7 +401,7 @@ def get_output_filename(
     SW = metadata['beam_mode']
     orbit_direction_str = get_orbit_direction_str(metadata)
     method_str = he5_method_filename_token(metadata.get('post_processing_method', 'MintPy'))
-    # dolphin: <window>_<strides>, e.g. dolphin_13-25_3-6
+    # dolphin: <ministack>-<window>-<strides>, e.g. dolphin_15-25-25-20-20
     if (method_str in ('mintpy', 'miaplpy') or method_str.startswith('dolphin')) and metadata.get('post_processing_looks'):
         method_str = f"{method_str}_{metadata['post_processing_looks']}"
     if metadata['beam_swath']:
