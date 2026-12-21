@@ -62,9 +62,12 @@ What to know about the GUNW archive:
 minsarIsce3App.bash 19.28:19.4,-155.355:-155.200 HawaiiKilauea --flight-dir asc --platform nisar --start-date 20260601 --end-date 20260930
 minsarIsce3App.bash $TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
 minsarIsce3App.bash Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.frame 20
+minsarIsce3App.bash 35.47:35.72,-82.44:-82.19 BlackMountain --stack AppalachiaF20NisarA119
 ```
 
-The last form needs no AOI: it processes the whole frame (as `--whole-frame`, coarse resolution). `minsar.aoi` is filled with the bounds of the frame's GSLC footprints at the ASF, the flight direction comes from the products, and the template is `AppalachiaF20NisarA119` (`F70-71` for `--asf.frame 70,71`). Areas inside it are then processed with `AOI NAME ... --stack AppalachiaF20NisarA119`.
+With `--stack PARENT` the platform, flight direction, track and frame are those of the parent's name (`F20NisarA119`), unless given.
+
+The third form needs no AOI: it processes the whole frame (as `--whole-frame`, coarse resolution). `minsar.aoi` is filled with the bounds of the frame's GSLC footprints at the ASF, the flight direction comes from the products, and the template is `AppalachiaF20NisarA119` (`F70-71` for `--asf.frame 70,71`). Areas inside it are then processed with `AOI NAME ... --stack AppalachiaF20NisarA119`.
 
 `gslc` is the default data type of NISAR and adds no token to the name: the template and project are `HawaiiKilaueaNisarA151`. The same template serves `minsarApp.bash` (GUNW + MintPy).
 

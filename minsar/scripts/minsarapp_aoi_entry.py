@@ -19,7 +19,7 @@ both templates exist before the nested run (equivalent to listing both direction
 sent to the command that accepts it. ``--exclude-dates`` and ``--minsar.excludeDates`` are
 copied to both. ``create_template.py --help`` lists the template options.
 
-With ``--stack PROJECT`` the platform, flight direction and orbit are those of PROJECT.
+With ``--stack PROJECT`` the platform, flight direction, orbit and NISAR frame are those of PROJECT.
 
 ``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` or ``minsarIsce3App.bash``
 (set by the shell before ``exec``). For ``minsarIsce3App.bash`` NAME gets the data-type token
@@ -352,25 +352,27 @@ def partition_aoi_bridge_argv(
     return ct_list, minsar_list, ns
 
 
-_STACK_NAME = re.compile(r"(Sen|Alos2)([AD])(\d+)$")
+_STACK_NAME = re.compile(r"(?:F(\d+(?:-\d+)*))?(Sen|Alos2|Nisar)([AD])(\d+)$")
 
 
 def stack_template_args(ct_list: list[str], rest: list[str]) -> list[str]:
-    """Platform, direction and orbit of the ``--stack`` project (from its name, e.g. GrahamAlos2D169), unless given."""
+    """Platform, direction, orbit and NISAR frame of the ``--stack`` project (from its name, e.g. GrahamAlos2D169, AppalachiaF20NisarA119), unless given."""
     if "--stack" not in rest:
         return []
     match = _STACK_NAME.search(Path(rest[rest.index("--stack") + 1]).name)
     if not match:
         return []
-    sensor, direction, orbit = match.groups()
+    frames, sensor, direction, orbit = match.groups()
     given = {_option_name(tok) for tok in ct_list}
     out: list[str] = []
     if "--platform" not in given:
-        out += ["--platform", {"Sen": "S1", "Alos2": "ALOS2"}[sensor]]
+        out += ["--platform", {"Sen": "S1", "Alos2": "ALOS2", "Nisar": "NISAR"}[sensor]]
     if not given & {"--asf.relativeOrbit", "--relative-orbit", "--path"}:
         out += ["--asf.relativeOrbit", orbit]
         if "--flight-dir" not in given:
             out += ["--flight-dir", "asc" if direction == "A" else "desc"]
+        if sensor == "Nisar" and frames and not given & set(_FRAME_OPTIONS):
+            out += ["--asf.frame", frames.replace("-", ",")]
     return out
 
 
@@ -493,6 +495,7 @@ def run() -> None:
     argv, template_dir = pop_template_dir(raw)
     if isce3:
         argv = frame_mode_argv(argv)
+        argv = argv + stack_template_args(argv, argv)
     fixed = fix_argv_for_negative_bbox_sn_we(
         list(argv),
         **union_argv_kw(get_create_template_argv_kw(), ISCE3_APP_ARGV_KW if isce3 else MINSAR_APP_ARGV_KW),

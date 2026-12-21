@@ -64,6 +64,7 @@ options:
   --stack PARENT        dolphin on the data of \$SCRATCHDIR/PARENT. SAFE: links gslcs/, dem.tif, watermask.tif (default --start dolphin_wrapped);
                         NISAR: the download step links PARENT's whole-frame GSLCs and GUNWs and cuts the AOI, as --whole-frame does
                         PARENT must contain the AOI, its bursts and the dates (--start-date, --end-date)
+                        Platform, flight direction, track and NISAR frame are those of PARENT's name
   --link-project-dir DIR  testing: symlink data/, geometry/, watermask.tif, dolphin/geometry/ from an existing project (e.g. ../PopoCSLCSenD143)
   --reference-method METHOD
                         disp-s1-reformat reference: NONE, POINT, MEDIAN, BORDER, HIGH_COHERENCE (Default: HIGH_COHERENCE)
@@ -91,6 +92,7 @@ Examples:
   ${SCRIPT_NAME} \$TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
   ${SCRIPT_NAME} \$TE/OsborneRoadSlideFrameNisarD143.template --resolution coarse
   ${SCRIPT_NAME} Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.frame 20
+  ${SCRIPT_NAME} 35.47:35.72,-82.44:-82.19 BlackMountain --stack AppalachiaF20NisarA119
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --data-type cslc --start-date 20170101 --end-date 20211231
 EOF
 }
