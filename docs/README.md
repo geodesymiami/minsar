@@ -13,48 +13,66 @@ New to MinSAR? Read [Getting started](./getting_started.md): first run, template
 
 ## 2. Running MinSAR ###
 
-MinSAR downloads a stack of SLC images, downloads a DEM, processes the interferograms and creates displacement timeseries products using MintPy and/or MiaplPy. Optional steps are the ingestion into our [dataportal] (https//:insarmaps.miami.edu) and the upload of the data products to our jetstream server.
+MinSAR downloads the SAR data and a DEM, processes the stack and produces displacement time series. Two apps:
 
-The processing is controlled by a *.template file which offers many different options for each processing step ([see example])(../samples/unittestGalapagosSenDT128.template). The processing is executed by `minsarApp.bash`. The processing steps are specified on the command line. Steps:
+| App | Processing | Sensors |
+|---|---|---|
+| `minsarApp.bash` | ISCE2 interferograms, then MintPy and/or MiaplPy | Sentinel-1, ALOS-2, NISAR (GUNW), TerraSAR-X, COSMO-SkyMed |
+| `minsarIsce3App.bash` | ISCE3 CSLCs (or OPERA CSLC / DISP-S1 products), then Dolphin | Sentinel-1, NISAR (GSLC) |
+
+`minsarApp.bash` steps: `download`, `dem`, `jobfiles`, `ifgram`, `mintpy`, `miaplpy`, then `insarmaps` and `upload`. `--start`, `--end` and `--dostep` select steps; `--mintpy --miaplpy` runs both time-series methods, `--no-mintpy --miaplpy` only MiaplPy. `minsarIsce3App.bash` steps are in [README_minsarIsce3App.md](./README_minsarIsce3App.md). `--help` of each app lists all options.
+
+### 2.1 AOI mode and template mode
+
+Every run is defined by a template file `<Name><Sensor><Direction><Track>.template` (e.g. `GalapagosSenD128.template`) and processed in `$SCRATCHDIR/<template name>`.
+
+- **AOI mode** (`APP S:N,W:E Name ...`): `create_template.py` searches the ASF for the tracks covering the AOI and writes the template into `$TE` (`--template-dir DIR` elsewhere) from `minsar/defaults/processing_<Sensor>.template`, the matching `[Name...]` section of `$CUSTOM_TEMPLATE_OPTIONS` and the options on the command line, then continues in template mode. The template is **rewritten on every AOI run**; hand edits are lost. `minsarApp.bash` defaults to `--flight-dir asc,desc`: it writes both templates and runs the opposite orbit after the first. `minsarIsce3App.bash` needs one `--flight-dir` and adds the data type to the name (`HawaiiPunaCSLCSenD87`). AOI mode is for Sentinel-1, ALOS-2 and NISAR.
+- **Template mode** (`APP $TE/Name.template ...`): the file is used as it is; `$CUSTOM_TEMPLATE_OPTIONS` is not applied. It is modified only by the run itself: `--key value` options and shortcuts such as `--start-date` or `--range-looks` are written into it before processing, and a missing `minsar.aoi` or `miaplpy.subset.lalo` is added (section 4.1). TerraSAR-X and COSMO-SkyMed run in template mode only.
+
+To keep options for an AOI dataset, save them with `save_custom_options.py $TE/Name.template` rather than editing the template. Details: [getting_started.md](./getting_started.md).
+
+### 2.2 Examples
+
+`minsarApp.bash`:
 ```
-download:   downloading data     (by executing the command in
-dem:        downloading DEM
-jobfiles:   create runfiles and jobfiles
-ifgram:     processing interferograms starting with unpacking of the images
-mintpy:     time series analysis based on smallbaseline method or single master interferograms (MintPy) (see Yunjun et al., 2019(
-insarmaps:  uploading displacement products to insarmaps website
-miaplpy:    time series analysis of persistent and distributed scatterers  (see Mirzaee et al., 2023)
-upload:     upload data products to jetstream server
+minsarApp.bash -0.86:-0.81,-91.19:-91.13 Galapagos
+minsarApp.bash -0.86:-0.81,-91.19:-91.13 Galapagos --flight-dir desc --no-mintpy --miaplpy
+minsarApp.bash $SAMPLESDIR/unittestGalapagosSenD128.template --start ifgram
+minsarApp.bash $TE/GalapagosSenD128.template --start mintpy --mintpy.reference.lalo -0.7,-90.95
+minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2
+minsarApp.bash 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170
+minsarApp.bash $SAMPLESDIR/KilaueaAlos2AT89F380SM3.template
+minsarApp.bash 19.28:19.4,-155.355:-155.2 HawaiiKilauea --platform NISAR --flight-dir asc
+minsarApp.bash $SAMPLESDIR/MiamitestTsxSMD36.template
+minsarApp.bash $SAMPLESDIR/KilaueaCskAT10.template
 ```
 
-The entire workflow including `insarmaps` is run by specifying the *template file (see note below for the unittestGalapagosSenDT128.template example):
+`minsarIsce3App.bash`:
 ```
-  minsarApp.bash  $SAMPLESDIR/unittestGalapagosSenDT128.template             # run with default and custom templates
-  minsarApp.bash  -h / --help                      # help
-  minsarApp.bash  $SAMPLESDIR/unittestGalapagosSenDT128.template --mintpy --miaplpy
+minsarIsce3App.bash 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --start-date 20220101 --end-date 20241212
+minsarIsce3App.bash 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type cslc --start-date 20220101 --end-date 20241212
+minsarIsce3App.bash 19.45:19.51,-154.915:-154.835 HawaiiPuna --flight-dir desc --data-type disp-s1 --start-date 20220101 --end-date 20241212
+minsarIsce3App.bash $TE/HawaiiPunaCSLCSenD87.template --start dolphin_2_he5 --tropo-method no
+minsarIsce3App.bash 19.28:19.4,-155.355:-155.2 HawaiiKilauea --flight-dir asc --platform NISAR --start-date 20260601 --end-date 20260930
+minsarIsce3App.bash Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.frame 20
 ```
-The default is to run the `mintpy` step. The `--mintpy --miaplpy` option runs both, MintPy and MiaplPy.
 
-Processing can be started at a given step using the `--start` option and stopped using `--stop` option. The `--dostep` option execute only one processing step. Examples:
-```
-  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  download
-  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  dem
-  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  jobfiles
-  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  ifgram
-  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  mintpy
- (minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  insarmaps   # currently switched off because of disk space limitations)
- (minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  upload      # currently switched off)
-  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --dostep  miaplpy
-```
-In order to use either `--start` or `--dostep`, it is necessary that the previous step was completed.
+### 2.3 Download
 
-Update 9/2024:  For burst download and ISCE processing with slc workflow use:
-```
-minsarApp.bash $SAMPLESDIR/bdunittestGalapagosSenDT128.template --burst-download --miaplpy --no-mintpy --insarmaps
-```
+| App | Data | Method | At once (default) | Set by |
+|---|---|---|---|---|
+| `minsarApp.bash` | Sentinel-1 | `burst` (default): bursts, merged per date by burst2stack | 200 bursts (30 on a login node), up to 20 dates | `burst_download.bash --parallel`, `--dates-at-once` |
+| | Sentinel-1 | `slc`: full SLCs | 6 | `asf.parallel` |
+| | ALOS-2 | `slc`: L1.1 granules, each unpacked after its download | 32 downloads, 8 unpacks | `asf.parallel` |
+| | NISAR | GUNW interferograms | 4 (about 1.6 GB each) | `asf.parallel` |
+| | TerraSAR-X, COSMO-SkyMed | SSARA | 6 | `ssaraopt.parallel` |
+| `minsarIsce3App.bash` | Sentinel-1 | SAFE, CSLC or DISP-S1 (sweets) | 3 | sweets `max_jobs` |
+| | NISAR | GSLC (AOI window, or `--whole-frame`) | 32 | `--parallel`, `minsar.downloadParallel` |
+
+`--download-method` (or `minsar.downloadMethod`) chooses the Sentinel-1 method. `--download-node login` downloads in the current shell, `job` as a job; the default is `login` for `slc` and `job` for the burst methods. Burst download details: [README_burst_download.md](./README_burst_download.md); ALOS-2: [download_alos2.md](./download_alos2.md).
 
 ## 3. Summary of processing steps ###
-- **download:** `minsrApp.bash` runs  `generate_download_command.py` and creates a `ssara_federated_query.py` download command in `ssara_command.txt` (which is excuted in the `SLC` directory using `bash ../ssara_command.txt`.
+- **download:** `minsarApp.bash` runs `generate_download_command.py`, which writes the download scripts (`download_burst2stack.sh`, `download_slc.sh`, `download_gunw.sh`, ...), and runs the one of the download method (section 2.3).
 
 - **dem:** `dem_rsmas.py $SAMPLESDIR/unittestGalapagosSenDT128.template`:  This script runs `dem.py` from ISCE2 and uses the `ssara*kml` file in the `SLC` directory to determine the extent of the DEM.
 

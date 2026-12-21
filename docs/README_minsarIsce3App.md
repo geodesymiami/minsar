@@ -6,6 +6,8 @@ Work directory is `$SCRATCHDIR/<project>` from that template stem or AOI name. A
 
 Optional alias: `run_isce3.bash` → `minsarIsce3App.bash`.
 
+AOI mode versus template mode, examples for both apps and all sensors, and download parallelism: [README.md](./README.md), section 2.
+
 Use `--start-date` / `--end-date` for dates. `--start` / `--end` / `--dostep` are processing steps (not dates).
 
 ## Commands
