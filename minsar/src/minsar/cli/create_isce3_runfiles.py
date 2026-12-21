@@ -1643,7 +1643,7 @@ def create_parser() -> argparse.ArgumentParser:
         "--stack",
         metavar="PARENT",
         default=None,
-        help="dolphin on the data of $SCRATCHDIR/PARENT: SAFE its GSLC bursts (no own download or COMPASS); NISAR its whole-frame GSLCs and GUNWs, linked instead of downloaded, and with --iono-method auto its ionosphere corrections",
+        help="dolphin on the data of $SCRATCHDIR/PARENT: SAFE its GSLC bursts (no own download or COMPASS); NISAR its whole-frame GSLCs and GUNWs, linked by dolphin_wrapped (no download step), and with --iono-method auto its ionosphere corrections",
     )
     parser.add_argument("--run", action="store_true", help="after creating files, run run_isce3_workflow.bash run_files_isce3 --start 1 --end N")
     parser.add_argument("--print-project", action="store_true", help=argparse.SUPPRESS)
@@ -2899,11 +2899,14 @@ def _gslc_stage_bodies(
     iono_parent_dir = context.get("iono_parent_dir")
     # the parent's corrections need neither GUNWs nor frequency B
     download_iono = "no" if iono_parent_dir else iono_method or "no"
-    download = _bash_script(
+    stack_dir = context.get("stack_dir")
+    download_commands = (
         f"sweets_download.py --config {cfg}",
         f"nisar_download.py --config {cfg}{' --whole-frame' if whole_frame else ''} --parallel {download_parallel}{frames_flag} --iono-method {download_iono}"
-        + (f" --stack {context['stack_dir']}" if context.get("stack_dir") else ""),
+        + (f" --stack {stack_dir}" if stack_dir else ""),
     )
+    # --stack has no download step: dolphin links the parent's GSLCs first
+    link_commands = download_commands if stack_dir else ()
     method = _he5_method_string(preset, preset_naming, dolphin_config=dolphin_config, unwrap_method=unwrap_method, iono_method=iono_method)
     he5_glob = _gslc_he5_glob(method)
     geometry = f"(\n  {SWEETS_PATH_EXPORT}\n  prepare_nisar_geometry.py {dolphin_dir}\n)"
@@ -2958,17 +2961,18 @@ def _gslc_stage_bodies(
         )
         _run_in_sweets(work_dir, ["bash", "-c", f"set -eo pipefail; {worker_flags_assignment}; {yaml_cmd}"])
     bodies = {
-        "download_gslc": download,
         "dolphin_2_he5": he5,
         "ingest_insarmaps": f"ingest_insarmaps.bash {newest_file(f'{dolphin_dir}/timeseries/{he5_glob}')}",
     }
+    if not stack_dir:
+        bodies["download_gslc"] = _bash_script(*download_commands)
     if split_dolphin:
         stitched_inputs_linked = (work_dir / dolphin_dir / "interferograms").is_symlink()
-        bodies["dolphin_wrapped"] = "\n".join(_dolphin_body_commands(**common, extra_flags=wrapped_flags, wrapped_only=True)) + "\n"
+        bodies["dolphin_wrapped"] = "\n".join([*link_commands, *_dolphin_body_commands(**common, extra_flags=wrapped_flags, wrapped_only=True)]) + "\n"
         bodies["dolphin_unwrap"] = "\n".join(_cslc_dolphin_unwrap_commands(yaml_name, dolphin_dir, stitch=not stitched_inputs_linked)) + "\n"
         bodies["dolphin_timeseries"] = "\n".join(_cslc_dolphin_timeseries_commands(yaml_name)) + "\n"
     else:
-        bodies["dolphin"] = _bash_script(*_dolphin_body_commands(**common, extra_flags=extra_flags))
+        bodies["dolphin"] = _bash_script(*link_commands, *_dolphin_body_commands(**common, extra_flags=extra_flags))
     return bodies
 
 
@@ -3618,6 +3622,8 @@ def main(iargs: list[str] | None = None) -> int:
             args.stack = gslcs_link.resolve().parent.name
             print(f"--stack {args.stack} from {gslcs_link}")
         if args.stack and workflow == "gslc":
+            if isce3_steps.includes_download(selected, workflow):
+                raise ValueError("--stack: the GSLCs come from PARENT; start at dolphin_wrapped or later")
             context["stack_dir"] = str(_check_nisar_stack_parent(scratch_dir / args.stack, context))
             args.whole_frame = True
         elif args.stack:

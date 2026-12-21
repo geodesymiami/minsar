@@ -65,7 +65,7 @@ minsarIsce3App.bash Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.fr
 minsarIsce3App.bash 35.47:35.72,-82.44:-82.19 BlackMountain --stack AppalachiaF20NisarA119
 ```
 
-With `--stack PARENT` the platform, flight direction, track and frame are those of the parent's name (`F20NisarA119`), unless given.
+With `--stack PARENT` the platform, flight direction, track and frame are those of the parent's name (`F20NisarA119`), unless given. A `--stack` run has no download step: `dolphin_wrapped` first links the parent's GSLCs and cuts the AOI, so the run starts there.
 
 The third form needs no AOI: it processes the whole frame (as `--whole-frame`, coarse resolution). `minsar.aoi` is filled with the bounds of the frame's GSLC footprints at the ASF, the flight direction comes from the products, and the template is `AppalachiaF20NisarA119` (`F70-71` for `--asf.frame 70,71`). Areas inside it are then processed with `AOI NAME ... --stack AppalachiaF20NisarA119`.
 

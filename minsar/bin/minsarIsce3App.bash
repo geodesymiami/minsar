@@ -62,7 +62,7 @@ options:
   --dolphin-config PRESET
                         single-run science preset: disp-s1, disp-s1-downloaded, disp-s1-process, pydantic (Default: disp-s1)
   --stack PARENT        dolphin on the data of \$SCRATCHDIR/PARENT. SAFE: links gslcs/, dem.tif, watermask.tif (default --start dolphin_wrapped);
-                        NISAR: the download step links PARENT's whole-frame GSLCs and GUNWs and cuts the AOI, as --whole-frame does
+                        NISAR: dolphin_wrapped first links PARENT's whole-frame GSLCs and GUNWs and cuts the AOI (no download step)
                         PARENT must contain the AOI, its bursts and the dates (--start-date, --end-date)
                         Platform, flight direction, track and NISAR frame are those of PARENT's name
   --link-project-dir DIR  testing: symlink data/, geometry/, watermask.tif, dolphin/geometry/ from an existing project (e.g. ../PopoCSLCSenD143)
@@ -796,8 +796,8 @@ fi
 [[ -n "$app_end" ]] && app_end="$(normalize_step "$app_end")"
 template_file="$(cd "$(dirname "${positionals[0]}")" && pwd)/$(basename "${positionals[0]}")"
 project="$(basename "$template_file" .template)"
-# --stack: the parent made the GSLCs; NISAR keeps the download step, which links them
-if [[ " ${gen_args[*]} " == *" --stack "* && -z "$app_start" && -z "$app_dostep" && ! "${project,,}" =~ nisar[ad][0-9]+$ ]]; then
+# --stack: the parent made the GSLCs (NISAR: dolphin_wrapped links them)
+if [[ " ${gen_args[*]} " == *" --stack "* && -z "$app_start" && -z "$app_dostep" ]]; then
     app_start="dolphin_wrapped"
 fi
 
