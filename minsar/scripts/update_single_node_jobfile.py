@@ -26,7 +26,7 @@ EXAMPLES = """Examples:
 """
 
 WALLTIME_ROW = "minsarApp_singleNode"
-MAX_RESUBMISSIONS = 5
+MAX_RESUBMISSIONS = 10
 RESUBMISSIONS = "# resubmissions: "
 RESUMED_WITH = "# resumed with: "
 PROGRESS = "# phase-linking patches done: "
