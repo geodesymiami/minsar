@@ -3062,6 +3062,14 @@ def _gslc_dates_on_disk(context: dict, work_dir: Path) -> set[str]:
     return {d for d in dates if (not start or d >= start) and (not end or d <= end)}
 
 
+def _timeseries_dates(context: dict) -> set[str]:
+    """Dates of the time series the HE5 step will read (context["timeseries_dir"], set when dolphin is not rerun); empty otherwise."""
+    if not context.get("timeseries_dir"):
+        return set()
+    stems = [path.stem for path in Path(str(context["timeseries_dir"])).glob("*.tif") if re.fullmatch(r"\d{8}_\d{8}", path.stem)]
+    return {date for stem in stems for date in stem.split("_")}
+
+
 def _parent_iono_dir(stack_dir: Path, dates: set[str]) -> tuple[Path, str] | None:
     """The --stack parent's newest ionosphere corrections (dolphin*/iono_*/iono.log) that cover all dates, and their method;
     None when the parent has none; stops when none covers the dates."""
@@ -3095,7 +3103,7 @@ def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     no_parent = ""
     if context.get("stack_dir"):
         stack_dir = Path(str(context["stack_dir"]))
-        parent = _parent_iono_dir(stack_dir, _gslc_dates_on_disk(context, stack_dir))
+        parent = _parent_iono_dir(stack_dir, _timeseries_dates(context) or _gslc_dates_on_disk(context, stack_dir))
         if parent is not None:
             context["iono_parent_dir"] = str(parent[0])
             return parent[1], f"from {parent[0].relative_to(stack_dir.parent)}"
@@ -3653,9 +3661,6 @@ def main(iargs: list[str] | None = None) -> int:
                 work_dir.mkdir(parents=True, exist_ok=True)
                 for dest in link_stack(work_dir, stack_dir):
                     print(f"Linked: {dest} -> {dest.resolve()}")
-        # after --stack: auto takes the parent's corrections
-        if workflow == "gslc" and args.iono_method == "auto":
-            args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
         he5_config, he5_preset, he5_preset_naming = _resolve_he5_naming(work_dir, args, argv)
         args.dolphin_config_preset = he5_config
         args.preset = he5_preset
@@ -3718,6 +3723,12 @@ def main(iargs: list[str] | None = None) -> int:
             # the config describes the phase linking in DOLPHIN_DIR; only a phase-linking step may rewrite it
             if not (PHASE_LINKING_STAGES & set(selected)) and (work_dir / yaml_name).is_file():
                 embed_config = True
+        # after --stack and the dolphin directory: auto takes the parent's corrections for the dates of the time series
+        if workflow == "gslc" and args.iono_method == "auto":
+            ts_dir = work_dir / dolphin_dir / "timeseries"
+            if ts_dir.is_dir() and not ({"dolphin", "dolphin_timeseries"} & set(selected)):
+                context["timeseries_dir"] = str(ts_dir)
+            args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
         config = args.config or Path(__file__).resolve().parents[3] / "defaults/job_defaults.cfg"
         _print_plan(
             workflow,
