@@ -26,7 +26,7 @@ export NOTIFICATIONEMAIL="${NOTIFICATIONEMAIL:-${USER_PREFERRED}@rsmas.miami.edu
 export JOBSCHEDULER_PROJECTNAME="${JOBSCHEDULER_PROJECTNAME:-${JOBSHEDULER_PROJECTNAME:-insarlab}}"
 export INSARMAPSHOST_RECENTDATA="${INSARMAPSHOST_RECENTDATA:-insarmaps.miami.edu}"
 export INSARMAPSHOST_OLDDATA="${INSARMAPSHOST_OLDDATA:-insarmaps.miami.edu}"
-export CUSTOM_TEMPLATE_OPTIONS="${CUSTOM_TEMPLATE_OPTIONS:-${MINSAR_HOME}/minsar/defaults/sample_custom_template_options.txt}"
+export CUSTOM_TEMPLATE_OPTIONS="${CUSTOM_TEMPLATE_OPTIONS:-${MINSAR_HOME}/minsar/defaults/custom_template_options_sample.txt}"
 
 # Personal overrides. Sourced before TE so USER_PREFERRED is the value those paths use.
 if [[ -f "${HOME}/.minsar/user_env.bash" ]]; then
