@@ -23,7 +23,7 @@ With ``--stack PROJECT`` the platform, flight direction, orbit and NISAR frame a
 
 ``MINSAR_APP_BASH`` must be set to the path of ``minsarApp.bash`` or ``minsarIsce3App.bash``
 (set by the shell before ``exec``). For ``minsarIsce3App.bash`` NAME gets the data-type token
-(qqAlcedo -> qqAlcedoSAFESenD128; none for NISAR GSLC), one ``--flight-dir`` is required and no option is shared. AOI runs write the template under ``TE`` (or ``TEMPLATES``).
+(qqAlcedo -> qqAlcedoSAFESenD128; none for NISAR GSLC), with ``--whole-frame`` the NISAR frames (Appalachia -> AppalachiaF19F20NisarA47), one ``--flight-dir`` is required and no option is shared. AOI runs write the template under ``TE`` (or ``TEMPLATES``).
 A ``*.template`` argument is not handled here; ``minsarApp.bash`` uses that file in place.
 ``--template-dir DIR`` writes the template and the AOI log in DIR instead, and is removed
 before ``create_template`` and the minsarApp re-exec.
@@ -352,7 +352,7 @@ def partition_aoi_bridge_argv(
     return ct_list, minsar_list, ns
 
 
-_STACK_NAME = re.compile(r"(?:F(\d+(?:-\d+)*))?(Sen|Alos2|Nisar)([AD])(\d+)$")
+_STACK_NAME = re.compile(r"((?:F\d+)*)(Sen|Alos2|Nisar)([AD])(\d+)$")
 
 
 def stack_template_args(ct_list: list[str], rest: list[str]) -> list[str]:
@@ -372,7 +372,7 @@ def stack_template_args(ct_list: list[str], rest: list[str]) -> list[str]:
         if "--flight-dir" not in given:
             out += ["--flight-dir", "asc" if direction == "A" else "desc"]
         if sensor == "Nisar" and frames and not given & set(_FRAME_OPTIONS):
-            out += ["--asf.frame", frames.replace("-", ",")]
+            out += ["--asf.frame", ",".join(re.findall(r"\d+", frames))]
     return out
 
 
@@ -390,6 +390,18 @@ def _option_value(argv: list[str], names: tuple[str, ...]) -> str | None:
     return None
 
 
+def _frame_numbers(text: str | None) -> list[int]:
+    """Frames of ``--asf.frame`` (19,20,21), sorted; empty when not given or not numbers."""
+    tokens = [token for token in re.split(r"[,\s]+", text or "") if token]
+    return sorted({int(token) for token in tokens}) if all(token.isdigit() for token in tokens) else []
+
+
+def name_with_frames(name: str, frames: list[int]) -> str:
+    """NAME plus F<frame> of each frame (Appalachia -> AppalachiaF19F20F21), unless it ends in it."""
+    token = "".join(f"F{frame}" for frame in frames)
+    return name if name.endswith(token) else name + token
+
+
 def _search_date(text: str | None):
     """YYYYMMDD or YYYY-MM-DD as a date; None for auto or not given."""
     if not text or text == "auto":
@@ -400,7 +412,7 @@ def _search_date(text: str | None):
 def frame_mode_argv(argv: list[str]) -> list[str]:
     """``NAME --asf.relativeOrbit N --asf.frame N`` (NISAR whole frame, no AOI) as AOI mode argv.
 
-    The AOI and flight direction come from the frame at the ASF; NAME gets F<frame>. Other argv is returned as it is.
+    The AOI and flight direction come from the frame at the ASF. Other argv is returned as it is.
     """
     if not argv or argv[0].startswith("-") or (len(argv) > 1 and not argv[1].startswith("-")):
         return argv
@@ -417,30 +429,28 @@ def frame_mode_argv(argv: list[str]) -> list[str]:
     if normalize_sar_platform_token(_option_value(argv, ("--platform",)) or "") != "NISAR":
         stop("NAME with --asf.frame (no AOI) needs --platform NISAR")
     track_text = _option_value(argv, _TRACK_OPTIONS)
-    frames = [frame for frame in re.split(r"[,\s]+", frame_text) if frame]
-    if not track_text or not track_text.isdigit() or not frames or not all(frame.isdigit() for frame in frames):
+    frames = _frame_numbers(frame_text)
+    if not track_text or not track_text.isdigit() or not frames:
         stop("NAME with --asf.frame (no AOI) needs --asf.relativeOrbit N and frame numbers")
     try:
         aoi, flight_dir = frame_aoi(
-            int(track_text), [int(frame) for frame in frames],
+            int(track_text), frames,
             _search_date(_option_value(argv, ("--start-date",))), _search_date(_option_value(argv, ("--end-date",))),
         )
     except (RuntimeError, ValueError) as exc:
         stop(str(exc))
-    token = "F" + "-".join(frames)
-    name = argv[0] if argv[0].endswith(token) else argv[0] + token
     options = argv[1:]
     given = {_option_name(tok) for tok in options}
     if "--whole-frame" not in given:
         options.append("--whole-frame")
     if "--flight-dir" not in given:
         options += ["--flight-dir", flight_dir]
-    print(f"Track {track_text} frame {','.join(frames)} ({flight_dir}): AOI {aoi}")
-    return [aoi, name, *options]
+    print(f"Track {track_text} frame {','.join(map(str, frames))} ({flight_dir}): AOI {aoi}")
+    return [aoi, argv[0], *options]
 
 
 def _isce3_template_args(ct_list: list[str], rest: list[str], ns) -> None:
-    """One flight direction, and NAME with the data-type token (qqAlcedo -> qqAlcedoSAFE)."""
+    """One flight direction, and NAME with the data-type token (qqAlcedo -> qqAlcedoSAFE) or, with --whole-frame, the NISAR frames."""
     from minsar.src.minsar.cli.create_isce3_runfiles import aoi_basename
 
     if ns.flight_dir not in ("asc", "desc"):
@@ -452,8 +462,11 @@ def _isce3_template_args(ct_list: list[str], rest: list[str], ns) -> None:
     if platform not in ("S1", "NISAR"):
         print(f"minsarapp_aoi_entry: {ISCE3_APP_NAME} AOI mode is for --platform S1 or NISAR", file=sys.stderr)
         sys.exit(1)
+    name = ns.name
+    if platform == "NISAR" and "--whole-frame" in rest:
+        name = name_with_frames(name, _frame_numbers(_option_value(ct_list + rest, _FRAME_OPTIONS)))
     try:
-        ct_list[ct_list.index(ns.name)] = aoi_basename(ns.name, rest, platform)
+        ct_list[ct_list.index(ns.name)] = aoi_basename(name, rest, platform)
     except ValueError as exc:
         print(f"minsarapp_aoi_entry: {exc}", file=sys.stderr)
         sys.exit(1)

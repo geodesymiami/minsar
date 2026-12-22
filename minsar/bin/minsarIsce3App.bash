@@ -34,6 +34,7 @@ AOI and NAME: create_template.py writes \$TE/NAME<SAFE|CSLC|DISPS1>Sen{A,D}NNN.t
 Per-dataset keys from CUSTOM_TEMPLATE_OPTIONS are applied only to templates written by an AOI run.
 minsar.aoi selects the bursts; dolphin.subset.lalo (default minsar.aoi) crops the dolphin output.
 NAME and --asf.frame (NISAR, no AOI): the whole frame; the AOI and flight direction come from the frame at the ASF, the template is NAMEF<frame>Nisar{A,D}NNN.
+--whole-frame with --asf.frame adds the frames to NAME, unless it ends in them: Appalachia is AppalachiaF20NisarA47 for 20 and AppalachiaF19F20F21NisarA47 for 19,20,21.
 
 options:
   -h, --help            show this help
@@ -95,6 +96,7 @@ Examples:
   ${SCRIPT_NAME} \$TE/HawaiiKilaueaNisarA151.template --iono-method no --start dolphin_2_he5
   ${SCRIPT_NAME} \$TE/OsborneRoadSlideFrameNisarD143.template --resolution coarse
   ${SCRIPT_NAME} Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.frame 20
+  ${SCRIPT_NAME} Appalachia --platform NISAR --asf.relativeOrbit 47 --asf.frame 19,20,21 --whole-frame --start-date 20251214 --stop mintpy
   ${SCRIPT_NAME} 35.47:35.72,-82.44:-82.19 BlackMountain --stack AppalachiaF20NisarA119
   ${SCRIPT_NAME} 18.985:19.054,-98.686:-98.58 Popo --flight-dir desc --data-type cslc --start-date 20170101 --end-date 20211231
 EOF

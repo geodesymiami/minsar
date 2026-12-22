@@ -420,7 +420,7 @@ function updateCommand() {{
   const p0 = frames[0];
   const frameNumbers = frames.map(p => Number(p.frame)).sort((a, b) => a - b);
   const frameList = frameNumbers.join(',');
-  const frameToken = 'F' + frameNumbers.join('-');  // minsarIsce3App.bash appends it to NAME in whole-frame mode
+  const frameToken = frameNumbers.map(n => 'F' + n).join('');  // minsarIsce3App.bash appends it to NAME in whole-frame mode
   const dir = p0.direction === 'ASCENDING' ? 'asc' : 'desc';
   const opts = `--platform NISAR --asf.relativeOrbit ${{p0.track}} --asf.frame ${{frameList}} --whole-frame`;
   info.textContent = `Track ${{p0.track}} ${{p0.direction}}, frames ${{frameList}}` + (rect ? '' : '; draw/plot a box for an AOI command');
