@@ -22,7 +22,7 @@ Run an ISCE3 SAFE/CSLC/DISP workflow (Sentinel-1) or a NISAR GSLC workflow. Use 
 single-run steps: [download, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
 opera steps: [download, disp_s1_process, reformat_disp, dolphin_2_he5, ingest_insarmaps, upload]
 NISAR steps: [download, mintpy, upload_mintpy, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
-mintpy is MintPy on the downloaded GUNWs (mintpy_gunw_*), upload_mintpy uploads it; both only with ionosphere method gunw and without --stack.
+mintpy is MintPy on the downloaded GUNWs (mintpy_gunw_*, with HDF-EOS5), upload_mintpy ingests and uploads it; both only with ionosphere method gunw and without --stack.
 Additional step for data-type safe: create_cslc. For disp-s1: reformat_disp
 NISAR (--platform NISAR with an AOI, or asf.platform = NISAR in the template): data-type gslc, no token in the name (HawaiiKilaueaNisarA151).
 Template or project names that contain SAFE, CSLC, or DISPS1/DISP (and Opera) set --data-type and --dolphin-mode when those flags are omitted.

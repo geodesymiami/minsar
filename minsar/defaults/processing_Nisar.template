@@ -23,7 +23,7 @@ mintpy.compute.maxMemory             = auto  #[float > 0.0], auto for 4, max mem
 mintpy.plot.maxMemory                = 0.2  #[float], auto for 4, max memory used by one call of view.py for plotting.
 mintpy.plot                          = no  #[yes / no], auto for yes; create_template may set yes if the download date span <= 365 days
 mintpy.networkInversion.parallel     = yes  #[yes / no], auto for no, parallel processing using dask
-mintpy.save.hdfEos5                  = no    #[yes / update / no], no: save_hdfeos5.py does not read the NISAR metadata and UTM grid yet
+mintpy.save.hdfEos5                  = yes   #[yes / update / no], auto for no; written by mintpy_utm2he5.py on a lat/lon grid
 mintpy.save.kmz                      = yes   #[yes / no], auto for yes, save geocoded velocity to Google Earth KMZ file
 mintpy.network.coherenceBased        = no    #[yes / no], auto for no; GUNW pairs form a chain, dropping one splits the network
 mintpy.reference.minCoherence        = 0.7      #[0.0-1.0], auto for 0.85, minimum coherence for auto method
@@ -41,6 +41,6 @@ dolphin.ionosphericDelay.method      = auto       #[gunw / split / no], auto: gu
 dolphin.deramp                       = auto       #[no / linear / quadratic], auto for linear; ramp fitted over the mask and removed from each date before the HE5
 dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
 ######################################################
-minsar.insarmaps_flag                = False  # needs the HDF-EOS5 file
+minsar.insarmaps_flag                = True
 minsar.upload_flag                   = True
 minsar.product.suffix                = auto

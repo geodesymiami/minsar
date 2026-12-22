@@ -1215,20 +1215,11 @@ def _ref_on_degree_grid(ref_lat, ref_lon, west, north, dlon, dlat, n_row, n_col,
     return int(ys[k]), int(xs[k])
 
 
-def regrid_to_geographic(stack, mask, quality, latitude, longitude, grid, ref_y, ref_x):
-    """Resample a projected raster onto a regular WGS84 grid.
+def geographic_grid(src_transform, src_crs, height, width):
+    """EPSG:4326 grid covering a projected raster, with the pixel size of the source in metres.
 
-    MintPy places geocoded data with Y_FIRST/X_STEP only, so each row must be
-    one latitude. UTM rows are not parallels; resampling is required. A grid
-    that is already geographic is returned unchanged.
+    Returns (dst_crs, dst_transform, (n_row, n_col)).
     """
-    crs = grid.get("crs")
-    if _crs_is_geographic(crs):
-        return stack, mask, quality, latitude, longitude, grid, int(ref_y), int(ref_x)
-
-    src_transform = grid["transform"]
-    height, width = int(grid["LENGTH"]), int(grid["WIDTH"])
-    src_crs = _rasterio_crs(crs)
     dst_crs = rasterio.crs.CRS.from_epsg(4326)
     dx_m = float(np.hypot(src_transform.a, src_transform.d))
     dy_m = float(np.hypot(src_transform.b, src_transform.e))
@@ -1250,7 +1241,26 @@ def regrid_to_geographic(stack, mask, quality, latitude, longitude, grid, ref_y,
     n_col = max(1, int(np.ceil((east - west) / dlon - 1e-9)))
     n_row = max(1, int(np.ceil((north - south) / dlat - 1e-9)))
     dst_transform = Affine.translation(west, north) * Affine.scale(dlon, -dlat)
-    dst_shape = (n_row, n_col)
+    return dst_crs, dst_transform, (n_row, n_col)
+
+
+def regrid_to_geographic(stack, mask, quality, latitude, longitude, grid, ref_y, ref_x):
+    """Resample a projected raster onto a regular WGS84 grid.
+
+    MintPy places geocoded data with Y_FIRST/X_STEP only, so each row must be
+    one latitude. UTM rows are not parallels; resampling is required. A grid
+    that is already geographic is returned unchanged.
+    """
+    crs = grid.get("crs")
+    if _crs_is_geographic(crs):
+        return stack, mask, quality, latitude, longitude, grid, int(ref_y), int(ref_x)
+
+    src_transform = grid["transform"]
+    height, width = int(grid["LENGTH"]), int(grid["WIDTH"])
+    src_crs = _rasterio_crs(crs)
+    dst_crs, dst_transform, dst_shape = geographic_grid(src_transform, src_crs, height, width)
+    n_row, n_col = dst_shape
+    west, north, dlon, dlat = dst_transform.c, dst_transform.f, dst_transform.a, -dst_transform.e
 
     stack_out = _warp_array(
         stack, src_transform, src_crs, dst_transform, dst_crs, dst_shape,

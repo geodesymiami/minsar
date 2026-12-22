@@ -86,17 +86,24 @@ def build_job_commands(template_file, processing_dir):
     # unlike `|| exit 1`, a pasted line does not close an interactive shell.
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --dostep load_data &&")
     after_load = ""
-    if loads_nisar(template_file):
+    nisar = loads_nisar(template_file)
+    if nisar:
         command.append(f"multilook_mintpy_inputs.py {processing_dir} --template {template_file} &&")
         # a second load_data would write the full-resolution stacks again
         after_load = " --start modify_network"
-    if not hdfeos5_disabled(template_file):
+    if not hdfeos5_disabled(template_file) and not nisar:
         command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 &&")
     # Weather data download runs during the inversion; wait keeps correct_troposphere off half-written files.
     command.append(f"{{ download_weather_data.py {processing_dir} > {processing_dir}/download_weather_data.log 2>&1 & }} &&")
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir}{after_load} --end correct_ionosphere &&")
     command.append("wait &&")
-    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --start correct_troposphere &&")
+    if nisar:
+        # MintPy's hdfeos5 step cannot write the UTM grid of the GUNWs
+        command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --start correct_troposphere --end google_earth &&")
+        if not hdfeos5_disabled(template_file):
+            command.append(f"mintpy_utm2he5.py {processing_dir} --template {template_file} &&")
+    else:
+        command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --start correct_troposphere &&")
     # Script reads mintpy.plot from smallbaselineApp.cfg and skips when full plotting is on.
     command.append(
         f"plot_mintpy_summary_pngs.py --dir {processing_dir} -t smallbaselineApp.cfg &&"

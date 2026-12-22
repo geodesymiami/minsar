@@ -88,11 +88,13 @@ The HE5 method token is `dolphin` for whirlwind; another unwrapper adds its name
 
 NISAR steps: `download`, `mintpy`, `upload_mintpy`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries`, `dolphin_2_he5`, `ingest_insarmaps`, `upload`.
 
-`mintpy` runs MintPy on the GUNW pairs of the download (80 m posting), a first look before dolphin has read the 5 m GSLCs. It writes `mintpy_gunw_YYYYMM-YYYYMM` with the commands of `minsarApp.bash` (`create_mintpy_jobfile.py`). `upload_mintpy` uploads that directory (run file only, no SLURM job). Both steps exist only with ionosphere method `gunw` and without `--stack`; `--start dolphin_wrapped` skips them, `--end upload_mintpy` stops after them.
+`mintpy` runs MintPy on the GUNW pairs of the download (80 m posting), a first look before dolphin has read the 5 m GSLCs. It writes `mintpy_gunw_YYYYMM-YYYYMM` with the commands of `minsarApp.bash` (`create_mintpy_jobfile.py`). `upload_mintpy` ingests its HDF-EOS5 into insarmaps when `minsar.insarmaps_flag = True` and uploads the directory (run file only, no SLURM job). Both steps exist only with ionosphere method `gunw` and without `--stack`; `--start dolphin_wrapped` skips them, `--end upload_mintpy` stops after them.
 
 The GUNW pairs form a chain without redundancy: the temporal coherence is 1 everywhere, `mintpy.networkInversion.minTempCoh` masks nothing, and unwrapping errors go into the time series.
 
 MintPy's NISAR loader ignores `mintpy.multilook.*`, so `multilook_mintpy_inputs.py` takes the looks on the loaded files (`inputs/*.h5`, `waterMask.h5`) right after `load_data`; connected components and masks take the first pixel of each block. With `minsar.download = whole-frame` the app writes `mintpy.multilook.ystep = 2`, `mintpy.multilook.xstep = 2` and `mintpy.multilook.method = mean` (160 m pixels) into the template where these keys are missing or `auto`.
+
+The GUNWs are on a UTM grid, which MintPy's hdfeos5 step and insarmaps cannot use. The job ends MintPy at `google_earth`; `mintpy_utm2he5.py` then resamples the final time series, coherences, mask, geometry and DEM error to lat/lon (`geo/geo_*.h5`), adds `relative_orbit`, frames and look side from the GUNW names, and runs `save_hdfeos5.py`: `NISAR_asc_135_mintpy_2-2_20260822-20261208.he5`, with the MintPy looks in the name (`1-1` without looks).
 
 ```bash
 minsarIsce3App.bash $TE/NorthCalifF69NisarD143.template --end upload_mintpy

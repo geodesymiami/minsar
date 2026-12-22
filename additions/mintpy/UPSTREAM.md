@@ -6,9 +6,9 @@
 |---|---|
 | `X.py` | MinSAR version, linked into MintPy |
 | `X_orig.py` | upstream MintPy file `X.py` is merged with; `minsar/utils/check_mintpy_overlay_drift.py` compares it with `tools/MintPy` HEAD |
-| `X_vA.B.C.py` | MinSAR version `X.py` had at MinSAR tag vA.B.C, kept when a merge replaced it; never removed |
+| `X_vA.B.C.py` | MinSAR version `X.py` had at MinSAR tag vA.B.C, kept when a merge or a MinSAR change replaced it; never removed |
 
-`diff X_orig.py X.py` shows MinSAR's changes; `diff X_vA.B.C.py X.py` shows what a merge changed.
+`diff X_orig.py X.py` shows MinSAR's changes; `diff X_vA.B.C.py X.py` shows what changed since that tag.
 
 ## Upstream of each overlay
 
@@ -23,7 +23,7 @@ MintPy v1.6.4-7-gb9bc6214. Commit and date: the last upstream commit to the file
 | `cli/save_qgis.py` | f641b90f 2023-05-15 | |
 | `save_explorer.py` | 57e5f02b 2025-07-06 | |
 | `cli/save_explorer.py` | 57e5f02b 2025-07-06 | |
-| `save_hdfeos5.py` | 98449478 2024-07-16 | `save_hdfeos5_v0.19.0.py` |
+| `save_hdfeos5.py` | 98449478 2024-07-16 | `save_hdfeos5_v0.19.0.py`, `save_hdfeos5_v0.20.0.py` |
 | `cli/save_hdfeos5.py` | 7ff149b7 2023-08-30 | `cli/save_hdfeos5_v0.19.0.py` |
 | `plot_network.py` | 53030ef4 2026-07-20 | `plot_network_v0.19.0.py` |
 | `prep_isce.py` | 44b179a9 2026-07-12 | |

@@ -181,7 +181,7 @@ def metadata_mintpy2unavco(meta_in, dateList, geom_file):
     # mission
     # ERS,ENV,S1,RS1,RS2,CSK,TSX,JERS,ALOS,ALOS2
     try:
-        unavco_meta['mission'] = sensor.get_unavco_mission_name(meta)
+        unavco_meta['mission'] = sensor.get_unavco_mission_name(meta) or nisar_mission_name(meta)
     except ValueError:
         print('Missing required attribute: mission')
 
@@ -324,6 +324,8 @@ def metadata_mintpy2unavco(meta_in, dateList, geom_file):
 def get_orbit_direction_str(metadata):
     # First check for ORBIT_DIRECTION
     orbit_direction = metadata.get('ORBIT_DIRECTION', None)
+    if orbit_direction is not None:
+        orbit_direction = orbit_direction.upper()    # NISAR: 'Ascending'
     
     # # If not found, check for flight_direction
     # if orbit_direction is None:
@@ -378,6 +380,12 @@ def he5_method_filename_token(value) -> str:
     if len(parts) == 1:
         return token
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
+
+
+def nisar_mission_name(meta):
+    """'NISAR' for NISAR attributes (MintPy's sensor table has no NISAR), else None."""
+    value = meta.get('mission', meta.get('PLATFORM', ''))
+    return 'NISAR' if value.upper() == 'NISAR' else None
 
 
 def dir_looks(path, method):

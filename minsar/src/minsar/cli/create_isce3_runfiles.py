@@ -2078,7 +2078,7 @@ def _build_stage_specs(
         return [
             ("download_gslc", "Download NISAR GSLCs (and GUNWs for the ionosphere), then prepare geometry", ""),
             ("mintpy", "MintPy time series of the GUNWs", ""),
-            ("upload_mintpy", "Upload the MintPy directory", ""),
+            ("upload_mintpy", "Ingest the MintPy HDF-EOS5 into InsarMaps, upload the MintPy directory", ""),
             *dolphin_specs,
             ("dolphin_2_he5", "Convert dolphin timeseries to HDF-EOS5", ""),
             ("ingest_insarmaps", "Ingest HDF-EOS5 product into InsarMaps", ""),
@@ -2141,7 +2141,12 @@ def _mintpy_stage_bodies(template: str) -> dict[str, str]:
         f'create_mintpy_jobfile.py {template} "$mintpy_dir"',
         "bash smallbaseline_wrapper.job",
     ]
-    upload = ['upload_data_products.py "$mintpy_dir" ${template[minsar.upload_option]:-} --quiet-summary']
+    upload = [
+        'if [[ "${template[minsar.insarmaps_flag]:-}" == "True" ]]; then',
+        '    ingest_insarmaps.bash "$mintpy_dir" --dataset geo --quiet-summary',
+        "fi",
+        'upload_data_products.py "$mintpy_dir" ${template[minsar.upload_option]:-} --quiet-summary',
+    ]
     return {"mintpy": "\n".join(head + mintpy) + "\n", "upload_mintpy": "\n".join(head + upload) + "\n"}
 
 
