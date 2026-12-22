@@ -105,8 +105,6 @@ def build_html(directory_path):
     html_content += f'  <h1>{project_name}</h1>\n'
 
     html_content += f'  <h2>{orig_dir}</h2>\n'
-    for viewer in sorted(pathlib.Path(".").glob("backscatter*/index.html")):
-        html_content += f'  <p><a href="{viewer.as_posix()}">Backscatter viewer ({viewer.parent.name})</a></p>\n'
     #if 'miaplpy' in directory_path:
     #   html_content += f'  <h2>network: {network_type}</h2>\n'
 
@@ -125,6 +123,12 @@ def build_html(directory_path):
         header_tag = f'<h2>{kmz_file}</h2>\n'
         download_link = f'<a href="{kmz_file}" download>Download file.</a>\n'
         html_content += header_tag + download_link
+
+    for viewer in sorted(pathlib.Path(".").glob("backscatter*/index.html")):
+        date_images = sorted(viewer.parent.glob("[0-9]" * 8 + ".jpg"))
+        if date_images:
+            html_content += f'  <h2>Backscatter viewer ({viewer.parent.name})</h2>\n'
+            html_content += f'<a href="{viewer.as_posix()}"><img src="{date_images[0].as_posix()}" alt="{viewer.parent.name}" width="500"></a><br>\n'
 
     for template_file in template_files:
         header_tag = f'  <h2>{template_file}</h2>\n'
