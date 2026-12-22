@@ -21,6 +21,9 @@ DOWNLOAD_STAGES = frozenset({
     "create_cslc",
 })
 
+# NISAR: MintPy on the GUNWs of the download, before dolphin
+MINTPY_STAGES = ("mintpy", "upload_mintpy")
+
 POST_PRODUCT_STAGES = frozenset({
     "dolphin_2_he5",
     "ingest_insarmaps",
@@ -113,6 +116,7 @@ def workflow_stage_names(
         )
         return (
             "download_gslc",
+            *MINTPY_STAGES,
             *dolphin,
             "dolphin_2_he5",
             "ingest_insarmaps",

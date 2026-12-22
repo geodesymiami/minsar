@@ -93,7 +93,9 @@ DATA_TYPE_ALIASES = {
 RUN_FILES_DIRNAME = "run_files_isce3"
 CREATE_CSLC_QUEUE_META = ".isce3_create_cslc_queue"
 DEFERRED_TASK_LIST_STAGES = frozenset({"create_cslc"})
-RUN_ONLY_STAGES = frozenset({"upload"})
+RUN_ONLY_STAGES = frozenset({"upload", "upload_mintpy"})
+# job_defaults.cfg row of a stage whose name is not a row
+STAGE_PROFILE_NAMES = {"mintpy": "smallbaseline_wrapper"}
 DOWNLOAD_STAGE_NAMES = {
     "safe": ("download_safe", "create_cslc"),
     "cslc": ("download_cslc",),
@@ -2075,6 +2077,8 @@ def _build_stage_specs(
     if workflow == "gslc":
         return [
             ("download_gslc", "Download NISAR GSLCs (and GUNWs for the ionosphere), then prepare geometry", ""),
+            ("mintpy", "MintPy time series of the GUNWs", ""),
+            ("upload_mintpy", "Upload the MintPy directory", ""),
             *dolphin_specs,
             ("dolphin_2_he5", "Convert dolphin timeseries to HDF-EOS5", ""),
             ("ingest_insarmaps", "Ingest HDF-EOS5 product into InsarMaps", ""),
@@ -2092,7 +2096,53 @@ def _build_stage_specs(
 
 
 def _profile_for(name: str, profiles: dict[str, ResourceProfile]) -> ResourceProfile:
-    return profiles.get(name, profiles["default"])
+    return profiles.get(STAGE_PROFILE_NAMES.get(name, name), profiles["default"])
+
+
+def _mintpy_unavailable(args: argparse.Namespace, context: dict[str, object]) -> str:
+    """Why the GUNWs of this run cannot feed MintPy before dolphin, or '' when they can."""
+    if context.get("stack_dir"):
+        return "with --stack the GUNWs are linked in dolphin_wrapped"
+    method = getattr(args, "iono_method", None)
+    if method != "gunw":
+        return f"ionosphere method is {method}"
+    return ""
+
+
+def _without_mintpy_stages(args: argparse.Namespace, context: dict[str, object], specs: list, selected: frozenset[str]) -> tuple[list, frozenset[str]]:
+    """Specs and selection without the MintPy stages when the run has no linked GUNWs before dolphin; stops when one was asked for."""
+    reason = _mintpy_unavailable(args, context)
+    if not reason:
+        return specs, selected
+    asked = {isce3_steps.normalize_step(step) for step in (getattr(args, "dostep", None), getattr(args, "step_start", None), getattr(args, "step_end", None)) if step}
+    if asked & set(isce3_steps.MINTPY_STAGES):
+        raise ValueError(f"mintpy needs the GUNW pairs: {reason}")
+    return [spec for spec in specs if spec[0] not in isce3_steps.MINTPY_STAGES], selected - set(isce3_steps.MINTPY_STAGES)
+
+
+def _mintpy_stage_bodies(template: str) -> dict[str, str]:
+    """Run files of the MintPy stages: commands and directory name are those of minsarApp.bash."""
+    template = shlex.quote(template)
+    # the directory name holds the GUNW dates, on disk only after the download
+    head = [
+        "#!/usr/bin/env bash",
+        "set -eo pipefail",
+        'source "$MINSAR_HOME/minsar/lib/minsarApp_specifics.sh"',
+        f"create_template_array {template}",
+        'WORK_DIR="$PWD"',
+        'mintpy_dir="$(get_mintpy_dir_name)"',
+    ]
+    mintpy = [
+        # run_isce3_workflow.bash unsets these; the GDAL of MintPy's environment finds no proj.db without them
+        '_p="$(dirname "$(dirname "$(command -v smallbaselineApp.py)")")"',
+        'export PROJ_LIB="$_p/share/proj" PROJ_DATA="$_p/share/proj" GDAL_DATA="$_p/share/gdal"',
+        # templates name ../DEM/dem.tif (minsarApp.bash); this workflow makes dem.tif
+        "[[ -e DEM/dem.tif ]] || { mkdir -p DEM; ln -s ../dem.tif DEM/dem.tif; }",
+        f'create_mintpy_jobfile.py {template} "$mintpy_dir"',
+        "bash smallbaseline_wrapper.job",
+    ]
+    upload = ['upload_data_products.py "$mintpy_dir" ${template[minsar.upload_option]:-} --quiet-summary']
+    return {"mintpy": "\n".join(head + mintpy) + "\n", "upload_mintpy": "\n".join(head + upload) + "\n"}
 
 
 def _write_run_file(path: Path, title: str, command: str, task_list: bool = False, raw: bool = False) -> None:
@@ -2137,6 +2187,10 @@ def _create_files(
         split_dolphin=split_dolphin,
         dolphin_mode=dolphin_mode,
     )
+    # run file numbers stay those of the full step list
+    number_by_name = {name: number for number, (name, _, _) in enumerate(all_specs, 1)}
+    if workflow == "gslc":
+        all_specs, selected = _without_mintpy_stages(args, context, all_specs, selected)
     dolphin_profile_name = "dolphin_wrapped" if split_dolphin else "dolphin"
     dolphin_profile = _profile_for(dolphin_profile_name, profiles)
     dolphin_queue = args.queue if dolphin_profile.queue_class == "short" else args.long_queue
@@ -2226,7 +2280,6 @@ def _create_files(
     phase_names = {name for name, _, _ in specs}
     expected_names = set()
     deferred_stage_names = set()
-    number_by_name = {name: number for number, (name, _, _) in enumerate(all_specs, 1)}
     for name, _, _ in specs:
         number = number_by_name[name]
         run_name = _run_basename_for_stage(name, number)
@@ -2961,6 +3014,7 @@ def _gslc_stage_bodies(
         "dolphin_2_he5": he5,
         "ingest_insarmaps": f"ingest_insarmaps.bash {newest_file(f'{dolphin_dir}/timeseries/{he5_glob}')}",
     }
+    bodies.update(_mintpy_stage_bodies(str(context["template"])))
     if not stack_dir:
         bodies["download_gslc"] = _bash_script(*download_commands)
     if split_dolphin:

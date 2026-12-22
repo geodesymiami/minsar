@@ -71,6 +71,13 @@ def hdfeos5_disabled(template_file):
     return (read_template_option(Path(template_file).read_text(), "mintpy.save.hdfEos5") or "").lower() == "no"
 
 
+def loads_nisar(template_file):
+    """True when mintpy.load.processor = nisar; that loader ignores mintpy.multilook.*."""
+    from minsar.utils.ssaraopt_to_mintpy_plot import read_template_option
+
+    return (read_template_option(Path(template_file).read_text(), "mintpy.load.processor") or "").lower() == "nisar"
+
+
 def build_job_commands(template_file, processing_dir):
     """Build shell command lines for the smallbaseline_wrapper job body."""
     command = []
@@ -78,11 +85,16 @@ def build_job_commands(template_file, processing_dir):
     # Trailing && chains to the last line so the job ends with the first failure's status;
     # unlike `|| exit 1`, a pasted line does not close an interactive shell.
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --dostep load_data &&")
+    after_load = ""
+    if loads_nisar(template_file):
+        command.append(f"multilook_mintpy_inputs.py {processing_dir} --template {template_file} &&")
+        # a second load_data would write the full-resolution stacks again
+        after_load = " --start modify_network"
     if not hdfeos5_disabled(template_file):
         command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 &&")
     # Weather data download runs during the inversion; wait keeps correct_troposphere off half-written files.
     command.append(f"{{ download_weather_data.py {processing_dir} > {processing_dir}/download_weather_data.log 2>&1 & }} &&")
-    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --end correct_ionosphere &&")
+    command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir}{after_load} --end correct_ionosphere &&")
     command.append("wait &&")
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --start correct_troposphere &&")
     # Script reads mintpy.plot from smallbaselineApp.cfg and skips when full plotting is on.

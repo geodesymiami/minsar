@@ -21,6 +21,8 @@ usage: ${SCRIPT_NAME} TEMPLATE [OPTIONS]
 Run an ISCE3 SAFE/CSLC/DISP workflow (Sentinel-1) or a NISAR GSLC workflow. Use --start --end --dostep for processing steps.
 single-run steps: [download, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
 opera steps: [download, disp_s1_process, reformat_disp, dolphin_2_he5, ingest_insarmaps, upload]
+NISAR steps: [download, mintpy, upload_mintpy, dolphin_wrapped, dolphin_unwrap, dolphin_timeseries, dolphin_2_he5, ingest_insarmaps, upload]
+mintpy is MintPy on the downloaded GUNWs (mintpy_gunw_*), upload_mintpy uploads it; both only with ionosphere method gunw and without --stack.
 Additional step for data-type safe: create_cslc. For disp-s1: reformat_disp
 NISAR (--platform NISAR with an AOI, or asf.platform = NISAR in the template): data-type gslc, no token in the name (HawaiiKilaueaNisarA151).
 Template or project names that contain SAFE, CSLC, or DISPS1/DISP (and Opera) set --data-type and --dolphin-mode when those flags are omitted.
@@ -49,7 +51,8 @@ options:
   --tropo-method NAME   tropospheric correction: opera, era5 or no (Default: dolphin.troposphericDelay.method, auto for opera)
   --tropo-missing NAME  dates without tropo model data: era5 (fill OPERA gaps), skip or stop (Default: dolphin.troposphericDelay.missingDates, auto for skip)
   --iono-method NAME    NISAR ionospheric correction: auto, gunw, split or no; auto is the corrections of PARENT with --stack, else gunw, or split where GUNW pairs leave dates unlinked (Default: dolphin.ionosphericDelay.method)
-  --whole-frame         NISAR: download the whole GSLC frames (Default: minsar.download = aoi / whole-frame, auto for aoi: the AOI rows and columns only); dolphin reads GeoTIFF copies of the AOI window
+  --whole-frame         NISAR: download the whole GSLC frames (Default: minsar.download = aoi / whole-frame, auto for aoi: the AOI rows and columns only); dolphin reads GeoTIFF copies of the AOI window;
+                        MintPy takes 2 x 2 looks (mean) on the GUNWs unless the template sets mintpy.multilook.*
   --parallel N          NISAR downloads at once (Default: minsar.downloadParallel, auto for 32)
   --half-window Y X     phase-linking half-window or from --half-window-preset (Default: 6 12)
   --stride Y X          output strides (Default: dolphin.strides, auto for 3,6)
@@ -278,7 +281,7 @@ steps_for_dataset() {
             printf '%s\n' "download download_disp reformat_disp dolphin_2_he5 ingest_insarmaps upload he5 ingest"
             ;;
         gslc)
-            printf '%s\n' "download download_gslc dolphin dolphin_wrapped dolphin_unwrap dolphin_timeseries dolphin_2_he5 ingest_insarmaps upload he5 ingest"
+            printf '%s\n' "download download_gslc mintpy upload_mintpy dolphin dolphin_wrapped dolphin_unwrap dolphin_timeseries dolphin_2_he5 ingest_insarmaps upload he5 ingest"
             ;;
         cslc)
             if [[ "$mode" == "opera" ]]; then
@@ -835,6 +838,10 @@ fi
 if [[ ${#cli_template_options[@]} -gt 0 ]]; then
     write_log_line "$(date +"%Y%m%d:%H-%M") * set_template_options.py $(basename "$template_file") ${cli_template_options[*]}" "$work_dir"
     "${MINSAR_HOME}/minsar/utils/set_template_options.py" -- "$template_file" "${cli_template_options[@]}" || exit 1
+fi
+# whole frames: MintPy takes looks on the 80 m GUNWs unless the template sets them
+if grep -Eq '^[[:space:]]*minsar\.download[[:space:]]*=[[:space:]]*whole-frame' "$template_file"; then
+    "${MINSAR_HOME}/minsar/utils/set_template_options.py" --unset-only -- "$template_file" mintpy.multilook.ystep 2 mintpy.multilook.xstep 2 mintpy.multilook.method mean || exit 1
 fi
 
 if [[ -n "$sleep_time" && "$dry_run" != true ]]; then

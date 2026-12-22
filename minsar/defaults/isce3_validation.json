@@ -88,6 +88,9 @@
         "data/NISAR_L2_*_GSLC_*.h5",
         "data/NISAR_L2_*_GSLC_*.HH.vrt"
       ],
+      "mintpy": [
+        "mintpy_gunw*/velocity.h5"
+      ],
       "dolphin": [
         "{DIR}/**/*.tif"
       ],

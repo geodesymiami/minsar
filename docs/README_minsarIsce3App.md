@@ -84,6 +84,22 @@ Precedence: command line (also written into the template), then the dataset's se
 
 The HE5 method token is `dolphin` for whirlwind; another unwrapper adds its name (`dolphinSnaphu`). Like `miaplpy_7-24`, it is followed by the full window (2 × half window + 1) and the strides, azimuth-range, from the YAML: `S1_asc_106_dolphin_13-25_3-6_20260507-20260806_...he5`. The he5 attribute `unwrap_method` comes from the YAML too.
 
+## NISAR: MintPy on the GUNWs before dolphin
+
+NISAR steps: `download`, `mintpy`, `upload_mintpy`, `dolphin_wrapped`, `dolphin_unwrap`, `dolphin_timeseries`, `dolphin_2_he5`, `ingest_insarmaps`, `upload`.
+
+`mintpy` runs MintPy on the GUNW pairs of the download (80 m posting), a first look before dolphin has read the 5 m GSLCs. It writes `mintpy_gunw_YYYYMM-YYYYMM` with the commands of `minsarApp.bash` (`create_mintpy_jobfile.py`). `upload_mintpy` uploads that directory (run file only, no SLURM job). Both steps exist only with ionosphere method `gunw` and without `--stack`; `--start dolphin_wrapped` skips them, `--end upload_mintpy` stops after them.
+
+The GUNW pairs form a chain without redundancy: the temporal coherence is 1 everywhere, `mintpy.networkInversion.minTempCoh` masks nothing, and unwrapping errors go into the time series.
+
+MintPy's NISAR loader ignores `mintpy.multilook.*`, so `multilook_mintpy_inputs.py` takes the looks on the loaded files (`inputs/*.h5`, `waterMask.h5`) right after `load_data`; connected components and masks take the first pixel of each block. With `minsar.download = whole-frame` the app writes `mintpy.multilook.ystep = 2`, `mintpy.multilook.xstep = 2` and `mintpy.multilook.method = mean` (160 m pixels) into the template where these keys are missing or `auto`.
+
+```bash
+minsarIsce3App.bash $TE/NorthCalifF69NisarD143.template --end upload_mintpy
+minsarIsce3App.bash $TE/NorthCalifF69NisarD143.template --dostep mintpy
+minsarIsce3App.bash $TE/NorthCalifF69NisarD143.template --start dolphin_wrapped
+```
+
 ## Tropospheric correction
 
 The `dolphin_2_he5` step corrects the time series before it writes the he5 file. `opera` uses the OPERA L4 TROPO-ZENITH product (zenith delay from ECMWF HRES, about 9 km, every 6 hours, from 2016-01-01), read from ASF with the Earthdata login in `~/.netrc`.
