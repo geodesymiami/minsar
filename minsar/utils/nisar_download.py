@@ -10,6 +10,7 @@ import re
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -590,6 +591,11 @@ def missing_gunw_links(gslc_dates: list[str], gunw_pairs: list[tuple[str, str]])
     return [date for date in gslc_dates if date not in reached]
 
 
+def last_gunw_date(gunw_pairs: list[tuple[str, str]]) -> str | None:
+    """Latest date in a GUNW pair: what an end date of auto means for NISAR, since a GSLC can come out days before its GUNW."""
+    return max((date for pair in gunw_pairs for date in pair), default=None)
+
+
 def linked_periods(dates: list[str], pairs: list[tuple[str, str]]) -> list[tuple[str, str, int, int]]:
     """Longest periods in which the pairs link all dates: (first, last, number of dates, number of pairs), most dates first."""
     dates = sorted(dates)
@@ -721,9 +727,17 @@ def gunw_network(bbox: tuple[float, float, float, float], start, end, track, fra
     return frames, dates, sorted(pairs)
 
 
-def report_gunw_network(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> bool:
-    """Print whether the GUNW pairs at the ASF link all GSLC dates, else the periods in which they do; True when linked."""
+def report_gunw_network(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None, end_auto: bool = False) -> bool:
+    """Print whether the GUNW pairs at the ASF link all GSLC dates, else the periods in which they do; True when linked.
+    With end_auto the dates end at the last one with a GUNW, as in minsarIsce3App.bash."""
     frames, dates, pairs = gunw_network(bbox, start, end, track, frames_wanted)
+    last = last_gunw_date(pairs) if end_auto else None
+    if last:
+        newer = [date for date in dates if date > last]
+        dates = [date for date in dates if date <= last]
+        end = datetime.strptime(last, "%Y%m%d")
+        if newer:
+            print(f"No GUNW yet: {' '.join(newer)}")
     print(f"Track {track} frame {'+'.join(map(str, frames))}, {start:%Y%m%d}-{end:%Y%m%d}: {len(dates)} GSLC dates, {len(pairs)} GUNW pairs")
     print(f"GUNW pairs: {' '.join(f'{first}-{second}' for first, second in pairs)}")
     unlinked = missing_gunw_links(dates, pairs)

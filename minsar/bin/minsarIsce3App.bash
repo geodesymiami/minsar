@@ -43,7 +43,7 @@ options:
                         last step, inclusive
   --dostep STEP         run one step only
   --start-date DATE     asf.startDate: YYYYMMDD, YYYY-MM-DD or auto
-  --end-date DATE       asf.endDate: YYYYMMDD, YYYY-MM-DD or auto
+  --end-date DATE       asf.endDate: YYYYMMDD, YYYY-MM-DD or auto (today; NISAR: the last date with a GUNW, except with --iono-method split or no)
   --<key> VALUE         write a mintpy.*, miaplpy.*, minsar.*, topsStack.*, asf.* or dolphin.* option into the template
   --flight-dir DIR      asc or desc
   --dolphin-dir DIR     work directory (Default: dolphin_<preset> from strides and half-window, e.g. dolphin_vvfine_ms15, dolphin_standard_ms15; else dolphin_s<Y>-<X>_hw<Y>-<X>_ms<N>)

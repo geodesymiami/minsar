@@ -1503,7 +1503,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--platform", default=None, help="platform: S1 or NISAR (Default: asf.platform of the template, S1 for an AOI)")
     parser.add_argument("--flight-dir", choices=("asc", "desc"), help="flight direction for AOI input")
     parser.add_argument("--start-date", dest="start_date", help="first date YYYYMMDD (default: asf.startDate from template)")
-    parser.add_argument("--end-date", dest="end_date", help="last date YYYYMMDD (default: asf.endDate from template)")
+    parser.add_argument("--end-date", dest="end_date", help="last date YYYYMMDD (default: asf.endDate from template; auto is today, for NISAR the last date with a GUNW)")
     parser.add_argument("--track", "--relativeOrbit", type=int, dest="track", help="relative orbit (overrides template asf.relativeOrbit)")
     parser.add_argument("--frame-id", type=int, help="OPERA DISP-S1 frame ID (required for --disp-S1 / --data-type disp-s1)")
     parser.add_argument(
@@ -1900,6 +1900,13 @@ def _ssaraopt_date_yyyymmdd(options: dict, key: str) -> str:
     return parsed.strftime("%Y%m%d")
 
 
+def _end_date_is_auto(args: argparse.Namespace, options: dict) -> bool:
+    """True when neither --end-date nor asf.endDate gives a date."""
+    from minsar.utils.ssaraopt_to_mintpy_plot import parse_ssaraopt_date
+
+    return parse_ssaraopt_date(args.end_date or options.get("asf.endDate"), allow_auto=False) is None
+
+
 def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str, object]:
     from minsar.objects.dataset_template import Template
     from minsar.utils.generate_sweets_config import flight_direction_from_template
@@ -1939,6 +1946,7 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "frame": str(options.get("asf.frame") or "").strip(),
         "start_date": start_date or "",
         "end_date": end_date or "",
+        "end_date_auto": _end_date_is_auto(args, options),
         "track": _resolve_track_for_context(args, options),
         "track_source": _track_source_for_context(args, options),
         "frame_id": str(args.frame_id or ""),
@@ -2459,7 +2467,7 @@ def _print_plan(
     start = str(context.get("start_date") or "").strip()
     end = str(context.get("end_date") or "").strip()
     if start or end:
-        _out(f"Dates: {start or '?'} – {end or '?'}")
+        _out(f"Dates: {start or '?'} – {end or '?'}" + (f" ({context['end_date_note']})" if context.get("end_date_note") else ""))
     if dolphin_mode and workflow in DOLPHIN_WORKFLOWS:
         _out(f"Dolphin mode: {dolphin_mode}")
     if dolphin_dir and workflow in DOLPHIN_WORKFLOWS:
@@ -3155,6 +3163,25 @@ def _parent_iono_dir(stack_dir: Path, dates: set[str]) -> tuple[Path, str] | Non
     )
 
 
+def _resolve_auto_nisar_end_date(context: dict, work_dir: Path) -> None:
+    """End date auto: the last date with a GUNW at the ASF; stays today when there is none. Sets context["end_date"] and ["end_date_note"]."""
+    from minsar.utils.nisar_download import gunw_network, last_gunw_date
+
+    _, dates, pairs = gunw_network(*_nisar_search_args(context))
+    last = last_gunw_date(pairs)
+    if not last:
+        return
+    newer = [date for date in dates if date > last]
+    on_disk = sorted(date for date in _gslc_dates_on_disk({**context, "end_date": ""}, work_dir) if date > last)
+    context["end_date"] = last
+    note = "auto: last date with a GUNW"
+    if newer:
+        note += f"; left out, no GUNW yet: {' '.join(newer)}"
+    context["end_date_note"] = note
+    if on_disk:
+        print(f"WARNING: GSLCs after {last} in {work_dir / 'data'}, which the dolphin steps would still use: {' '.join(on_disk)}")
+
+
 def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     """The method of the --stack parent's corrections (context["iono_parent_dir"] is set); else gunw when the GUNW pairs at the ASF
     link every GSLC date of the template's AOI, track, frames and dates, else split. With the reason."""
@@ -3675,6 +3702,9 @@ def main(iargs: list[str] | None = None) -> int:
                 args.half_window_yx = half_window_cli
         if workflow == "gslc":
             args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
+            # split and no use no GUNW; with --stack the dates are those of PARENT
+            if context.get("end_date_auto") and args.iono_method in ("auto", "gunw") and not args.stack:
+                _resolve_auto_nisar_end_date(context, Path(os.environ["SCRATCHDIR"]).expanduser().resolve() / str(context["project"]))
             # neither --stride/--half-window nor the template: the resolution follows the AOI
             if strides_cli is None or half_window_cli is None:
                 name, args.resolution_note = _resolve_auto_nisar_resolution(context)

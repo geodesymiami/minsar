@@ -25,8 +25,19 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("area", metavar="TEMPLATE|AOI", help="template file, or AOI as S:N,W:E or POLYGON (needs --track)")
     parser.add_argument("--track", type=int, metavar="N", help="relative orbit (default: asf.relativeOrbit)")
     parser.add_argument("--start-date", metavar="DATE", help="YYYYMMDD, YYYY-MM-DD or auto (default: asf.startDate)")
-    parser.add_argument("--end-date", metavar="DATE", help="YYYYMMDD, YYYY-MM-DD or auto (default: asf.endDate)")
+    parser.add_argument("--end-date", metavar="DATE", help="YYYYMMDD, YYYY-MM-DD or auto, the last date with a GUNW (default: asf.endDate)")
     return parser
+
+
+def end_is_auto(inps: argparse.Namespace) -> bool:
+    """True when neither --end-date nor asf.endDate of the template gives a date."""
+    from minsar.objects.dataset_template import Template
+    from minsar.utils.ssaraopt_to_mintpy_plot import parse_ssaraopt_date
+
+    value = inps.end_date
+    if not value and Path(inps.area).is_file():
+        value = Template(inps.area).get_options().get("asf.endDate")
+    return parse_ssaraopt_date(value, allow_auto=False) is None
 
 
 def search_args(inps: argparse.Namespace) -> tuple:
@@ -61,7 +72,7 @@ def main(iargs: list[str] | None = None) -> int:
     from minsar.utils.nisar_download import report_gunw_network
 
     try:
-        return 0 if report_gunw_network(*search_args(inps)) else 1
+        return 0 if report_gunw_network(*search_args(inps), end_auto=end_is_auto(inps)) else 1
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
