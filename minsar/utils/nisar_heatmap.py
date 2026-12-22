@@ -14,7 +14,10 @@ GSLCs and distinct acquisition dates per track/frame/direction, and writes:
                  and the number of dates coloring starts at;
                  "Draw a box" (two clicks) shows the box as S:N,W:E (AOI);
                  an AOI pasted into the AOI field (Enter) is drawn; the
-                 lower left corner shows the lat/lon under the mouse.
+                 lower left corner shows the lat/lon under the mouse;
+                 clicking a frame opens its info (selectable) with a Select
+                 button; "Create minsar command" gives the minsarIsce3App.bash
+                 command for the selected frames (and the drawn AOI).
   <out>.geojson  the same frames with their counts (QGIS / Google Earth)
   <out>.png      static version of the map (skip with --no-png)
 
@@ -263,14 +266,34 @@ def write_html(gdf, path, title, bbox, vmin):
   .aoi input.bad {{ outline: 2px solid #d62728; }}
   .cursorpos {{ background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 4px;
                 font-family: Menlo, Consolas, monospace; font-size: 12px; min-width: 150px; }}
+  .cursorpos:empty {{ display: none; }}
   .aoi button {{ font-size: 12px; margin-left: 4px; cursor: pointer; }}
   .drawing, .drawing .leaflet-interactive {{ cursor: crosshair !important; }}
-  .drawing .leaflet-tooltip-pane {{ display: none; }}
+  .drawing .leaflet-tooltip-pane, .popupopen .leaflet-tooltip-pane {{ display: none; }}
+  .leaflet-popup-content table td {{ padding: 0 4px; }}
+  .leaflet-popup-content table td:first-child {{ color: #666; }}
+  .leaflet-popup-content button {{ font-size: 12px; margin: 6px 4px 0 0; cursor: pointer; }}
+  #cmdwin {{ position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 2000; width: min(760px, 92vw);
+             background: white; padding: 12px 14px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.4);
+             font-size: 13px; display: none; }}
+  #cmdwin textarea {{ width: 100%; box-sizing: border-box; font-family: Menlo, Consolas, monospace; font-size: 12px;
+                      height: 4.5em; margin: 6px 0; }}
+  #cmdwin input {{ font-family: Menlo, Consolas, monospace; font-size: 12px; width: 200px; }}
+  #cmdwin button {{ font-size: 12px; margin-right: 4px; cursor: pointer; }}
+  #cmdwin .note {{ color: #666; }}
+  #cmdwin .err {{ color: #d62728; }}
 </style>
 </head>
 <body>
 <div id="hdr">{title}</div>
 <div id="map"></div>
+<div id="cmdwin">
+  <b>minsarIsce3App.bash command</b>
+  <div style="margin-top:6px">Name <input id="cmdname" value="AreaName"></div>
+  <div id="cmdinfo" class="note" style="margin-top:6px"></div>
+  <textarea id="cmdtxt" readonly></textarea>
+  <button id="cmdcopy">Copy</button><button id="cmdclearsel">Clear selection</button><button id="cmdclose">Close</button>
+</div>
 <script>
 const data = {json.dumps(geojson)};
 const map = L.map('map', {{ worldCopyJump: true }});
@@ -290,8 +313,11 @@ function colorFor(n) {{
   return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * w)).join(',') + ')';
 }}
 
+const selected = new Map();  // frames for the minsar command
+const frameKey = p => `${{p.track}}-${{p.frame}}-${{p.direction}}`;
 function style(f) {{
-  return {{ color: '#222', weight: 0.6, opacity: 0.8, fillColor: colorFor(f.properties.n_dates), fillOpacity: fillOpacity }};
+  const s = {{ color: '#222', weight: 0.6, opacity: 0.8, fillColor: colorFor(f.properties.n_dates), fillOpacity: fillOpacity }};
+  return selected.has(frameKey(f.properties)) ? {{ ...s, color: '#d62728', weight: 3, opacity: 1 }} : s;
 }}
 function tip(p) {{
   return `<table>
@@ -314,6 +340,7 @@ function draw() {{
       l.bindTooltip(tip(f.properties), {{ sticky: true }});
       l.on('mouseover', () => {{ if (!drawing) {{ l.setStyle({{ weight: 2.5, color: '#000', opacity: 1 }}); l.bringToFront(); }} }});
       l.on('mouseout',  () => layer.resetStyle(l));
+      l.on('click', ev => {{ if (!drawing) L.popup({{ maxWidth: 400 }}).setLatLng(ev.latlng).setContent(framePopup(f.properties)).openOn(map); }});
     }}
   }}).addTo(map);
   const n = layer.getLayers().length;
@@ -322,6 +349,72 @@ function draw() {{
 }}
 draw();
 {fit}
+map.on('popupopen', () => map.getContainer().classList.add('popupopen'));
+map.on('popupclose', () => map.getContainer().classList.remove('popupopen'));
+
+function framePopup(p) {{
+  const d = document.createElement('div');
+  d.innerHTML = tip(p) + '<button class="sel"></button><button class="cmd">Create minsar command</button>';
+  const sel = d.querySelector('.sel');
+  const label = () => {{ sel.textContent = selected.has(frameKey(p)) ? 'Deselect' : 'Select'; }};
+  label();
+  sel.addEventListener('click', () => {{ toggleFrame(p); label(); }});
+  d.querySelector('.cmd').addEventListener('click', () => {{
+    if (!selected.has(frameKey(p))) toggleFrame(p);
+    map.closePopup();
+    openCommand();
+  }});
+  return d;
+}}
+function toggleFrame(p) {{
+  const k = frameKey(p);
+  selected.has(k) ? selected.delete(k) : selected.set(k, p);
+  layer.setStyle(style);
+  updateCommand();
+}}
+
+// minsarIsce3App.bash command for the selected frames; with a drawn AOI the whole frames are downloaded and the AOI processed
+function updateCommand() {{
+  const info = document.getElementById('cmdinfo'), txt = document.getElementById('cmdtxt');
+  const frames = [...selected.values()];
+  const name = document.getElementById('cmdname').value.trim() || 'AreaName';
+  info.className = 'note';
+  txt.value = '';
+  if (!frames.length) {{
+    info.textContent = 'No frame selected: click a frame, then Select.';
+    return;
+  }}
+  const tracks = new Set(frames.map(p => `${{p.track}} ${{p.direction}}`));
+  if (tracks.size > 1) {{
+    info.className = 'err';
+    info.textContent = 'Selected frames must share track and direction: ' + [...tracks].join(', ');
+    return;
+  }}
+  const p0 = frames[0];
+  const frameList = frames.map(p => Number(p.frame)).sort((a, b) => a - b).join(',');
+  const dir = p0.direction === 'ASCENDING' ? 'asc' : 'desc';
+  const opts = `--platform NISAR --asf.relativeOrbit ${{p0.track}} --asf.frame ${{frameList}} --whole-frame`;
+  if (rect) {{
+    const aoi = document.getElementById('aoitxt').value.trim();
+    info.textContent = `Track ${{p0.track}} ${{p0.direction}}, frames ${{frameList}}; AOI ${{aoi}} (drawn box)`;
+    txt.value = `minsarIsce3App.bash ${{aoi}} ${{name}} --flight-dir ${{dir}} ${{opts}}`;
+  }} else {{
+    info.textContent = `Track ${{p0.track}} ${{p0.direction}}, frames ${{frameList}}; AOI from the frames (no box drawn)`;
+    txt.value = `minsarIsce3App.bash ${{name}} ${{opts}}`;
+  }}
+}}
+function openCommand() {{
+  updateCommand();
+  document.getElementById('cmdwin').style.display = 'block';
+}}
+document.getElementById('cmdname').addEventListener('input', updateCommand);
+document.getElementById('cmdclose').addEventListener('click', () => {{ document.getElementById('cmdwin').style.display = 'none'; }});
+document.getElementById('cmdclearsel').addEventListener('click', () => {{ selected.clear(); layer.setStyle(style); updateCommand(); }});
+document.getElementById('cmdcopy').addEventListener('click', () => {{
+  const t = document.getElementById('cmdtxt');
+  t.select();
+  (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
+}});
 
 const ctl = L.control({{ position: 'topright' }});
 ctl.onAdd = () => {{
@@ -384,6 +477,15 @@ boxBtn.onAdd = () => {{
   return b;
 }};
 boxBtn.addTo(map);
+const cmdBtn = L.control({{ position: 'topleft' }});
+cmdBtn.onAdd = () => {{
+  const b = L.DomUtil.create('button', 'boxbtn');
+  b.textContent = 'Create minsar command';
+  L.DomEvent.disableClickPropagation(b);
+  b.addEventListener('click', openCommand);
+  return b;
+}};
+cmdBtn.addTo(map);
 const aoiBox = L.control({{ position: 'topleft' }});
 aoiBox.onAdd = () => {{
   const d = L.DomUtil.create('div', 'aoi');
@@ -433,6 +535,7 @@ function clearBox() {{
   const t = document.getElementById('aoitxt');
   t.value = '';
   t.classList.remove('bad');
+  updateCommand();
 }}
 // S:N,W:E; a box across the dateline has W > E
 function drawTypedAoi() {{
@@ -449,12 +552,14 @@ function drawTypedAoi() {{
   const e = e0 < w ? e0 + 360 : e0;
   rect = L.rectangle([[s, w], [n, e]], {{ color: '#d62728', weight: 2, fill: false, interactive: false }}).addTo(map);
   map.fitBounds(rect.getBounds(), {{ padding: [40, 40] }});
+  updateCommand();
 }}
 function showAoi(b) {{
   const f = v => v.toFixed(3);
   const s = b.getSouth(), n = b.getNorth(), w = wrapLon(b.getWest()), e = wrapLon(b.getEast());
   document.getElementById('aoitxt').value = `${{f(s)}}:${{f(n)}},${{f(w)}}:${{f(e)}}`;
   document.getElementById('aoitxt').classList.remove('bad');
+  updateCommand();
 }}
 map.on('click', ev => {{
   if (!drawing) return;
@@ -477,6 +582,7 @@ map.on('mousemove', ev => {{
 map.on('mouseout', () => {{ document.getElementById('cursorpos').textContent = ''; }});
 document.addEventListener('keydown', ev => {{
   if (ev.key === 'Escape' && drawing) {{ clearBox(); stopDrawing(); }}
+  else if (ev.key === 'Escape') document.getElementById('cmdwin').style.display = 'none';
 }});
 </script>
 </body>
@@ -594,7 +700,7 @@ def write_readme(outdir, pages, args, vmin):
     readme = f"""# NISAR {args.product} coverage
 
 Interactive maps of NISAR {args.product} frames per region, colored by the number of acquisition dates since {args.start}. \
-Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw a box" gives an AOI as S:N,W:E; an AOI pasted into the AOI field is drawn; the lower left corner shows the lat/lon under the mouse.
+Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw a box" gives an AOI as S:N,W:E; an AOI pasted into the AOI field is drawn; the lower left corner shows the lat/lon under the mouse; click a frame to copy its info or select it for "Create minsar command".
 
 | Region | Frames | Frames with {vmin}+ dates |
 |---|---|---|
