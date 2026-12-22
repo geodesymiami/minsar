@@ -12,12 +12,13 @@ GSLCs and distinct acquisition dates per track/frame/direction, and writes:
                  VALIDATED dates, first and last date. Buttons switch between
                  both / ascending / descending; sliders set frame opacity
                  and the number of dates coloring starts at;
-                 "Draw a box" (two clicks) shows the box as S:N,W:E (AOI);
-                 an AOI pasted into the AOI field (Enter) is drawn; the
-                 lower left corner shows the lat/lon under the mouse;
-                 clicking a frame opens its info (selectable) with a Select
-                 button; "Create minsar command" gives the minsarIsce3App.bash
-                 command for the selected frames (and the drawn AOI).
+                 "Draw/plot a box" opens the AOI field: two clicks draw a
+                 box (S:N,W:E), an AOI pasted into the field (Enter) is
+                 plotted; the lower left corner shows the lat/lon under the
+                 mouse; clicking a frame opens its info (selectable) with
+                 Select and "Create minsar command" (minsarIsce3App.bash
+                 command for the selected frames and the box); background
+                 maps: Streets, Satellite, Hillshade, Topographic, ...
   <out>.geojson  the same frames with their counts (QGIS / Google Earth)
   <out>.png      static version of the map (skip with --no-png)
 
@@ -220,8 +221,23 @@ def write_html(gdf, path, title, bbox, vmin):
     cmap_stops = [mcolors.to_hex(cmap(i / 20)) for i in range(21)]
     gradient = ", ".join(cmap_stops)
 
-    tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-    attrib = "&copy; OpenStreetMap contributors"
+    osm = "&copy; OpenStreetMap contributors"
+    esri = "https://server.arcgisonline.com/ArcGIS/rest/services/{}/MapServer/tile/{{z}}/{{y}}/{{x}}"
+    esri_attrib = "Tiles &copy; Esri"
+    carto = "https://{{s}}.basemaps.cartocdn.com/{}/{{z}}/{{x}}/{{y}}{{r}}.png"
+    carto_attrib = osm + " &copy; CARTO"
+    basemaps = {  # name: [(url, attribution, max native zoom), ...] drawn bottom to top
+        "Streets": [("https://tile.openstreetmap.org/{z}/{x}/{y}.png", osm, 19)],
+        "Satellite": [(esri.format("World_Imagery"), esri_attrib, 19)],
+        "Satellite + labels": [(esri.format("World_Imagery"), esri_attrib, 19),
+                               (esri.format("Reference/World_Boundaries_and_Places"), esri_attrib, 19)],
+        "Hillshade": [(esri.format("Elevation/World_Hillshade"), esri_attrib, 16)],
+        "Topographic": [("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+                         osm + ", SRTM | &copy; OpenTopoMap (CC-BY-SA)", 17)],
+        "Esri Topo": [(esri.format("World_Topo_Map"), esri_attrib, 19)],
+        "Light": [(carto.format("light_all"), carto_attrib, 19)],
+        "Dark": [(carto.format("dark_all"), carto_attrib, 19)],
+    }
 
     if bbox:
         fit = f"map.fitBounds([[{bbox[1]}, {bbox[0]}], [{bbox[3]}, {bbox[2]}]]);"
@@ -261,7 +277,7 @@ def write_html(gdf, path, title, bbox, vmin):
              font-size: 12px; cursor: pointer; }}
   .boxbtn.on {{ background: #333; color: #fff; }}
   .aoi {{ background: white; padding: 8px 10px; border-radius: 6px; font-size: 12px;
-          box-shadow: 0 1px 4px rgba(0,0,0,.3); }}
+          box-shadow: 0 1px 4px rgba(0,0,0,.3); display: none; }}
   .aoi input {{ font-family: Menlo, Consolas, monospace; font-size: 12px; width: 230px; }}
   .aoi input.bad {{ outline: 2px solid #d62728; }}
   .cursorpos {{ background: rgba(255,255,255,.85); padding: 2px 6px; border-radius: 4px;
@@ -297,7 +313,13 @@ def write_html(gdf, path, title, bbox, vmin):
 <script>
 const data = {json.dumps(geojson)};
 const map = L.map('map', {{ worldCopyJump: true }});
-L.tileLayer({json.dumps(tiles)}, {{ attribution: {json.dumps(attrib)}, maxZoom: 18 }}).addTo(map);
+const basemaps = {{}};
+for (const [name, layers] of Object.entries({json.dumps(basemaps)})) {{
+  basemaps[name] = L.layerGroup(layers.map(([url, attribution, maxNativeZoom]) =>
+    L.tileLayer(url, {{ attribution, maxNativeZoom, maxZoom: 19, subdomains: 'abc' }})));
+}}
+basemaps['Streets'].addTo(map);
+L.control.layers(basemaps, null, {{ position: 'topright' }}).addTo(map);
 
 let fillOpacity = 0.3;
 let dirFilter = 'ALL';
@@ -465,27 +487,19 @@ function updateLegend() {{
 }}
 updateLegend();
 
-// Draw a box: click a corner, move the mouse, click the opposite corner; shows S:N,W:E (AOI for subset processing)
-let drawing = false, corner = null, rect = null;
+// Draw/plot a box: the button shows the AOI field (S:N,W:E, for subset processing) and arms drawing: click a corner,
+// move the mouse, click the opposite corner; a pasted AOI is plotted. Turning the button off removes the box.
+let boxOn = false, drawing = false, corner = null, rect = null;
 const boxBtn = L.control({{ position: 'topleft' }});
 boxBtn.onAdd = () => {{
   const b = L.DomUtil.create('button', 'boxbtn');
   b.id = 'boxbtn';
-  b.textContent = 'Draw a box';
+  b.textContent = 'Draw/plot a box';
   L.DomEvent.disableClickPropagation(b);
-  b.addEventListener('click', () => drawing ? stopDrawing() : startDrawing());
+  b.addEventListener('click', toggleBox);
   return b;
 }};
 boxBtn.addTo(map);
-const cmdBtn = L.control({{ position: 'topleft' }});
-cmdBtn.onAdd = () => {{
-  const b = L.DomUtil.create('button', 'boxbtn');
-  b.textContent = 'Create minsar command';
-  L.DomEvent.disableClickPropagation(b);
-  b.addEventListener('click', openCommand);
-  return b;
-}};
-cmdBtn.addTo(map);
 const aoiBox = L.control({{ position: 'topleft' }});
 aoiBox.onAdd = () => {{
   const d = L.DomUtil.create('div', 'aoi');
@@ -498,7 +512,7 @@ aoiBox.onAdd = () => {{
     t.select();
     (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
   }});
-  d.querySelector('#aoiclear').addEventListener('click', clearBox);
+  d.querySelector('#aoiclear').addEventListener('click', () => {{ clearBox(); startDrawing(); }});
   const t = d.querySelector('#aoitxt');
   t.addEventListener('keydown', ev => {{ if (ev.key === 'Enter') drawTypedAoi(); }});
   t.addEventListener('paste', () => setTimeout(drawTypedAoi, 0));
@@ -515,17 +529,21 @@ cursorPos.onAdd = () => {{
 cursorPos.addTo(map);
 
 const wrapLon = x => ((x + 180) % 360 + 360) % 360 - 180;
+function toggleBox() {{
+  boxOn = !boxOn;
+  document.getElementById('boxbtn').classList.toggle('on', boxOn);
+  document.getElementById('aoi').style.display = boxOn ? 'block' : 'none';
+  if (boxOn) startDrawing();
+  else {{ stopDrawing(); clearBox(); }}
+}}
 function startDrawing() {{
-  clearBox();
   drawing = true;
-  document.getElementById('boxbtn').classList.add('on');
   map.getContainer().classList.add('drawing');
   map.doubleClickZoom.disable();
 }}
 function stopDrawing() {{
   drawing = false;
   corner = null;
-  document.getElementById('boxbtn').classList.remove('on');
   map.getContainer().classList.remove('drawing');
   map.doubleClickZoom.enable();
 }}
@@ -581,7 +599,7 @@ map.on('mousemove', ev => {{
 }});
 map.on('mouseout', () => {{ document.getElementById('cursorpos').textContent = ''; }});
 document.addEventListener('keydown', ev => {{
-  if (ev.key === 'Escape' && drawing) {{ clearBox(); stopDrawing(); }}
+  if (ev.key === 'Escape' && drawing) {{ if (corner) clearBox(); stopDrawing(); }}
   else if (ev.key === 'Escape') document.getElementById('cmdwin').style.display = 'none';
 }});
 </script>
@@ -700,7 +718,7 @@ def write_readme(outdir, pages, args, vmin):
     readme = f"""# NISAR {args.product} coverage
 
 Interactive maps of NISAR {args.product} frames per region, colored by the number of acquisition dates since {args.start}. \
-Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw a box" gives an AOI as S:N,W:E; an AOI pasted into the AOI field is drawn; the lower left corner shows the lat/lon under the mouse; click a frame to copy its info or select it for "Create minsar command".
+Updated {date.today().isoformat()}. Hover a frame for track, frame, direction, mode, dates and span; "Draw/plot a box" gives an AOI as S:N,W:E or plots a pasted one; the lower left corner shows the lat/lon under the mouse; click a frame to copy its info, select it and "Create minsar command"; the layer button switches the background map.
 
 | Region | Frames | Frames with {vmin}+ dates |
 |---|---|---|
