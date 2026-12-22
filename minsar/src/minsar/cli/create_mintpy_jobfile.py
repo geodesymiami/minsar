@@ -64,6 +64,13 @@ def seed_mintpy_plot(custom_template_file, processing_dir):
           f"from the download date span in {cfg_file}", file=sys.stderr)
 
 
+def hdfeos5_disabled(template_file):
+    """True when the template sets mintpy.save.hdfEos5 = no; the attribute check exists only for save_hdfeos5.py."""
+    from minsar.utils.ssaraopt_to_mintpy_plot import read_template_option
+
+    return (read_template_option(Path(template_file).read_text(), "mintpy.save.hdfEos5") or "").lower() == "no"
+
+
 def build_job_commands(template_file, processing_dir):
     """Build shell command lines for the smallbaseline_wrapper job body."""
     command = []
@@ -71,7 +78,8 @@ def build_job_commands(template_file, processing_dir):
     # Trailing && chains to the last line so the job ends with the first failure's status;
     # unlike `|| exit 1`, a pasted line does not close an interactive shell.
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --dostep load_data &&")
-    command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 &&")
+    if not hdfeos5_disabled(template_file):
+        command.append(f"add_missing_attributes.py --check --template {template_file} {processing_dir}/inputs/ifgramStack.h5 &&")
     # Weather data download runs during the inversion; wait keeps correct_troposphere off half-written files.
     command.append(f"{{ download_weather_data.py {processing_dir} > {processing_dir}/download_weather_data.log 2>&1 & }} &&")
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --end correct_ionosphere &&")
