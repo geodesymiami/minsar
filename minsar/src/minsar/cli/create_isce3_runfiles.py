@@ -2116,7 +2116,8 @@ def _without_mintpy_stages(args: argparse.Namespace, context: dict[str, object],
         return specs, selected
     asked = {isce3_steps.normalize_step(step) for step in (getattr(args, "dostep", None), getattr(args, "step_start", None), getattr(args, "step_end", None)) if step}
     if asked & set(isce3_steps.MINTPY_STAGES):
-        raise ValueError(f"mintpy needs the GUNW pairs: {reason}")
+        periods = [f"--start-date {first} --end-date {last} ({n_dates} dates)" for first, last, n_dates, _ in context.get("gunw_periods") or []]
+        raise ValueError(f"mintpy needs the GUNW pairs: {reason}" + (f". The GUNW pairs are connected for {' or '.join(periods)}" if periods else ""))
     return [spec for spec in specs if spec[0] not in isce3_steps.MINTPY_STAGES], selected - set(isce3_steps.MINTPY_STAGES)
 
 
@@ -3157,7 +3158,7 @@ def _parent_iono_dir(stack_dir: Path, dates: set[str]) -> tuple[Path, str] | Non
 def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     """The method of the --stack parent's corrections (context["iono_parent_dir"] is set); else gunw when the GUNW pairs at the ASF
     link every GSLC date of the template's AOI, track, frames and dates, else split. With the reason."""
-    from minsar.utils.nisar_download import gunw_gaps
+    from minsar.utils.nisar_download import gunw_network, linked_periods, missing_gunw_links
 
     no_parent = ""
     if context.get("stack_dir"):
@@ -3167,9 +3168,11 @@ def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
             context["iono_parent_dir"] = str(parent[0])
             return parent[1], f"from {parent[0].relative_to(stack_dir.parent)}"
         no_parent = f"no correction in {stack_dir.name}, "
-    dates, unlinked = gunw_gaps(*_nisar_search_args(context))
+    _, dates, pairs = gunw_network(*_nisar_search_args(context))
+    unlinked = missing_gunw_links(dates, pairs)
     if not unlinked:
         return "gunw", f"auto: {no_parent}GUNW pairs link all {len(dates)} dates"
+    context["gunw_periods"] = linked_periods(dates, pairs)
     return "split", f"auto: {no_parent}no GUNW pair links {len(unlinked)} of {len(dates)} dates, {unlinked[0]} … {unlinked[-1]}"
 
 

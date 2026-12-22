@@ -24,7 +24,7 @@ DESCRIPTION = (
     "When the AOI spans several frames of the track, each frame goes to frames/ and the frames of a date (pair) are merged; "
     "frames in different UTM zones are not merged (that would resample the complex SLC) and stop the run. "
     "--stack PARENT links the whole-frame GSLCs and GUNWs of an earlier frame download instead of downloading them. "
-    "--gunw-check only lists the GSLC dates at the ASF that no GUNW pair links to the first date (exit 1 if any)."
+    "--gunw-check only lists the GSLC dates at the ASF that no GUNW pair links to the first date, and the connected periods (exit 1 if any); check_gunw_network.py does it from a template or AOI."
 )
 EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml
@@ -590,6 +590,25 @@ def missing_gunw_links(gslc_dates: list[str], gunw_pairs: list[tuple[str, str]])
     return [date for date in gslc_dates if date not in reached]
 
 
+def linked_periods(dates: list[str], pairs: list[tuple[str, str]]) -> list[tuple[str, str, int, int]]:
+    """Longest periods in which the pairs link all dates: (first, last, number of dates, number of pairs), most dates first."""
+    dates = sorted(dates)
+    periods, last_end = [], 0
+    for i in range(len(dates)):
+        end = i
+        for j in range(len(dates) - 1, i, -1):
+            window = dates[i:j + 1]
+            if not missing_gunw_links(window, [pair for pair in pairs if set(pair) <= set(window)]):
+                end = j
+                break
+        # a period inside an earlier one is not reported
+        if end > i and end > last_end:
+            inside = [pair for pair in pairs if dates[i] <= min(pair) and max(pair) <= dates[end]]
+            periods.append((dates[i], dates[end], end - i + 1, len(inside)))
+            last_end = end
+    return sorted(periods, key=lambda period: -period[2])
+
+
 def mode_and_polarization(product) -> tuple[str, str]:
     """Bandwidth mode (e.g. 4005: 40 MHz frequency A, 5 MHz frequency B) and polarization code (e.g. DHDH) of a GSLC file name."""
     match = re.search(r"_(\d{4})_([A-Z]{4})_[A-Z]_\d{8}T", product.properties["fileName"])
@@ -693,13 +712,30 @@ def frame_part_in_aoi(bbox: tuple[float, float, float, float], start, end, track
     return {frame: (union := unary_union(geoms)).intersection(aoi).area / union.area for frame, geoms in footprints.items()}
 
 
-def gunw_gaps(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> tuple[list[str], list[str]]:
-    """GSLC dates at the ASF, and those of them the GUNW pairs do not connect to the first."""
+def gunw_network(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> tuple[list[int], list[str], list[tuple[str, str]]]:
+    """Frames, GSLC dates and GUNW pairs at the ASF."""
     products = gslc_products(bbox, start, end, track, frames_wanted)
     frames = sorted({int(product.properties["frameNumber"]) for product in products})
     dates = sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products})
-    pairs = gunw_products(bbox, start, end, track, frames, dates)
-    return dates, missing_gunw_links(dates, [gunw_pair_dates(product.properties["fileName"]) for product in pairs])
+    pairs = {gunw_pair_dates(product.properties["fileName"]) for product in gunw_products(bbox, start, end, track, frames, dates)}
+    return frames, dates, sorted(pairs)
+
+
+def report_gunw_network(bbox: tuple[float, float, float, float], start, end, track, frames_wanted: list[int] | None) -> bool:
+    """Print whether the GUNW pairs at the ASF link all GSLC dates, else the periods in which they do; True when linked."""
+    frames, dates, pairs = gunw_network(bbox, start, end, track, frames_wanted)
+    print(f"Track {track} frame {'+'.join(map(str, frames))}, {start:%Y%m%d}-{end:%Y%m%d}: {len(dates)} GSLC dates, {len(pairs)} GUNW pairs")
+    print(f"GUNW pairs: {' '.join(f'{first}-{second}' for first, second in pairs)}")
+    unlinked = missing_gunw_links(dates, pairs)
+    if not unlinked:
+        print("Connected: yes")
+        return True
+    print(f"Connected: no, dates without a GUNW link to {dates[0]}: {' '.join(unlinked)}")
+    periods = linked_periods(dates, pairs)
+    print("Connected periods:" if periods else "Connected periods: none")
+    for first, last, n_dates, n_pairs in periods:
+        print(f"  --start-date {first} --end-date {last}   ({n_dates} dates, {n_pairs} pairs)")
+    return False
 
 
 def aoi_cover_by_frame(products: list, bbox: tuple[float, float, float, float]) -> dict[int, float]:
@@ -732,8 +768,8 @@ def write_dolphin_inputs(paths: list[Path], bbox: tuple[float, float, float, flo
     print(f"GeoTIFF copies of the AOI window: {len(jobs)}")
 
 
-def gunw_check(work_dir: Path, config: Path, frames_wanted: list[int] | None = None) -> list[str]:
-    """GSLC dates at the ASF that the GUNW pairs do not link to the first date."""
+def gunw_check(work_dir: Path, config: Path, frames_wanted: list[int] | None = None) -> bool:
+    """report_gunw_network for the search of a sweets config."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
 
     with hide_argv_from_pyre():
@@ -741,18 +777,8 @@ def gunw_check(work_dir: Path, config: Path, frames_wanted: list[int] | None = N
 
     workflow = Workflow.from_yaml(work_dir / config)
     search = workflow.search
-    bbox = tuple(workflow.bbox)
     frames_wanted = frames_wanted or ([int(search.frame)] if search.frame is not None else None)
-    products = gslc_products(bbox, search.start, search.end, search.track, frames_wanted)
-    frames = sorted(aoi_cover_by_frame(products, bbox))
-    gslc_dates = sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products})
-    pairs = {gunw_pair_dates(product.properties["fileName"]) for product in gunw_products(bbox, search.start, search.end, search.track, frames, gslc_dates)}
-    unlinked = missing_gunw_links(gslc_dates, sorted(pairs))
-    print(f"Track {search.track} frame {'+'.join(map(str, frames))}, {search.start:%Y%m%d}-{search.end:%Y%m%d}: {len(gslc_dates)} GSLC dates, {len(pairs)} GUNW pairs")
-    print(f"GUNW pairs: {' '.join(f'{first}-{second}' for first, second in sorted(pairs))}")
-    if unlinked:
-        print(f"Dates without a GUNW link to {gslc_dates[0]}: {' '.join(unlinked)}")
-    return unlinked
+    return report_gunw_network(tuple(workflow.bbox), search.start, search.end, search.track, frames_wanted)
 
 
 def download(work_dir: Path, config: Path, whole_frame: bool, iono_method: str, parallel: int, frames_wanted: list[int] | None = None, stack: Path | None = None) -> None:
@@ -844,7 +870,7 @@ def main(iargs: list[str] | None = None) -> int:
         parser.error("--stack PARENT is this project")
     try:
         if inps.gunw_check:
-            return 1 if gunw_check(work_dir, inps.config, inps.frames) else 0
+            return 0 if gunw_check(work_dir, inps.config, inps.frames) else 1
         download(work_dir, inps.config, inps.whole_frame, inps.iono_method, inps.parallel, inps.frames, stack)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
