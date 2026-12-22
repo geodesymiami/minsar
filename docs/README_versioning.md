@@ -98,7 +98,7 @@ MintPy                   v1.6.4-9-gabc1234            * tested with v1.6.4-5-gcc
 
 After updating a dependency, the `*` stays until a test run passes and a new tag records the new versions.
 
-`additions/` files are part of this repository, so the MinSAR version covers them. The upstream they overlay is what the `*` reports; `check_mintpy_overlay_drift.py` guards the MintPy `_orig` files at install time.
+`additions/` files are part of this repository, so the MinSAR version covers them. The upstream they overlay is what the `*` reports; `check_mintpy_overlay_drift.py` guards the MintPy `_orig` files at install time. How to merge an overlay with a new MintPy, and the older MinSAR versions kept next to it: [additions/mintpy/UPSTREAM.md](../additions/mintpy/UPSTREAM.md).
 
 ## 6. Where the version is recorded
 

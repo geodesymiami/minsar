@@ -28,6 +28,7 @@ MINTPY_OVERLAY_PINS: list[tuple[str, str]] = [
     ("additions/mintpy/plot_network_orig.py", "src/mintpy/plot_network.py"),
     ("additions/mintpy/prep_isce_orig.py", "src/mintpy/prep_isce.py"),
     ("additions/mintpy/utils/plot_orig.py", "src/mintpy/utils/plot.py"),
+    ("additions/mintpy/diff_orig.py", "src/mintpy/diff.py"),
 ]
 
 
