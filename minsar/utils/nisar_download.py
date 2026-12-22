@@ -23,7 +23,8 @@ DESCRIPTION = (
     "split keeps frequency B (HH) next to frequency A for the split-spectrum ionosphere estimate. "
     "When the AOI spans several frames of the track, each frame goes to frames/ and the frames of a date (pair) are merged; "
     "frames in different UTM zones are not merged (that would resample the complex SLC) and stop the run. "
-    "--stack PARENT links the whole-frame GSLCs and GUNWs of an earlier frame download instead of downloading them."
+    "--stack PARENT links the whole-frame GSLCs and GUNWs of an earlier frame download instead of downloading them. "
+    "--gunw-check only lists the GSLC dates at the ASF that no GUNW pair links to the first date (exit 1 if any)."
 )
 EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml
@@ -32,6 +33,7 @@ EXAMPLE = """Examples:
   nisar_download.py --config sweets_config.yaml --iono-method split
   nisar_download.py --config sweets_config.yaml --whole-frame --frames 70,71 --iono-method gunw
   nisar_download.py --config sweets_config.yaml --whole-frame --iono-method gunw --stack $SCRATCHDIR/NorthCalifF69NisarD143
+  nisar_download.py --config sweets_config.yaml --gunw-check
 """
 GUNW_DIR = "interferograms"
 FRAMES_DIR = "frames"
@@ -60,6 +62,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--parallel", type=int, default=DEFAULT_PARALLEL, metavar="N", help=f"downloads at once (default: {DEFAULT_PARALLEL})")
     parser.add_argument("--frames", type=_frame_list, metavar="LIST", help="frames of the track to use, e.g. 70,71 (default: the frame of the config, else every frame touching the AOI)")
     parser.add_argument("--stack", type=Path, metavar="PARENT", help="link the GSLCs and GUNWs of PARENT (a project downloaded with --whole-frame) instead of downloading; needs --whole-frame")
+    parser.add_argument("--gunw-check", action="store_true", help="only check at the ASF that the GUNW pairs link all GSLC dates; download nothing")
     return parser
 
 
@@ -729,6 +732,29 @@ def write_dolphin_inputs(paths: list[Path], bbox: tuple[float, float, float, flo
     print(f"GeoTIFF copies of the AOI window: {len(jobs)}")
 
 
+def gunw_check(work_dir: Path, config: Path, frames_wanted: list[int] | None = None) -> list[str]:
+    """GSLC dates at the ASF that the GUNW pairs do not link to the first date."""
+    from minsar.utils.sweets_import import hide_argv_from_pyre
+
+    with hide_argv_from_pyre():
+        from sweets.core import Workflow
+
+    workflow = Workflow.from_yaml(work_dir / config)
+    search = workflow.search
+    bbox = tuple(workflow.bbox)
+    frames_wanted = frames_wanted or ([int(search.frame)] if search.frame is not None else None)
+    products = gslc_products(bbox, search.start, search.end, search.track, frames_wanted)
+    frames = sorted(aoi_cover_by_frame(products, bbox))
+    gslc_dates = sorted({nisar_gslc.gslc_date(Path(product.properties["fileName"])) for product in products})
+    pairs = {gunw_pair_dates(product.properties["fileName"]) for product in gunw_products(bbox, search.start, search.end, search.track, frames, gslc_dates)}
+    unlinked = missing_gunw_links(gslc_dates, sorted(pairs))
+    print(f"Track {search.track} frame {'+'.join(map(str, frames))}, {search.start:%Y%m%d}-{search.end:%Y%m%d}: {len(gslc_dates)} GSLC dates, {len(pairs)} GUNW pairs")
+    print(f"GUNW pairs: {' '.join(f'{first}-{second}' for first, second in sorted(pairs))}")
+    if unlinked:
+        print(f"Dates without a GUNW link to {gslc_dates[0]}: {' '.join(unlinked)}")
+    return unlinked
+
+
 def download(work_dir: Path, config: Path, whole_frame: bool, iono_method: str, parallel: int, frames_wanted: list[int] | None = None, stack: Path | None = None) -> None:
     """Download GSLCs (and GUNWs), or link them from the --stack parent, write the VRTs, and stop when a date or pair is missing."""
     from minsar.utils.sweets_import import hide_argv_from_pyre
@@ -817,6 +843,8 @@ def main(iargs: list[str] | None = None) -> int:
     if stack is not None and stack == work_dir:
         parser.error("--stack PARENT is this project")
     try:
+        if inps.gunw_check:
+            return 1 if gunw_check(work_dir, inps.config, inps.frames) else 0
         download(work_dir, inps.config, inps.whole_frame, inps.iono_method, inps.parallel, inps.frames, stack)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
