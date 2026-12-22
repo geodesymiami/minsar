@@ -9,6 +9,7 @@ directories are the ones that step looks for.
 import argparse
 import os
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ EXAMPLE = """Examples:
 """
 
 DOWNLOAD_METHODS = ("pyaps", "opera")
+NO_DATA_STATUS = 3  # smallbaseline_wrapper.job stops on this status only
 
 
 def create_parser():
@@ -37,6 +39,29 @@ def read_dates_and_utc(stack_file):
     return date_list, readfile.read_attribute(stack_file)["CENTER_LINE_UTC"]
 
 
+def delay_file_has_dates(delay_file, date_list):
+    """True when the delay time series of an earlier run holds all dates; MintPy then needs no weather files."""
+    import h5py
+
+    try:
+        with h5py.File(delay_file, "r") as f:
+            return set(date_list) <= {date.decode() for date in f["date"][:]}
+    except (OSError, KeyError):
+        return False
+
+
+def report_no_data(model, weather_dir, num_date):
+    """Print why no weather file is there (a directory that cannot be written, e.g. quota, else the download); return the exit status."""
+    try:
+        with tempfile.TemporaryFile(dir=weather_dir) as f:
+            f.write(b"0" * 1024)
+        reason = "the download failed, see download_weather_data.log"
+    except OSError as exc:
+        reason = f"cannot write there: {exc.strerror}"
+    print(f"Error: no {model} weather files for any of {num_date} dates in {weather_dir}: {reason}", flush=True)
+    return NO_DATA_STATUS
+
+
 def download_pyaps(template, date_list, utc_sec, geom_file):
     """Download the grib files tropo_pyaps3.py will use."""
     from mintpy import tropo_pyaps3
@@ -49,7 +74,10 @@ def download_pyaps(template, date_list, utc_sec, geom_file):
     inps = SimpleNamespace(tropo_model=tropo_model, weather_dir=os.path.abspath(weather_dir), dis_file=None, geom_file=geom_file,
                            date_list=date_list, hour=tropo_pyaps3.closest_weather_model_hour(utc_sec, grib_source=tropo_model))
     tropo_pyaps3.get_grib_info(inps)
-    tropo_pyaps3.dload_grib_files(inps.grib_files, tropo_model=tropo_model, snwe=inps.snwe)
+    grib_files = tropo_pyaps3.dload_grib_files(inps.grib_files, tropo_model=tropo_model, snwe=inps.snwe)
+    if not grib_files and not delay_file_has_dates(f"inputs/{tropo_model}.h5", date_list):
+        return report_no_data(tropo_model, os.path.dirname(inps.grib_files[0]), len(date_list))
+    return 0
 
 
 def download_opera(template, date_list, utc_sec, geom_file):
@@ -61,18 +89,22 @@ def download_opera(template, date_list, utc_sec, geom_file):
     opera_dir = os.path.abspath(template["mintpy.troposphericDelay.operaDir"])
     date_list = [d for d in date_list if d >= tropo_opera.OPERA_MIN_ACQ_DATE]
     if not date_list:
-        return
+        return 0
 
     opera_dates, opera_hours = tropo_opera.get_opera_date_time_list(date_list, float(utc_sec))
     missing = tropo_opera.get_opera_file_status(opera_dates, opera_hours, opera_dir)[2]
     print(f"OPERA files missing: {len(missing)} of {len(set(zip(opera_dates, opera_hours)))}")
     if not missing:
-        return
+        return 0
 
     dem = readfile.read(geom_file, datasetName="height")[0]
     dem = dem[np.isfinite(dem)]
     dem_range = (float(dem.min()), float(dem.max())) if dem.size else None
     tropo_opera.dload_opera_files(missing, opera_dir, geom_file=geom_file, dem_range=dem_range)
+    still_missing = tropo_opera.get_opera_file_status(opera_dates, opera_hours, opera_dir)[2]
+    if len(still_missing) == len(set(zip(opera_dates, opera_hours))) and not delay_file_has_dates("inputs/OPERA.h5", date_list):
+        return report_no_data("OPERA", opera_dir, len(date_list))
+    return 0
 
 
 def main(iargs=None):
@@ -94,10 +126,8 @@ def main(iargs=None):
     print(f"mintpy.troposphericDelay.method = {method}: {len(date_list)} acquisitions")
 
     if method == "pyaps":
-        download_pyaps(template, date_list, utc_sec, geom_file)
-    else:
-        download_opera(template, date_list, utc_sec, geom_file)
-    return 0
+        return download_pyaps(template, date_list, utc_sec, geom_file)
+    return download_opera(template, date_list, utc_sec, geom_file)
 
 
 if __name__ == "__main__":

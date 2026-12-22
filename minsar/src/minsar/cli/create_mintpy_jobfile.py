@@ -96,7 +96,8 @@ def build_job_commands(template_file, processing_dir):
     # Weather data download runs during the inversion; wait keeps correct_troposphere off half-written files.
     command.append(f"{{ download_weather_data.py {processing_dir} > {processing_dir}/download_weather_data.log 2>&1 & }} &&")
     command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir}{after_load} --end correct_ionosphere &&")
-    command.append("wait &&")
+    # Status 3: no weather file at all, where MintPy would stop on a division by zero.
+    command.append(f"{{ wait $!; [[ $? -ne 3 ]] || {{ grep '^Error' {processing_dir}/download_weather_data.log >&2; false; }}; }} &&")
     if nisar:
         # MintPy's hdfeos5 step cannot write the UTM grid of the GUNWs
         command.append(f"smallbaselineApp.py {template_file} --dir {processing_dir} --start correct_troposphere --end google_earth &&")
