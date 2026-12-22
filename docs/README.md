@@ -74,15 +74,15 @@ minsarIsce3App.bash Appalachia --platform NISAR --asf.relativeOrbit 119 --asf.fr
 ## 3. Summary of processing steps ###
 - **download:** `minsarApp.bash` runs `generate_download_command.py`, which writes the download scripts (`download_burst2stack.sh`, `download_slc.sh`, `download_gunw.sh`, ...), and runs the one of the download method (section 2.3).
 
-- **dem:** `dem_rsmas.py $SAMPLESDIR/unittestGalapagosSenDT128.template`:  This script runs `dem.py` from ISCE2 and uses the `ssara*kml` file in the `SLC` directory to determine the extent of the DEM.
+- **dem:** `generate_makedem_command.py` writes `makedem_sardem.sh`, which is submitted as a job and writes `DEM/` (section 4.2).
 
 - **jobfiles:**  `create_runfiles.py $SAMPLESDIR/unittestGalapagosSenDT128.template` creates the run_files (using `stackSentinel.py` of ISCE2). Then it creates SLURM jobfiles using `job_submission.py`.
 
-- **ifgram:**   `run_workflow.bash $SAMPLESDIR/unittestGalapagosSenDT128.template --start 1`  submits the `run_01* to run_09* jobfiles to SLURM.
+- **ifgram:** `run_workflow.bash` submits the jobs of `run_files/` in order (section 4.4).
 
-- **mintpy:**    submits `smallbaseline_wrapper.job` to SLURM.
+- **mintpy:** `create_mintpy_jobfile.py` writes the `smallbaselineApp.py` job, which `run_workflow.bash` submits.
 
-- **miaplpy:**    submits  `miaplpyApp.py $SAMPLESDIR/unittestGalapagosSenDT128.template  --dir miaplpy --jobfiles` to SLURM via the `srun` command. Creates
+- **miaplpy:** a job writes the MiaplPy run files into `miaplpy/network_<type>/run_files/`, which `run_workflow.bash` submits.
 
 - **insarmaps:**  runs `create_ingest_insarmaps_jobfile.py` and submits the job it writes, which runs `ingest_insarmaps.bash`: step 1 converts the `.he5` into the dataset's points (numpy arrays in `JSON/`), step 2 uploads them to the insarmaps host, which loads the dataset and builds the recolor store the map draws it from.
 
@@ -116,14 +116,26 @@ Area options for Sentinel-1 and ALOS-2 (all `S:N,W:E`):
 
 For ALOS-2, `asf.frame` limits the download and processing to that frame. `alos2Stack.subswath = auto` processes the swaths that cover `minsar.aoi`; a list such as `1 2 3 4 5` processes exactly these swaths. `alos2Stack.cropAzimuth = auto` crops along the orbit to the AOI latitude range plus ~15 km (not with `alos2Stack.ionosphere = yes`).
 
-```
-### 4.2. Download DEM: --dostep dem
-Downaloading DEM from the USGS
-* [Trouble shooting](./download_dem_troubleshooting.md)
+### 4.2 DEM: --dostep dem
 
-### 4.3. Process interferograms: --dostep ifgrams
+`generate_makedem_command.py` writes `makedem_sardem.sh`, which is submitted as a job and writes the DEM (and for ALOS-2 a water mask) into `DEM/`. Its extent comes from `minsar.aoi`. A directory in `topsStack.demDir`, `alos2Stack.demDir` or `stripmapStack.demDir` is copied instead.
 
-```
-create_runfiles.py ...
-```
+### 4.3 Run files and job files: --dostep jobfiles
 
+`create_runfiles.py TEMPLATE --jobfiles` writes the ISCE2 run files into `run_files/` (`stackSentinel.py` for Sentinel-1, ISCE2 alos2Stack for ALOS-2, `stackStripMap.py` for TerraSAR-X and COSMO-SkyMed) and a SLURM job file for each. Walltime and memory per job come from `minsar/defaults/job_defaults.cfg`.
+
+### 4.4 Interferograms: --dostep ifgram
+
+`run_workflow.bash` submits the run files in order and waits for each. Sentinel-1 has 16 steps with `topsStack.coregistration = NESD` and 11 with `geometry`. `--isce-start N`, `--isce-stop N` and `--isce-step N` limit the ISCE steps; `--isce-start looks` reruns from the first step that depends on the looks.
+
+### 4.5 MintPy: --dostep mintpy
+
+`create_mintpy_jobfile.py` writes a job that runs `smallbaselineApp.py` in `mintpy/` with the `mintpy.*` options of the template; `run_workflow.bash` submits it. Plots and an index are in `mintpy/pic/`.
+
+### 4.6 MiaplPy: --dostep miaplpy
+
+A first job writes the MiaplPy run files into `miaplpy/network_<type>/run_files/`; `run_workflow.bash` then submits them. `--miaplpy-start N`, `--miaplpy-stop N` and `--miaplpy-step N` limit the MiaplPy steps. The options are the `miaplpy.*` keys of the template, the area `miaplpy.subset.lalo`.
+
+### 4.7 insarmaps and upload
+
+After MintPy and after MiaplPy, `create_ingest_insarmaps_jobfile.py` writes the ingest job (`--no-insarmaps` skips it) and `upload_data_products.py` copies the products to jetstream (`--no-upload` skips it). For MiaplPy `minsar.insarmaps_dataset` chooses the dataset (`DS`, `PS`, `geo`, ...).
