@@ -1,3 +1,7 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # MinSAR
 
 InSAR processing pipeline. `$MINSAR_HOME` is the repository root (contains `minsar/`, `setup/`, `additions/`).
@@ -7,19 +11,36 @@ InSAR processing pipeline. `$MINSAR_HOME` is the repository root (contains `mins
 - `architecture_docs/README.md` - quick reference and lookup tables
 - `architecture_docs/OVERVIEW.md` - high-level architecture
 - `architecture_docs/FILE_STRUCTURE.md` - repository layout
-- `architecture_docs/WORKFLOW_ARCHITECTURE.md` - job submission system
 - `architecture_docs/KEY_CONCEPTS.md` - terminology
 - `architecture_docs/DEVELOPMENT_GUIDE.md` - coding conventions and testing
-- `minsar/bin/ARCHITECTURE.md` - `run_workflow.bash` internals
+- `minsar/bin/ARCHITECTURE.md` - `run_workflow.bash` internals and job submission
+- `docs/README_minsarIsce3App.md`, `architecture_docs/ISCE3_WORKFLOW_GENERATOR.md` - ISCE3/dolphin pipeline
+- `docs/README_nisar.md` - NISAR (GUNW with MintPy, GSLC with dolphin)
 
 | Entry point | Purpose |
 |---|---|
-| `minsar/bin/minsarApp.bash` | Main entry point |
-| `minsar/bin/run_workflow.bash` | Job orchestration |
+| `minsar/bin/minsarApp.bash` | Main entry point (ISCE2, MintPy, MiaplPy) |
+| `minsar/bin/minsarIsce3App.bash` | Entry point for ISCE3 and dolphin (SAFE, CSLC, DISP-S1, NISAR GSLC) |
+| `minsar/bin/run_workflow.bash` | Job orchestration for `minsarApp.bash` |
+| `minsar/src/minsar/cli/run_isce3_workflow.bash` | Job orchestration for `minsarIsce3App.bash` |
 | `minsar/bin/submit_jobs.bash` | Batch submission |
 | `minsar/bin/sbatch_conditional.bash` | Resource-checked sbatch |
 
 Configuration: `minsar/defaults/job_defaults.cfg` (walltime, memory per job), `minsar/defaults/queues.cfg` (queue limits), `samples/*.template` (example templates).
+
+## Architecture
+
+Both apps start from a template, or from an AOI plus a name (`create_template.py` then writes the template to `$TE`), work in `$SCRATCHDIR/<template stem>`, and follow the same pattern: a generator writes run files (one command per line) and `.job` files, then an orchestrator submits and monitors them step by step through `submit_jobs.bash`.
+
+| App | Generator | Run files | Steps |
+|---|---|---|---|
+| `minsarApp.bash` | `create_runfiles.py` | `run_files/` | download, dem, jobfiles, ifgram, mintpy, miaplpy, insarmaps, upload |
+| `minsarIsce3App.bash` | `create_isce3_runfiles.py` | `run_files_isce3/` | depend on data type and `--dolphin-mode`, see `--help` |
+
+- **Which app:** `minsarApp.bash` for anything that ends in MintPy or MiaplPy, `minsarIsce3App.bash` for anything that needs ISCE3 or dolphin. Exception: the NISAR `mintpy` step on GUNWs, which `minsarIsce3App.bash` also has. ISCE3 and dolphin run in the sweets pixi environment, not in the `minsar` conda environment.
+- **`tools/` is not in git.** It holds separate clones (MintPy, MiaplPy, dolphin, sweets, PlotData, ...) and the conda installation.
+- **Patches to MintPy, MiaplPy and ISCE2 live in `additions/`.** `setup/install_additions.bash` symlinks them into `tools/`, so edit the file in `additions/`; a new file there needs its own `ln -sf` line in that script.
+- **Files and directories starting with `q` are git-ignored** (throwaway copies).
 
 File-type rules (Bash, Python CLIs and AOI arguments, tests, sweets config) are in `.claude/rules/` and load when matching files are touched.
 
@@ -75,13 +96,16 @@ Commit after each code change, in the same turn, without being asked. Skip for q
   - `--jobfile` is a special path that bypasses the step logic
   - NESD has 16 steps, geometry 11, depending on `topsStack.coregistration`
   - The MiaplPy run directory varies: `miaplpy/network_<type>/run_files/`
-- **Tests:** run the relevant existing suite when it covers the area you changed.
+- **Tests:** run the relevant existing suite when it covers the area you changed. They need the MinSAR environment (`source setup/environment.bash`, conda env `minsar`). `--fast` skips `additions/mintpy/tests` and `test_minsarApp_options.bash`.
 
 ```bash
 ./run_all_tests.bash
+./run_all_tests.bash --fast
 ./run_all_tests.bash --python-only
 ./run_all_tests.bash --bash-only
 bash tests/run_bash_tests.bash test_run_workflow.bash
+python -m unittest tests.test_create_template_looks
+python -m unittest discover -s minsar/utils/tests -p test_alos2_looks.py
 ```
 
 ## Processing reports
