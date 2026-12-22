@@ -293,7 +293,8 @@ def write_html(gdf, path, title, bbox, vmin):
              background: white; padding: 12px 14px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.4);
              font-size: 13px; display: none; }}
   #cmdwin textarea {{ width: 100%; box-sizing: border-box; font-family: Menlo, Consolas, monospace; font-size: 12px;
-                      height: 4.5em; margin: 6px 0; }}
+                      height: 3.2em; margin: 2px 0 4px; }}
+  #cmdwin .cmdlabel {{ margin-top: 8px; font-weight: 600; }}
   #cmdwin input {{ font-family: Menlo, Consolas, monospace; font-size: 12px; width: 200px; }}
   #cmdwin button {{ font-size: 12px; margin-right: 4px; cursor: pointer; }}
   #cmdwin .note {{ color: #666; }}
@@ -307,8 +308,11 @@ def write_html(gdf, path, title, bbox, vmin):
   <b>minsarIsce3App.bash command</b>
   <div style="margin-top:6px">Name <input id="cmdname" value="AreaName"></div>
   <div id="cmdinfo" class="note" style="margin-top:6px"></div>
-  <textarea id="cmdtxt" readonly></textarea>
-  <button id="cmdcopy">Copy</button><button id="cmdclearsel">Clear selection</button><button id="cmdclose">Close</button>
+  <div id="cmdaoiblock"><div class="cmdlabel">AOI:</div><textarea id="cmdaoi" readonly></textarea>
+    <button class="cmdcopy" data-src="cmdaoi">Copy</button></div>
+  <div id="cmdframeblock"><div class="cmdlabel">Whole frame:</div><textarea id="cmdframe" readonly></textarea>
+    <button class="cmdcopy" data-src="cmdframe">Copy</button></div>
+  <div style="margin-top:10px"><button id="cmdclearsel">Clear selection</button><button id="cmdclose">Close</button></div>
 </div>
 <script>
 const data = {json.dumps(geojson)};
@@ -395,13 +399,14 @@ function toggleFrame(p) {{
   updateCommand();
 }}
 
-// minsarIsce3App.bash command for the selected frames; with a drawn AOI the whole frames are downloaded and the AOI processed
+// minsarIsce3App.bash commands for the selected frames: whole frames downloaded, the AOI (box) or the whole frames processed
 function updateCommand() {{
-  const info = document.getElementById('cmdinfo'), txt = document.getElementById('cmdtxt');
+  const info = document.getElementById('cmdinfo');
+  const aoiBlock = document.getElementById('cmdaoiblock'), frameBlock = document.getElementById('cmdframeblock');
   const frames = [...selected.values()];
   const name = document.getElementById('cmdname').value.trim() || 'AreaName';
   info.className = 'note';
-  txt.value = '';
+  aoiBlock.style.display = frameBlock.style.display = 'none';
   if (!frames.length) {{
     info.textContent = 'No frame selected: click a frame, then Select.';
     return;
@@ -413,17 +418,20 @@ function updateCommand() {{
     return;
   }}
   const p0 = frames[0];
-  const frameList = frames.map(p => Number(p.frame)).sort((a, b) => a - b).join(',');
+  const frameNumbers = frames.map(p => Number(p.frame)).sort((a, b) => a - b);
+  const frameList = frameNumbers.join(',');
+  const frameToken = 'F' + frameNumbers.join('-');  // minsarIsce3App.bash appends it to NAME in whole-frame mode
   const dir = p0.direction === 'ASCENDING' ? 'asc' : 'desc';
   const opts = `--platform NISAR --asf.relativeOrbit ${{p0.track}} --asf.frame ${{frameList}} --whole-frame`;
+  info.textContent = `Track ${{p0.track}} ${{p0.direction}}, frames ${{frameList}}` + (rect ? '' : '; draw/plot a box for an AOI command');
   if (rect) {{
     const aoi = document.getElementById('aoitxt').value.trim();
-    info.textContent = `Track ${{p0.track}} ${{p0.direction}}, frames ${{frameList}}; AOI ${{aoi}} (drawn box)`;
-    txt.value = `minsarIsce3App.bash ${{aoi}} ${{name}} --flight-dir ${{dir}} ${{opts}}`;
-  }} else {{
-    info.textContent = `Track ${{p0.track}} ${{p0.direction}}, frames ${{frameList}}; AOI from the frames (no box drawn)`;
-    txt.value = `minsarIsce3App.bash ${{name}} ${{opts}}`;
+    document.getElementById('cmdaoi').value = `minsarIsce3App.bash ${{aoi}} ${{name}} --flight-dir ${{dir}} ${{opts}}`;
+    aoiBlock.style.display = 'block';
   }}
+  const frameName = name.endsWith(frameToken) ? name : name + frameToken;
+  document.getElementById('cmdframe').value = `minsarIsce3App.bash ${{frameName}} ${{opts}}`;
+  frameBlock.style.display = 'block';
 }}
 function openCommand() {{
   updateCommand();
@@ -432,11 +440,11 @@ function openCommand() {{
 document.getElementById('cmdname').addEventListener('input', updateCommand);
 document.getElementById('cmdclose').addEventListener('click', () => {{ document.getElementById('cmdwin').style.display = 'none'; }});
 document.getElementById('cmdclearsel').addEventListener('click', () => {{ selected.clear(); layer.setStyle(style); updateCommand(); }});
-document.getElementById('cmdcopy').addEventListener('click', () => {{
-  const t = document.getElementById('cmdtxt');
+document.querySelectorAll('#cmdwin .cmdcopy').forEach(b => b.addEventListener('click', () => {{
+  const t = document.getElementById(b.dataset.src);
   t.select();
   (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).catch(() => document.execCommand('copy'));
-}});
+}}));
 
 const ctl = L.control({{ position: 'topright' }});
 ctl.onAdd = () => {{
