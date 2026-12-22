@@ -485,6 +485,19 @@ enter_work_dir() {
     cd "$work_dir"
 }
 
+# Restore or archive orbits, ERA5, code and templates between $SCRATCHDIR and $WORKDIR, as minsarApp.bash does.
+# In a subshell: minsarApp_specifics.sh is not written for set -eu, and a failed sync must not stop the run.
+sync_aux_data() {
+    (
+        set +eu
+        source "${MINSAR_HOME}/minsar/lib/minsarApp_specifics.sh"
+        create_template_array "$template_file"
+        platform_str="${template[${search_prefix}.platform]:-}"
+        WORK_DIR="$work_dir"
+        sync_aux_data_for_run "$1"
+    ) || echo "sync_aux_data $1 failed"
+}
+
 link_project_dir() {
     [[ -n "${link_project_dir:-}" ]] || return 0
     PYTHONPATH="$MINSAR_HOME" python3 - <<PY
@@ -878,7 +891,9 @@ run_args=()
 [[ -d "$work_dir/$ISCE3_RUN_DIR_NAME" ]] || die "$ISCE3_RUN_DIR_NAME not found under $work_dir"
 build_run_step_args
 run_args+=("${run_step_args[@]}")
+sync_aux_data restore
 echo "Running: run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}"
 write_log_line "$(date +"%Y%m%d:%H-%M") * run_isce3_workflow.bash ${ISCE3_RUN_DIR_NAME} ${run_args[*]}" "$work_dir"
 "$RUNNER" "$ISCE3_RUN_DIR_NAME" "${run_args[@]}"
+sync_aux_data archive
 print_insarmaps_log_summary_if_ingested
