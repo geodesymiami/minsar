@@ -75,7 +75,9 @@ Examples:
         log_files.extend(glob.glob(os.path.join(pattern, "*.time_log")))
 
     if not log_files:
-        parser.error("No valid *.time_log files found.")
+        # jobs run on the node without SLURM write no time_log; profiling must not stop a run
+        print(f"No *.time_log files in: {' '.join(inps.log_dirs)}")
+        sys.exit(0)
 
     inps.log_files = log_files
 
