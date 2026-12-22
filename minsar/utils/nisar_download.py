@@ -591,6 +591,12 @@ def missing_gunw_links(gslc_dates: list[str], gunw_pairs: list[tuple[str, str]])
     return [date for date in gslc_dates if date not in reached]
 
 
+def gunw_gaps(gslc_dates: list[str], gunw_pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Neighbouring GSLC dates that no chain of GUNW pairs connects: the GUNW between them is missing."""
+    dates = sorted(gslc_dates)
+    return [(first, second) for first, second in zip(dates, dates[1:]) if second in missing_gunw_links([first, *(date for date in dates if date != first)], gunw_pairs)]
+
+
 def last_gunw_date(gunw_pairs: list[tuple[str, str]]) -> str | None:
     """Latest date in a GUNW pair: what an end date of auto means for NISAR, since a GSLC can come out days before its GUNW."""
     return max((date for pair in gunw_pairs for date in pair), default=None)

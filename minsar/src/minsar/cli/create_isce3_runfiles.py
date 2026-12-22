@@ -74,6 +74,7 @@ WORKFLOW_CHOICES = ("safe", "cslc", "disp", "gslc")
 DOLPHIN_WORKFLOWS = frozenset({"safe", "cslc", "gslc"})
 PLATFORM_DATA_TYPES = {"S1": ("safe", "cslc", "disp"), "NISAR": ("gslc", "rslc")}
 IONO_METHODS = ("auto", "gunw", "split", "no")
+MISSING_GUNW_FILE = "missing_GUNW_pairs.txt"
 # part of a frame's footprint inside the AOI from which the NISAR resolution defaults to coarse
 WHOLE_FRAME_PART = 0.9
 DEFAULT_DOWNLOAD_PARALLEL = 32
@@ -2117,13 +2118,18 @@ def _mintpy_unavailable(args: argparse.Namespace, context: dict[str, object]) ->
     return ""
 
 
+def _mintpy_asked(args: argparse.Namespace) -> bool:
+    """True when --start, --end or --dostep names a MintPy step."""
+    asked = {isce3_steps.normalize_step(step) for step in (getattr(args, "dostep", None), getattr(args, "step_start", None), getattr(args, "step_end", None)) if step}
+    return bool(asked & set(isce3_steps.MINTPY_STAGES))
+
+
 def _without_mintpy_stages(args: argparse.Namespace, context: dict[str, object], specs: list, selected: frozenset[str]) -> tuple[list, frozenset[str]]:
     """Specs and selection without the MintPy stages when the run has no linked GUNWs before dolphin; stops when one was asked for."""
     reason = _mintpy_unavailable(args, context)
     if not reason:
         return specs, selected
-    asked = {isce3_steps.normalize_step(step) for step in (getattr(args, "dostep", None), getattr(args, "step_start", None), getattr(args, "step_end", None)) if step}
-    if asked & set(isce3_steps.MINTPY_STAGES):
+    if _mintpy_asked(args):
         periods = [f"--start-date {first} --end-date {last} ({n_dates} dates)" for first, last, n_dates, _ in context.get("gunw_periods") or []]
         raise ValueError(f"mintpy needs the GUNW pairs: {reason}" + (f". The GUNW pairs are connected for {' or '.join(periods)}" if periods else ""))
     return [spec for spec in specs if spec[0] not in isce3_steps.MINTPY_STAGES], selected - set(isce3_steps.MINTPY_STAGES)
@@ -3199,8 +3205,79 @@ def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     unlinked = missing_gunw_links(dates, pairs)
     if not unlinked:
         return "gunw", f"auto: {no_parent}GUNW pairs link all {len(dates)} dates"
+    context["gunw_network"] = (dates, pairs)
     context["gunw_periods"] = linked_periods(dates, pairs)
     return "split", f"auto: {no_parent}no GUNW pair links {len(unlinked)} of {len(dates)} dates, {unlinked[0]} … {unlinked[-1]}"
+
+
+def _check_gunw_links(context: dict) -> None:
+    """For --iono-method gunw: sets context["gunw_network"] and ["gunw_periods"] when the GUNW pairs at the ASF leave dates unlinked."""
+    from minsar.utils.nisar_download import gunw_network, linked_periods, missing_gunw_links
+
+    _, dates, pairs = gunw_network(*_nisar_search_args(context))
+    if missing_gunw_links(dates, pairs):
+        context["gunw_network"] = (dates, pairs)
+        context["gunw_periods"] = linked_periods(dates, pairs)
+
+
+def _missing_gunw_report(context: dict, shorten: bool) -> list[str]:
+    """Lines on the missing GUNWs, the periods the others link, and the dates this run uses."""
+    from datetime import datetime
+
+    from minsar.utils.nisar_download import gunw_gaps
+
+    dates, pairs = context["gunw_network"]
+    periods = context["gunw_periods"]
+    lines = [f"Missing GUNW: {context['project']}, track {context.get('track')} frame {context.get('frame') or 'auto'}, {len(dates)} GSLC dates {dates[0]}-{dates[-1]}", "No GUNW pair at the ASF connects:"]
+    for first, second in gunw_gaps(dates, pairs):
+        days = (datetime.strptime(second, "%Y%m%d") - datetime.strptime(first, "%Y%m%d")).days
+        lines.append(f"  {first} - {second}  ({days} days)")
+    if context.get("end_date_note"):
+        lines.append(f"End date {context['end_date']} ({context['end_date_note']})")
+    lines.append("Periods connected by GUNW pairs:" if periods else "Periods connected by GUNW pairs: none")
+    lines += [f"  --start-date {first} --end-date {last}  ({n_dates} dates, {n_pairs} pairs)" for first, last, n_dates, n_pairs in periods]
+    if shorten:
+        first, last, n_dates, _ = periods[0]
+        lines.append(f"USED: the longest period, {first}-{last} ({n_dates} of {len(dates)} dates)")
+    elif periods:
+        lines.append("USED: all dates, with the split-spectrum ionosphere and without mintpy, which needs the GUNWs")
+    return lines
+
+
+def _handle_missing_gunws(context: dict, work_dir: Path, needs_gunw: bool, dry_run: bool) -> bool:
+    """Report the missing GUNWs on the screen and in MISSING_GUNW_FILE; when the run needs GUNWs use the longest connected period,
+    in context and, as --start-date and --end-date do, in the template. True when the dates were shortened."""
+    from minsar.utils.set_template_options import set_option
+
+    periods = context["gunw_periods"]
+    shorten = needs_gunw and bool(periods)
+    lines = _missing_gunw_report(context, shorten)
+    print("\n".join(["#" * 80, *lines, "#" * 80]))
+    if not dry_run:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        (work_dir / MISSING_GUNW_FILE).write_text("\n".join([f"Checked at the ASF: {time.strftime('%Y-%m-%d %H:%M')}", *lines]) + "\n")
+        print(f"Written: {work_dir / MISSING_GUNW_FILE}")
+    if not shorten:
+        return False
+    dates = context["gunw_network"][0]
+    first, last = periods[0][:2]
+    changed = {}
+    if first != dates[0]:
+        context["start_date"] = changed["asf.startDate"] = first
+    if last != dates[-1]:
+        context["end_date"] = changed["asf.endDate"] = last
+    context["end_date_note"] = f"longest period connected by GUNW pairs, see {MISSING_GUNW_FILE}"
+    template = Path(str(context.get("template") or ""))
+    if template.is_file() and not dry_run:
+        text = template.read_text()
+        for key, value in changed.items():
+            text = set_option(text, key, value)
+        template.write_text(text)
+        print(f"{template.name}: {', '.join(f'{key} = {value}' for key, value in changed.items())}")
+    unused = [path.name for path in sorted((work_dir / "interferograms").glob("NISAR*.h5")) if any(not first <= date <= last for date in re.findall(r"_(\d{8})T", path.name))]
+    if unused:
+        print(f"WARNING: {len(unused)} GUNWs outside {first}-{last} in {work_dir / 'interferograms'}, which mintpy would still load: move them away")
+    return True
 
 
 def _nisar_frames(context: dict) -> list[int]:
@@ -3821,6 +3898,12 @@ def main(iargs: list[str] | None = None) -> int:
             if ts_dir.is_dir() and not ({"dolphin", "dolphin_timeseries"} & set(selected)):
                 context["timeseries_dir"] = str(ts_dir)
             args.iono_method, args.iono_note = _resolve_auto_iono_method(context)
+        elif workflow == "gslc" and args.iono_method == "gunw" and not args.stack and isce3_steps.includes_download(selected, workflow):
+            _check_gunw_links(context)
+        needs_gunw = not args.stack and (args.iono_method == "gunw" or _mintpy_asked(args))
+        if context.get("gunw_network") and (needs_gunw or isce3_steps.includes_download(selected, workflow)):
+            if _handle_missing_gunws(context, work_dir, needs_gunw, args.dry_run):
+                args.iono_method, args.iono_note = "gunw", "GUNW pairs link all dates of the period used"
         config = args.config or Path(__file__).resolve().parents[3] / "defaults/job_defaults.cfg"
         _print_plan(
             workflow,
