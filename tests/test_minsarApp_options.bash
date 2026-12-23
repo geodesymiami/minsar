@@ -60,7 +60,7 @@ EOF
         add_missing_attributes.py flip_sign_bperp.py \
         generate_makedem_command.py makedem_sardem.sh make_zero_elevation_dem.py \
         unpack_SLCs.py pack_bursts.sh cmd2jobfile.py download_burst2safe.sh \
-        download_burst2stack.sh download_slc.sh create_ingest_insarmaps_jobfile.py; do
+        sync_aux_data.bash download_burst2stack.sh download_slc.sh create_ingest_insarmaps_jobfile.py; do
         make_mock_command "$TEST_TMP/mockbin" "$cmd"
     done
 
