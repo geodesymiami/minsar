@@ -38,6 +38,7 @@ dolphin.halfWindow                   = auto       #[Y,X], phase-linking half-win
 dolphin.troposphericDelay.method     = opera      #[opera / era5 / no], auto for opera (OPERA TROPO, ECMWF HRES); era5 through RAiDER
 dolphin.troposphericDelay.missingDates = auto  #[era5 / skip / stop], auto for skip; dates without model data stay uncorrected, era5 fills OPERA gaps with ERA5
 dolphin.ionosphericDelay.method      = auto       #[gunw / split / no], auto: gunw (GUNW phase screens), split (frequency A and B of the GSLCs) where GUNW pairs leave dates unlinked
+dolphin.ionosphericDelay.excludeDate12 = auto    #[20261021_20261102,... / no], auto for no; GUNW pairs whose phase screen is not used (method gunw)
 dolphin.deramp                       = auto       #[no / linear / quadratic], auto for linear; ramp fitted over the mask and removed from each date before the HE5
 dolphin.subset.lalo                  = auto       #[S:N,W:E], auto for minsar.aoi
 ######################################################
