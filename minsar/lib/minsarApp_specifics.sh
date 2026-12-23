@@ -300,26 +300,6 @@ function get_ref_lalo_from_template_file() {
 }
 
 ###########################################
-# Args for recursive minsarApp after opposite-orbit: copy of CLI args from global array
-# `args` (see minsarApp.bash), excluding --opposite-orbit / --no-opposite-orbit.
-# Does not include the template (args[0]); join with spaces for use in run_command.
-function get_modified_command_line_for_opposite_orbit() {
-    local -a out=()
-    local a
-    for a in "${args[@]:1}"; do
-        [[ "$a" == "--opposite-orbit" ]] && continue
-        [[ "$a" == "--no-opposite-orbit" ]] && continue
-        [[ "$a" == "--file-size" ]] && continue
-        [[ "$a" == "--footer-logs-only" ]] && continue
-        out+=("$a")
-    done
-    local saved_ifs="$IFS"
-    IFS=' '
-    printf '%s' "${out[*]}"
-    IFS="$saved_ifs"
-}
-
-###########################################
 # Canonical directory path when *dir exists*, else basename passed through.
 function _minsar_abbrev_resolve_dir() {
     local d="$1"
@@ -571,7 +551,6 @@ function _print_summary_work_dir_from_arg() {
 
 ###########################################
 # Summary for one stack: pass a MinSAR *.template file or explicit PROJECT WORK_DIR.
-# Nested minsarApp (opposite orbit) must set MINSAR_SKIP_PRINT_SUMMARY=1 so the parent prints both stacks.
 #
 # Usage:
 #   print_summary [--help|-h]

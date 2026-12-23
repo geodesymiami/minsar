@@ -320,8 +320,6 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--no-insarmaps",
         "--upload",
         "--no-upload",
-        "--opposite-orbit",
-        "--no-opposite-orbit",
         "--horzvert",
         "--no-horzvert",
         "--no-orbit-download",

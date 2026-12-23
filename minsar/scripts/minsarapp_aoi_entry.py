@@ -3,17 +3,8 @@
 
 User-facing: ``minsarApp.bash <AOI> <NAME> [ create_template and minsarApp options in any order ]``
 
-When ``create_template`` ends in dual-pass mode (``asc,desc`` default; also ``desc,asc``,
-legacy ``both``, or comma-separated values with spaces), the re-exec appends ``--opposite-orbit``
-to ``minsarApp`` so the complementary pass runs after the primary pass (unless the remainder
-already has ``--opposite-orbit`` or ``--no-opposite-orbit``). If the AOI has coverage for only
-ascending or only descending, ``create_template`` falls back to a single template (see its Note on
-stderr) and the bridge uses effective ``asc`` / ``desc`` so ``--opposite-orbit`` is not appended.
-
-For a **single** direction (``asc`` or ``desc``) together with ``--opposite-orbit`` in
-the minsarApp tail, template creation is expanded to ``asc,desc`` or ``desc,asc`` so
-both templates exist before the nested run (equivalent to listing both directions in
-``--flight-dir``).
+With two directions (``--flight-dir asc,desc``, the default) both templates are written and
+minsarApp runs on the first.
 
 ``create_template`` and ``minsarApp`` options may be mixed after ``NAME``. Each option is
 sent to the command that accepts it. ``--exclude-dates`` and ``--minsar.excludeDates`` are
@@ -106,53 +97,6 @@ def _templates_dir() -> Path:
         )
         sys.exit(1)
     return Path(t).resolve()
-
-
-def expand_flight_dir_for_dual_templates(flight_dir: str, rest: list[str]) -> str:
-    """If user asked for one orbit plus ``--opposite-orbit``, return dual-pass flight_dir for create_template."""
-    if "--no-opposite-orbit" in rest or "--opposite-orbit" not in rest:
-        return flight_dir
-    if flight_dir == "asc":
-        return "asc,desc"
-    if flight_dir == "desc":
-        return "desc,asc"
-    return flight_dir
-
-
-def apply_flight_dir_to_ct_list(ct_list: list[str], new_flight_dir: str) -> list[str]:
-    """Replace ``--flight-dir`` value in *ct_list* with *new_flight_dir* (two-token or ``=`` form)."""
-    out = list(ct_list)
-    i = 0
-    while i < len(out):
-        tok = out[i]
-        if tok == "--flight-dir" and i + 1 < len(out):
-            out[i + 1] = new_flight_dir
-            return out
-        if tok.startswith("--flight-dir="):
-            out[i] = f"--flight-dir={new_flight_dir}"
-            return out
-        i += 1
-    return out
-
-
-def minsarapp_args_after_primary(
-    primary_s: str, flight_dir: str, rest: list[str]
-) -> list[str]:
-    """Build ``[ template_path, ...flags ]`` for re-exec of ``minsarApp.bash``.
-
-    When *flight_dir* requests dual-pass output, insert ``--opposite-orbit`` (same effect as
-    ``opposite_orbit_flag=1`` in ``minsarApp.bash``) if the user has not set
-    ``--opposite-orbit`` or ``--no-opposite-orbit`` in *rest*.
-    """
-    out: list[str] = [primary_s]
-    if (
-        flight_dir in ("both", "asc,desc", "desc,asc")
-        and "--no-opposite-orbit" not in rest
-        and "--opposite-orbit" not in rest
-    ):
-        out.append("--opposite-orbit")
-    out.extend(rest)
-    return out
 
 
 _NUMERIC_TOKEN = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
@@ -549,24 +493,11 @@ def run() -> None:
             f"minsarapp_aoi_entry: cannot chdir to {tdir}: {exc}", file=sys.stderr
         )
         sys.exit(1)
-    efd = expand_flight_dir_for_dual_templates(_ns.flight_dir, list(rest))
-    if efd != _ns.flight_dir:
-        ct_list = apply_flight_dir_to_ct_list(ct_list, efd)
     before = _templates_state(tdir)
-    code, primary, _opposite, flight_dir_eff = main(iargs=ct_list)
+    code, primary, _opposite, _flight_dir = main(iargs=ct_list)
     if code != 0 or primary is None:
         sys.exit(int(code) if code else 1)
     primary_s = str(Path(primary).resolve())
-    # Use effective flight direction (single-pass fallback when dual was requested).
-    margs = minsarapp_args_after_primary(
-        primary_s, flight_dir_eff, list(rest)
-    )
-    # After create_template: immutable pair for minsarApp.bash (read once, then unset).
-    os.environ["MINSAR_FIRST_ORBIT_TEMPLATE_FILE"] = primary_s
-    if _opposite is not None:
-        os.environ["MINSAR_OPPOSITE_ORBIT_TEMPLATE"] = str(Path(_opposite).resolve())
-    else:
-        os.environ.pop("MINSAR_OPPOSITE_ORBIT_TEMPLATE", None)
     # minsarApp.bash gives a template its date back when the rerun leaves it as it was.
     written = [primary_s] + ([str(Path(_opposite).resolve())] if _opposite is not None else [])
     os.environ["MINSAR_TEMPLATES_BEFORE_RUN"] = "\n".join(
@@ -574,7 +505,7 @@ def run() -> None:
     )
     # As typed (raw, not reordered); minsarApp.bash logs it and prints it in the footer.
     os.environ["MINSAR_CLI_COMMAND_AOI"] = shlex.join([Path(mapp).name] + raw)
-    os.execv("/bin/bash", ["/bin/bash", mapp, *margs])
+    os.execv("/bin/bash", ["/bin/bash", mapp, primary_s, *rest])
 
 
 if __name__ == "__main__":

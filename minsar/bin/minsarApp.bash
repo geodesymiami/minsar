@@ -109,7 +109,7 @@ Per-dataset keys from CUSTOM_TEMPLATE_OPTIONS are applied only to templates writ
       minsarApp.bash \$TE/GalapagosSenDT128.template --exclude-dates 20260619 --miaplpy.load.startDate 20211201 --start jobfiles --miaplpy  \n\
       minsarApp.bash \$TE/TamboraSenD134.template --start-date 20240101 --start miaplpy  \n\
       minsarApp.bash \$TE/TamboraSenD134.template --mintpy.troposphericDelay.method no --topsStack.coregistration geometry  \n\
-      minsarApp.bash -0.86:-0.81,-91.19:-91.13 qtestGalapagos --flight-dir asc,desc --start-date 20181001 --end-date 20181231 --no-mintpy --miaplpy  \n\
+      minsarApp.bash -0.86:-0.81,-91.19:-91.13 qtestGalapagos --flight-dir asc --start-date 20181001 --end-date 20181231 --no-mintpy --miaplpy  \n\
       minsarApp.bash -8.326:-8.194,117.942:118.069 Tambora --flight-dir desc --template-dir \$SCRATCHDIR/templates  \n
      "
     printf '%b' "$helptext"
@@ -133,7 +133,7 @@ fi
 minsar_single_node_dispatch minsarApp.bash minsarApp_singleNode "$@"
 
 cli_command_aoi="${MINSAR_CLI_COMMAND_AOI:-}"
-unset MINSAR_FIRST_ORBIT_TEMPLATE_FILE MINSAR_OPPOSITE_ORBIT_TEMPLATE MINSAR_CLI_COMMAND_AOI
+unset MINSAR_CLI_COMMAND_AOI
 
 PROJECT_NAME=$(basename -- "$1" | awk -F ".template" '{print $1}')
 exit_status="$?"
