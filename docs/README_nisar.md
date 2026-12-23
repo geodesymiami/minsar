@@ -36,6 +36,8 @@ Template (`minsar/defaults/processing_Nisar.template`):
 | `mintpy.load.unwFile = ../interferograms/NISAR*.h5` | downloaded products |
 | `mintpy.load.demFile = ../DEM/dem.tif` | DEM, warped onto the GUNW grid by MintPy |
 | `mintpy.subset.lalo` | area loaded; also the search area of the download |
+| `mintpy.ionosphericDelay.method = split_spectrum` | subtracts the ionosphere phase screens of the GUNWs (`inputs/ionStack.h5`) |
+| `mintpy.ionosphericDelay.excludeDate12` | GUNW pairs whose phase screen is not used, as `20261021_20261102`; needed for the pair from a P05023 to a P05036 image (late October 2026), whose error shifts all later dates |
 
 Where the code is:
 
