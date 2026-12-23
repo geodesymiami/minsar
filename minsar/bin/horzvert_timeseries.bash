@@ -4,7 +4,7 @@
 #
 # Flow:
 #   Step 0: Parse options and resolve file paths (files as-is; a project dir
-#           gets its miaplpy/mintpy dir with the youngest *.he5; a miaplpy dir
+#           gets its miaplpy/mintpy/dolphin dir with the youngest *.he5; a miaplpy dir
 #           that does not end in network_* gets the youngest network_* dir;
 #           dirs -> radar S1*.he5)
 #   Step 0b: Cache check (skip compute steps in run file when fresh)
@@ -43,7 +43,7 @@ is_geocoded() {
 # First path segment that matches a sensor token (e.g. SantoriniSenA29 from SantoriniSenA29/miaplpy/.../).
 hv_mother_sensor_dir() {
     local file_path="$1"
-    local patterns=("Alos2A" "Alos2D" "SenA" "SenD" "CskA" "CskD" "TsxA" "TsxD" "AlosA" "AlosD")
+    local patterns=("Alos2A" "Alos2D" "NisarA" "NisarD" "SenA" "SenD" "CskA" "CskD" "TsxA" "TsxD" "AlosA" "AlosD")
     local segment
     while IFS= read -r -d '/' segment; do
         [[ -z "$segment" ]] && continue
@@ -78,7 +78,7 @@ hv_resolve_mother_abs() {
 hv_mother_name_is_plausible() {
     local n="$1"
     [[ -z "$n" || "$n" == *"/"* ]] && return 1
-    [[ "$n" == *"SenA"* || "$n" == *"SenD"* || "$n" == *"Alos"* || "$n" == *"Csk"* || "$n" == *"Tsx"* ]]
+    [[ "$n" == *"SenA"* || "$n" == *"SenD"* || "$n" == *"Alos"* || "$n" == *"Csk"* || "$n" == *"Tsx"* || "$n" == *"Nisar"* ]]
 }
 
 # Mother project name for an .he5 used with geocode (path text, resolved file path, file's directory, or PWD).
@@ -202,18 +202,20 @@ if [[ "$1" == "--help" || "$1" == "-h" ]]; then
 Usage: $SCRIPT_NAME <project_dir_or_file1> <project_dir_or_file2> [--ref-lalo LAT LON] [options]
 
 Write run_horzvert2timeseries, commands.bash (and on SLURM login, horzvert_timeseries.job). With --submit, run or submit.
-Products go to <site>/<period> for DS, <site>/<period>_<token> for filtDS and PS.
+Products go to <site>/<period> for DS, <site>/<period>_<token> for filtDS and PS,
+<site>/<dolphin dir>_<tracks>_<common period> for dolphin.
 
 A miaplpy directory that does not already end in network_* uses the youngest
 network_* subdirectory (newest modification time). A path that already ends
 in network_* is used as given. A project directory (e.g. AlcedoSenA106) uses
 the miaplpy*/network_* directory with the youngest *.he5, or the mintpy*
-directory if it has no miaplpy results.
+directory if it has no miaplpy results, or dolphin*/timeseries if it has neither.
 
 Options:
       --miaplpy                       For project arguments, search only miaplpy*/network_*
       --mintpy                        For project arguments, search only mintpy*
-                                      (default: miaplpy*/network_*, mintpy* if a project has no miaplpy .he5)
+      --dolphin                       For project arguments, search only dolphin*/timeseries
+                                      (default: the first of miaplpy, mintpy, dolphin with an .he5)
       --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo (default for miaplpy dirs: DS). Comma-separated runs each type.
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
@@ -258,6 +260,7 @@ $SCRIPT_NAME LengaiSenA130/miaplpy_202504_202610 LengaiSenD152/miaplpy_202504_20
 $SCRIPT_NAME LengaiSenA130/miaplpy_202504_202610 LengaiSenD152/miaplpy_202504_202610 --ref-lalo -2.72185 35.94679 --dataset DS,filt*DS --submit
 $SCRIPT_NAME LaPalmaSenA60/miaplpy/network_delaunay_4 LaPalmaSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --submit
 $SCRIPT_NAME LaPalmaSenA60/miaplpy/network_delaunay_4 LaPalmaSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --save-qgis-all --submit
+$SCRIPT_NAME HotSpringsBigNisarA47 HotSpringsBigNisarD127 --dolphin --ref-lalo 35.96484 -83.18202 --start-date 20260530 --end-date 20261208 --submit
 $SCRIPT_NAME LaPalmaRecentSenA60/miaplpy/network_delaunay_4 LaPalmaRecentSenD169/miaplpy/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --submit --sleep 30
 $SCRIPT_NAME LaPalmaRecentSenA60/miaplpy_202201_202606/network_delaunay_4 LaPalmaRecentSenD169/miaplpy_202501_202606/network_delaunay_4 --ref-lalo 28.60562 -17.90023 --submit --upload
 $SCRIPT_NAME MyvatnSenA45/miaplpy/network_delaunay_4/S1_asc_045.he5 MyvatnSenD9/miaplpy/network_delaunay_4/S1_desc_009.he5/ --ref-lalo 65.61436 -16.87585 --submit
@@ -425,9 +428,9 @@ do
             save_qgis_mode="off"
             shift
             ;;
-        --miaplpy|--mintpy)
+        --miaplpy|--mintpy|--dolphin)
             [[ -n "$product_type" ]] && {
-                echo "Error: use only one of --miaplpy or --mintpy" >&2
+                echo "Error: use only one of --miaplpy, --mintpy or --dolphin" >&2
                 exit 1
             }
             product_type="${key#--}"
@@ -743,12 +746,17 @@ fi
 #   → Etna/miaplpy_Big1_201504_202608
 #   qqCerroAzulSenA106/.../miaplpy_202501_202610 + token DS
 #   → qqCerroAzul/miaplpy_202501_202610 (filtDS → miaplpy_202501_202610_filtDS)
-processing_method_dir=$(hv_longest_processing_method_dir "$DIR_OR_FILE1" "$DIR_OR_FILE2")
+if ! dolphin_dir=$(hv_dolphin_product_dirname "$FILE1" "$FILE2" "$start_date" "$stop_date" "$period"); then
+    exit 1
+fi
+processing_method_dir="${dolphin_dir:-$(hv_longest_processing_method_dir "$DIR_OR_FILE1" "$DIR_OR_FILE2")}"
 [[ -z "$processing_method_dir" ]] && processing_method_dir="mintpy"
 if [[ -n "$HV_DATASET_TOKEN" && "$HV_DATASET_TOKEN" != "DS" ]]; then
     processing_method_dir="${processing_method_dir}_${HV_DATASET_TOKEN}"
 fi
 HORZVERT_DIR="${PROJECT_DIR}/${processing_method_dir}"
+outdir_opt=""
+[[ -n "$dolphin_dir" ]] && outdir_opt=" --outdir $(printf '%q' "$ORIGINAL_DIR/$HORZVERT_DIR")"
 echo "Product dir: $HORZVERT_DIR"
 mkdir -p "$ORIGINAL_DIR/$HORZVERT_DIR"
 {
@@ -777,6 +785,7 @@ hv_python_option_suffix() {
     [[ -n "$stop_date" ]] && suffix="$suffix --end-date $stop_date"
     [[ -n "$period" ]] && suffix="$suffix --period $period"
     [[ $force_flag == "1" ]] && suffix="$suffix --force"
+    suffix="$suffix$outdir_opt"
     echo "$suffix"
 }
 

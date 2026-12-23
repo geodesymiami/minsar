@@ -45,8 +45,9 @@ hv_append_youngest_network_dir() {
 }
 
 # A project dir (basename not mintpy*, miaplpy* or network_*) becomes the dir
-# holding its youngest .he5: miaplpy*/network_*/ or mintpy*/ per TYPE.
-# TYPE auto: miaplpy, or mintpy when the project has no miaplpy .he5.
+# holding its youngest .he5: miaplpy*/network_*/, mintpy*/ or dolphin*/timeseries/ per TYPE.
+# TYPE auto: the first of miaplpy, mintpy, dolphin with an .he5.
+# A dolphin* dir becomes its timeseries/ subdir.
 # Other paths are returned unchanged.
 hv_youngest_product_dir() {
     local path type base pattern youngest nd_saved
@@ -62,10 +63,19 @@ hv_youngest_product_dir() {
         printf '%s' "$path"
         return 0
     fi
+    if [[ "$base" == dolphin* && -d "$path/timeseries" ]]; then
+        printf '%s' "$path/timeseries"
+        return 0
+    fi
+    if [[ "$base" == timeseries && "$(basename "$(dirname "$path")")" == dolphin* ]]; then
+        printf '%s' "$path"
+        return 0
+    fi
     case "$type" in
+        dolphin) patterns=("dolphin*/timeseries/*.he5") ;;
         miaplpy) patterns=("miaplpy*/network_*/*.he5") ;;
         mintpy)  patterns=("mintpy*/*.he5") ;;
-        auto)    patterns=("miaplpy*/network_*/*.he5" "mintpy*/*.he5") ;;
+        auto)    patterns=("miaplpy*/network_*/*.he5" "mintpy*/*.he5" "dolphin*/timeseries/*.he5") ;;
         *) echo "Error: unknown product type: $type" >&2; return 1 ;;
     esac
     nd_saved=$(shopt -p nullglob || true)
@@ -942,6 +952,37 @@ hv_longest_processing_method_dir() {
     else
         echo "$d2"
     fi
+}
+
+# Product dir name of two dolphin .he5 files, one per track pair and common period:
+# dolphin_vfine_ms15_A47_D127_20260530-20261208 (ascending first). Empty if not both are dolphin.
+hv_dolphin_product_dirname() {
+    local file1="$1" file2="$2" start_date="$3" end_date="$4" period="$5"
+    [[ "$file1" == *dolphin*/timeseries/* && "$file2" == *dolphin*/timeseries/* ]] || return 0
+    if [[ -n "$period" ]]; then
+        start_date="${period%%:*}"
+        end_date="${period##*:}"
+    fi
+    python3 - "$file1" "$file2" "$start_date" "$end_date" <<'PY'
+import os
+import sys
+
+import h5py
+
+files, start, end = sys.argv[1:3], sys.argv[3], sys.argv[4]
+tracks, first, last = [], [start], [end or '99999999']
+for name in files:
+    with h5py.File(name, 'r') as f:
+        direction, orbit = f.attrs['ORBIT_DIRECTION'][0].upper(), int(f.attrs['relative_orbit'])
+        dates = [d.decode() for d in f['HDFEOS/GRIDS/timeseries/observation/date'][:]]
+    tracks.append((direction, orbit))
+    first.append(min(dates))
+    last.append(max(dates))
+if max(first) > min(last):
+    sys.exit(f'Error: no common period: {max(first)} to {min(last)}')
+subdir = os.path.basename(os.path.dirname(os.path.dirname(os.path.realpath(files[0]))))
+print('_'.join([subdir] + [f'{d}{o}' for d, o in sorted(tracks)] + [f'{max(first)}-{min(last)}']))
+PY
 }
 
 # True when HE5 is geocoded (MintPy: Y_FIRST present, or COORDINATES=GEO).
