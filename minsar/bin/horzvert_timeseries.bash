@@ -750,13 +750,17 @@ if ! dolphin_dir=$(hv_dolphin_product_dirname "$FILE1" "$FILE2" "$start_date" "$
     exit 1
 fi
 processing_method_dir="${dolphin_dir:-$(hv_longest_processing_method_dir "$DIR_OR_FILE1" "$DIR_OR_FILE2")}"
-[[ -z "$processing_method_dir" ]] && processing_method_dir="mintpy"
+# Inputs outside a mintpy, miaplpy or dolphin directory (DISP-S1): the Python script needs the directory
+explicit_outdir="$dolphin_dir"
+if [[ -z "$(hv_extract_processing_method_dir "$DIR_OR_FILE1" || true)$(hv_extract_processing_method_dir "$DIR_OR_FILE2" || true)" ]]; then
+    explicit_outdir="$processing_method_dir"
+fi
 if [[ -n "$HV_DATASET_TOKEN" && "$HV_DATASET_TOKEN" != "DS" ]]; then
     processing_method_dir="${processing_method_dir}_${HV_DATASET_TOKEN}"
 fi
 HORZVERT_DIR="${PROJECT_DIR}/${processing_method_dir}"
 outdir_opt=""
-[[ -n "$dolphin_dir" ]] && outdir_opt=" --outdir $(printf '%q' "$ORIGINAL_DIR/$HORZVERT_DIR")"
+[[ -n "$explicit_outdir" ]] && outdir_opt=" --outdir $(printf '%q' "$ORIGINAL_DIR/$HORZVERT_DIR")"
 echo "Product dir: $HORZVERT_DIR"
 mkdir -p "$ORIGINAL_DIR/$HORZVERT_DIR"
 {
