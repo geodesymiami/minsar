@@ -305,6 +305,7 @@ def format_disp_stage_commands(
             f"{check} --delete\n"
             f"{download}\n"
             f"{check}\n"
+            f"download_disp_s1_static.py {output_dir} --frame-id {frame_id}\n"
         ),
         "reformat_disp": reformat,
         "dolphin_2_he5": he5_run_body(

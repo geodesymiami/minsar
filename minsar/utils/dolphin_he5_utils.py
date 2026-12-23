@@ -1816,8 +1816,10 @@ def _opera_geometry_from_dir(geom_dir: Path | None, shape: tuple[int, int]):
                 east = src.read(1).astype(np.float32)
                 north = src.read(2).astype(np.float32)
                 up = src.read(3).astype(np.float32)
-                azimuth = np.rad2deg(np.arctan2(east, north)).astype(np.float32)
-                incidence = np.rad2deg(np.arccos(np.clip(up, -1.0, 1.0))).astype(np.float32)
+                valid = (east != 0) | (north != 0)
+                # MintPy: from ground to satellite, anti-clockwise from north
+                azimuth = np.where(valid, np.rad2deg(np.arctan2(-east, north)), np.nan).astype(np.float32)
+                incidence = np.where(valid, np.rad2deg(np.arccos(np.clip(up, -1.0, 1.0))), np.nan).astype(np.float32)
     if sh is not None:
         shadow = same_shape(_read_geotiff(sh), shape)
     return height, incidence, azimuth, shadow
