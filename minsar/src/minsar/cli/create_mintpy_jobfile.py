@@ -78,6 +78,13 @@ def loads_nisar(template_file):
     return (read_template_option(Path(template_file).read_text(), "mintpy.load.processor") or "").lower() == "nisar"
 
 
+def repairs_ionosphere(template_file):
+    """True when mintpy.ionosphericDelay.repairDate12 lists pairs."""
+    from minsar.utils.nisar_iono_repair import KEY, template_pairs
+
+    return bool(template_pairs(Path(template_file).read_text(), KEY))
+
+
 def build_job_commands(template_file, processing_dir):
     """Build shell command lines for the smallbaseline_wrapper job body."""
     command = []
@@ -89,6 +96,8 @@ def build_job_commands(template_file, processing_dir):
     nisar = loads_nisar(template_file)
     if nisar:
         command.append(f"multilook_mintpy_inputs.py {processing_dir} --template {template_file} &&")
+        if repairs_ionosphere(template_file):
+            command.append(f"nisar_iono_repair.py {processing_dir} --template {template_file} &&")
         # a second load_data would write the full-resolution stacks again
         after_load = " --start modify_network"
     if not hdfeos5_disabled(template_file) and not nisar:

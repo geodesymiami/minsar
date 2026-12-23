@@ -38,6 +38,7 @@ Template (`minsar/defaults/processing_Nisar.template`):
 | `mintpy.subset.lalo` | area loaded; also the search area of the download |
 | `mintpy.ionosphericDelay.method = split_spectrum` | subtracts the ionosphere phase screens of the GUNWs (`inputs/ionStack.h5`) |
 | `mintpy.ionosphericDelay.excludeDate12` | GUNW pairs whose phase screen is not used, as `20261021_20261102`; needed for the pair from a P05023 to a P05036 image (late October 2026), whose error shifts all later dates |
+| `mintpy.ionosphericDelay.repairDate12` | alternative to `excludeDate12` for that pair: the screen is used with its error along slant range removed (`nisar_iono_repair.py` on `inputs/ionStack.h5`, before MintPy corrects the ionosphere) |
 
 Where the code is:
 

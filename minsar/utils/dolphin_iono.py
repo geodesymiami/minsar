@@ -23,9 +23,8 @@ from pathlib import Path
 
 import h5py
 import numpy as np
-from scipy.interpolate import RegularGridInterpolator
 
-from minsar.utils import nisar_download, nisar_gslc
+from minsar.utils import nisar_download, nisar_gslc, nisar_iono_repair
 from minsar.utils.isce3_dolphin_experiment import config_yaml_name
 
 GUNW_GLOB = "NISAR_L2_*_GUNW_*.h5"
@@ -33,10 +32,6 @@ FREQ_B = "B"
 FREQ_B_DIR = "freqB"
 # disp-nisar's smoothing of the split-spectrum estimate, in pixels of the frequency A grid
 SPLIT_SMOOTH_SIGMA = 5.0
-# GUNW pairs across this change of the product version have a screen error that depends only on slant range
-REPAIR_VERSIONS = ("P05023", "P05036")
-REPAIR_FILE = Path(__file__).resolve().parents[1] / "defaults/nisar_iono_repair_P05023_P05036.txt"
-REPAIR_HEIGHT = 300.0
 
 EXAMPLES = """Examples:
   dolphin_iono.py dolphin --method gunw
@@ -88,26 +83,12 @@ def split_excluded(pairs: list[Path], exclude_date12: list[str]) -> tuple[list[P
     return sorted(used), zero
 
 
-def screen_repair(gunw: Path) -> np.ndarray:
-    """Phase to add to the ionosphere screen of a P05023 to P05036 pair, on the grid of the GUNW."""
+def full_screen_repair(gunw: Path) -> np.ndarray:
+    """The repair on the grid of the GUNW."""
     with h5py.File(gunw) as f:
-        root = f["science/LSAR/GUNW/metadata"]
-        inputs = root["processingInformation/inputs"]
-        granules = [inputs[name][()].ravel()[0].decode() for name in ("l1ReferenceSlcGranules", "l1SecondarySlcGranules")]
-        if not all(f"_{version}_" in granule for version, granule in zip(REPAIR_VERSIONS, granules)):
-            raise ValueError(f"--repair-date12 is for pairs from {REPAIR_VERSIONS[0]} to {REPAIR_VERSIONS[1]}, not {' '.join(granules)}")
-        grid = root["radarGrid"]
-        level = int(np.abs(grid["heightAboveEllipsoid"][:] - REPAIR_HEIGHT).argmin())
-        slant_range = grid["referenceSlantRange"][level] / 1000
-        grid_x, grid_y = grid["xCoordinates"][:], grid["yCoordinates"][:]
         layers = f[f"science/LSAR/GUNW/grids/frequency{nisar_gslc.FREQUENCY}/unwrappedInterferogram/{nisar_gslc.POLARIZATION}"]
         x, y = layers["xCoordinates"][:], layers["yCoordinates"][:]
-    interpolate = RegularGridInterpolator((grid_y[::-1], grid_x), slant_range[::-1], bounds_error=False, fill_value=None)
-    ranges, phase = np.loadtxt(REPAIR_FILE, unpack=True)
-    repair = np.empty((y.size, x.size), dtype=np.float32)
-    for row, northing in enumerate(y):
-        repair[row] = np.interp(interpolate(np.column_stack([np.full(x.size, northing), x])), ranges, phase)
-    return repair
+    return nisar_iono_repair.screen_repair(gunw, x, y)
 
 
 def gunw_pairs(gunw_dir: Path, dates: set[str]) -> list[Path]:
@@ -135,7 +116,7 @@ def gunw_corrections(dolphin_dir: Path, num_workers: int, exclude_date12: list[s
     all_pairs = gunw_pairs(dataset_dir / "interferograms", dates)
     pairs, zero_pairs = split_excluded(all_pairs, exclude_date12)
     excluded = [date12 for date12 in ("_".join(gunw_dates(path)) for path in all_pairs) if date12 in exclude_date12]
-    repairs = {path: screen_repair(path) for path in all_pairs if "_".join(gunw_dates(path)) in repair_date12}
+    repairs = {path: full_screen_repair(path) for path in all_pairs if "_".join(gunw_dates(path)) in repair_date12}
     repaired = ["_".join(gunw_dates(path)) for path in repairs]
     unknown = sorted(set(exclude_date12 + repair_date12) - set(excluded + repaired))
     if unknown:
