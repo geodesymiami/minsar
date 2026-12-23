@@ -349,7 +349,8 @@ def has_cslc_or_gslc(work_dir: Path, workflow: str) -> bool:
     if workflow == "cslc":
         return any(root.glob("data/*CSLC*.h5")) or any(root.glob("data/OPERA_L2_CSLC-S1_*.h5"))
     if workflow == "gslc":
-        return any(root.glob("data/NISAR_L2_*_GSLC_*.h5"))
+        # dolphin reads the VRTs, written after all GSLCs are linked or downloaded
+        return any(root.glob("data/NISAR_L2_*_GSLC_*.vrt"))
     return True
 
 
