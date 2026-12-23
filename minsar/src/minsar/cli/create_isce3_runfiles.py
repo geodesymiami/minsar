@@ -3800,6 +3800,7 @@ def main(iargs: list[str] | None = None) -> int:
                 args.half_window_yx = half_window_cli
         if workflow == "gslc":
             args.iono_method = _normalize_choice(args.iono_method or context.get("iono_method"), IONO_METHODS, "ionospheric correction method")
+            args.iono_note = None
             # split and no use no GUNW; with --stack the dates are those of PARENT
             if context.get("end_date_auto") and args.iono_method in ("auto", "gunw") and not args.stack:
                 _resolve_auto_nisar_end_date(context, Path(os.environ["SCRATCHDIR"]).expanduser().resolve() / str(context["project"]))
