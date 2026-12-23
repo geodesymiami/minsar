@@ -87,6 +87,7 @@ The `dolphin_timeseries` job also runs `create_backscatter_viewer.py` into `<dol
 | `dolphin.troposphericDelay.missingDates` | `skip` | dates without an OPERA file stay uncorrected (as Sentinel-1) |
 | `dolphin.ionosphericDelay.method` | `auto` | `auto`, `gunw`, `split` or `no` (`--iono-method`) |
 | `dolphin.ionosphericDelay.excludeDate12` | `auto` (no) | GUNW pairs (`20261021_20261102`, comma list) whose phase screen is not used; no ionosphere change across a pair that alone links its dates. Method `gunw` only; with `--stack` the child then makes its own correction instead of taking the parent's |
+| `dolphin.ionosphericDelay.repairDate12` | `auto` (no) | GUNW pairs from a P05023 to a P05036 image (late October 2026), used with the screen error along slant range removed (`minsar/defaults/nisar_iono_repair_P05023_P05036.txt`, estimated on 8 Appalachia frames). Other pairs stop the run. Method and `--stack` as `excludeDate12` |
 
 - Frequency A, HH. The wavelength is read from the GSLC.
 - `download_gslc` searches with `asf_search` and keeps one GSLC per date (validated before provisional before beta). It also downloads the GUNW pairs between the GSLC dates into `interferograms/`, whole (1.4 GB each).

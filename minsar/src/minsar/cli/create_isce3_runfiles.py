@@ -1013,6 +1013,7 @@ def _he5_command(
     iono_method: str | None = None,
     iono_parent_dir: str | None = None,
     iono_exclude: list[str] | None = None,
+    iono_repair: list[str] | None = None,
     date_flags: str = "",
     deramp: str = "no",
 ) -> str:
@@ -1038,7 +1039,8 @@ def _he5_command(
         he5 += f" --iono-dir {dolphin_dir}/iono_parent"
     elif iono_method and iono_method != "no":
         exclude = f" --exclude-date12 {' '.join(iono_exclude)}" if iono_exclude else ""
-        corrections.append(f"dolphin_iono.py {dolphin_dir} --method {iono_method}{exclude}")
+        repair = f" --repair-date12 {' '.join(iono_repair)}" if iono_repair else ""
+        corrections.append(f"dolphin_iono.py {dolphin_dir} --method {iono_method}{exclude}{repair}")
         he5 += f" --iono-dir {dolphin_dir}/iono_{iono_method}"
     if not corrections:
         return he5
@@ -1939,7 +1941,8 @@ def _template_context(template_file: Path, args: argparse.Namespace) -> dict[str
         "tropo_method": normalize_tropo_method(options.get("dolphin.troposphericDelay.method", "auto")),
         "tropo_missing": options.get("dolphin.troposphericDelay.missingDates", "auto"),
         "iono_method": options.get("dolphin.ionosphericDelay.method", "auto"),
-        "iono_exclude": _iono_exclude_date12(options.get("dolphin.ionosphericDelay.excludeDate12", "auto")),
+        "iono_exclude": _iono_date12(options, "dolphin.ionosphericDelay.excludeDate12"),
+        "iono_repair": _iono_date12(options, "dolphin.ionosphericDelay.repairDate12"),
         "deramp": options.get("dolphin.deramp", "auto"),
         "whole_frame": options.get("minsar.download", "auto"),
         "backscatter": str(options.get("minsar.backscatter_flag", "auto")).lower() != "false",
@@ -2994,6 +2997,7 @@ def _gslc_stage_bodies(
         iono_method=iono_method,
         iono_parent_dir=str(iono_parent_dir) if iono_parent_dir else None,
         iono_exclude=context.get("iono_exclude") if iono_method == "gunw" else None,
+        iono_repair=context.get("iono_repair") if iono_method == "gunw" else None,
         date_flags=date_flags,
         deramp=_deramp(context.get("deramp")),
     )
@@ -3192,14 +3196,14 @@ def _resolve_auto_nisar_end_date(context: dict, work_dir: Path) -> None:
         print(f"WARNING: GSLCs after {last} in {work_dir / 'data'}, which the dolphin steps would still use: {' '.join(on_disk)}")
 
 
-def _iono_exclude_date12(value: str | None) -> list[str]:
-    """Pairs of dolphin.ionosphericDelay.excludeDate12 (comma or space separated); empty for auto and no."""
-    pairs = str(value or "").replace(",", " ").split()
+def _iono_date12(options: dict, key: str) -> list[str]:
+    """Pairs of a template key (comma or space separated); empty for auto and no."""
+    pairs = str(options.get(key) or "").replace(",", " ").split()
     if [pair.lower() for pair in pairs] in ([], ["auto"], ["no"]):
         return []
     wrong = [pair for pair in pairs if not re.fullmatch(r"\d{8}_\d{8}", pair)]
     if wrong:
-        raise ValueError(f"dolphin.ionosphericDelay.excludeDate12 requires YYYYMMDD_YYYYMMDD, got {' '.join(wrong)}")
+        raise ValueError(f"{key} requires YYYYMMDD_YYYYMMDD, got {' '.join(wrong)}")
     return pairs
 
 
@@ -3209,8 +3213,8 @@ def _resolve_auto_iono_method(context: dict) -> tuple[str, str]:
     from minsar.utils.nisar_download import gunw_network, linked_periods, missing_gunw_links
 
     no_parent = ""
-    if context.get("stack_dir") and context.get("iono_exclude"):
-        no_parent = "excludeDate12 is set, so not the parent's correction, "
+    if context.get("stack_dir") and (context.get("iono_exclude") or context.get("iono_repair")):
+        no_parent = "excludeDate12 or repairDate12 is set, so not the parent's correction, "
     elif context.get("stack_dir"):
         stack_dir = Path(str(context["stack_dir"]))
         parent = _parent_iono_dir(stack_dir, _timeseries_dates(context) or _gslc_dates_on_disk(context, stack_dir))
@@ -3921,11 +3925,12 @@ def main(iargs: list[str] | None = None) -> int:
         if context.get("gunw_network") and (needs_gunw or isce3_steps.includes_download(selected, workflow)):
             if _handle_missing_gunws(context, work_dir, needs_gunw, args.dry_run):
                 args.iono_method, args.iono_note = "gunw", "GUNW pairs link all dates of the period used"
-        if workflow == "gslc" and context.get("iono_exclude"):
+        if workflow == "gslc" and (context.get("iono_exclude") or context.get("iono_repair")):
             if args.iono_method == "split":
-                raise ValueError("dolphin.ionosphericDelay.excludeDate12 is for ionosphere method gunw, this run uses split")
+                raise ValueError("dolphin.ionosphericDelay.excludeDate12 and repairDate12 are for ionosphere method gunw, this run uses split")
             if args.iono_method == "gunw":
-                args.iono_note = "; ".join(filter(None, [args.iono_note, f"without the screens of {' '.join(context['iono_exclude'])}"]))
+                notes = [f"{what} {' '.join(context[key])}" for key, what in (("iono_exclude", "without the screens of"), ("iono_repair", "repaired screens of")) if context.get(key)]
+                args.iono_note = "; ".join(filter(None, [args.iono_note, *notes]))
         config = args.config or Path(__file__).resolve().parents[3] / "defaults/job_defaults.cfg"
         _print_plan(
             workflow,

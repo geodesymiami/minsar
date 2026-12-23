@@ -21,6 +21,10 @@ import shutil
 import sys
 from pathlib import Path
 
+import h5py
+import numpy as np
+from scipy.interpolate import RegularGridInterpolator
+
 from minsar.utils import nisar_download, nisar_gslc
 from minsar.utils.isce3_dolphin_experiment import config_yaml_name
 
@@ -29,11 +33,16 @@ FREQ_B = "B"
 FREQ_B_DIR = "freqB"
 # disp-nisar's smoothing of the split-spectrum estimate, in pixels of the frequency A grid
 SPLIT_SMOOTH_SIGMA = 5.0
+# GUNW pairs across this change of the product version have a screen error that depends only on slant range
+REPAIR_VERSIONS = ("P05023", "P05036")
+REPAIR_FILE = Path(__file__).resolve().parents[1] / "defaults/nisar_iono_repair_P05023_P05036.txt"
+REPAIR_HEIGHT = 300.0
 
 EXAMPLES = """Examples:
   dolphin_iono.py dolphin --method gunw
   dolphin_iono.py $SCRATCHDIR/HawaiiKilaueaNisarA151/dolphin --method gunw --num-workers 8
   dolphin_iono.py dolphin --method gunw --exclude-date12 20261021_20261102
+  dolphin_iono.py dolphin --method gunw --repair-date12 20261021_20261102
   dolphin_iono.py dolphin --method split
   dolphin_iono.py dolphin_fine --method parent --parent-dir $SCRATCHDIR/AppalachiaF20NisarA119/dolphin_coarse_ms15/iono_split
 """
@@ -45,6 +54,7 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument("--method", required=True, choices=["gunw", "split", "parent"], help="gunw: phase screens of the NISAR GUNW products; split: split-spectrum from frequency A and B; parent: the corrections of --parent-dir")
     parser.add_argument("--parent-dir", type=Path, metavar="DIR", help="iono_gunw or iono_split directory of the --stack parent (with --method parent)")
     parser.add_argument("--exclude-date12", nargs="+", default=[], metavar="YYYYMMDD_YYYYMMDD", help="GUNW pairs whose phase screen is not used (with --method gunw); no ionosphere change across a pair that alone links its dates")
+    parser.add_argument("--repair-date12", nargs="+", default=[], metavar="YYYYMMDD_YYYYMMDD", help="GUNW pairs from a P05023 to a P05036 image, whose phase screen is used with its error along slant range removed (with --method gunw)")
     parser.add_argument("--num-workers", type=int, default=4, help="parallel reads and warps (default: %(default)s)")
     return parser
 
@@ -78,6 +88,28 @@ def split_excluded(pairs: list[Path], exclude_date12: list[str]) -> tuple[list[P
     return sorted(used), zero
 
 
+def screen_repair(gunw: Path) -> np.ndarray:
+    """Phase to add to the ionosphere screen of a P05023 to P05036 pair, on the grid of the GUNW."""
+    with h5py.File(gunw) as f:
+        root = f["science/LSAR/GUNW/metadata"]
+        inputs = root["processingInformation/inputs"]
+        granules = [inputs[name][()].ravel()[0].decode() for name in ("l1ReferenceSlcGranules", "l1SecondarySlcGranules")]
+        if not all(f"_{version}_" in granule for version, granule in zip(REPAIR_VERSIONS, granules)):
+            raise ValueError(f"--repair-date12 is for pairs from {REPAIR_VERSIONS[0]} to {REPAIR_VERSIONS[1]}, not {' '.join(granules)}")
+        grid = root["radarGrid"]
+        level = int(np.abs(grid["heightAboveEllipsoid"][:] - REPAIR_HEIGHT).argmin())
+        slant_range = grid["referenceSlantRange"][level] / 1000
+        grid_x, grid_y = grid["xCoordinates"][:], grid["yCoordinates"][:]
+        layers = f[f"science/LSAR/GUNW/grids/frequency{nisar_gslc.FREQUENCY}/unwrappedInterferogram/{nisar_gslc.POLARIZATION}"]
+        x, y = layers["xCoordinates"][:], layers["yCoordinates"][:]
+    interpolate = RegularGridInterpolator((grid_y[::-1], grid_x), slant_range[::-1], bounds_error=False, fill_value=None)
+    ranges, phase = np.loadtxt(REPAIR_FILE, unpack=True)
+    repair = np.empty((y.size, x.size), dtype=np.float32)
+    for row, northing in enumerate(y):
+        repair[row] = np.interp(interpolate(np.column_stack([np.full(x.size, northing), x])), ranges, phase)
+    return repair
+
+
 def gunw_pairs(gunw_dir: Path, dates: set[str]) -> list[Path]:
     """GUNW products whose two dates are both in the time series."""
     pairs = []
@@ -90,7 +122,7 @@ def gunw_pairs(gunw_dir: Path, dates: set[str]) -> list[Path]:
     return pairs
 
 
-def gunw_corrections(dolphin_dir: Path, num_workers: int, exclude_date12: list[str]) -> Path:
+def gunw_corrections(dolphin_dir: Path, num_workers: int, exclude_date12: list[str], repair_date12: list[str]) -> Path:
     """Write DOLPHIN_DIR/iono_gunw/iono_correction_<date>.tif and iono.log."""
     _import_disp_nisar()
     from disp_nisar.ionosphere import gunw as disp_gunw
@@ -103,7 +135,9 @@ def gunw_corrections(dolphin_dir: Path, num_workers: int, exclude_date12: list[s
     all_pairs = gunw_pairs(dataset_dir / "interferograms", dates)
     pairs, zero_pairs = split_excluded(all_pairs, exclude_date12)
     excluded = [date12 for date12 in ("_".join(gunw_dates(path)) for path in all_pairs) if date12 in exclude_date12]
-    unknown = sorted(set(exclude_date12) - set(excluded))
+    repairs = {path: screen_repair(path) for path in all_pairs if "_".join(gunw_dates(path)) in repair_date12}
+    repaired = ["_".join(gunw_dates(path)) for path in repairs]
+    unknown = sorted(set(exclude_date12 + repair_date12) - set(excluded + repaired))
     if unknown:
         print(f"Not a GUNW pair of this time series: {' '.join(unknown)}")
     gslcs = nisar_gslc.gslc_files(dataset_dir / "data")
@@ -116,12 +150,18 @@ def gunw_corrections(dolphin_dir: Path, num_workers: int, exclude_date12: list[s
         stale.unlink()
     read_screen = disp_gunw.read_ionosphere_from_gunw
 
-    def read_or_zero(gunw_file, *args, **kwargs):
-        """disp-nisar has no option to leave out a pair, and without it the chain of pairs would break."""
-        screen = read_screen(gunw_file, *args, **kwargs)
-        return screen * 0 if screen is not None and Path(gunw_file) in zero_pairs else screen
+    def read_adjusted(gunw_file, frequency="frequencyA", polarization="HH", row_slice=None):
+        """disp-nisar has no option to leave out or repair a pair, and without the pair the chain would break."""
+        screen = read_screen(gunw_file, frequency, polarization, row_slice)
+        if screen is None:
+            return None
+        if Path(gunw_file) in zero_pairs:
+            return screen * 0
+        if Path(gunw_file) in repairs:
+            return screen + repairs[Path(gunw_file)][row_slice if row_slice is not None else slice(None)]
+        return screen
 
-    disp_gunw.read_ionosphere_from_gunw = read_or_zero
+    disp_gunw.read_ionosphere_from_gunw = read_adjusted
     screens = disp_gunw.get_ionosphere_phase_screen(
         gunw_files=pairs,
         output_timeseries_files=rasters,
@@ -135,7 +175,7 @@ def gunw_corrections(dolphin_dir: Path, num_workers: int, exclude_date12: list[s
         raise RuntimeError(f"Ionosphere screens for {len(screens or [])} of {len(rasters)} dates from {len(pairs)} GUNW pairs")
     for raster in rasters:
         (out_dir / f"{raster.stem}_ionosphere.tif").rename(out_dir / f"iono_correction_{raster.stem.split('_')[1]}.tif")
-    (out_dir / "iono.log").write_text(f"method: gunw\nreference_date: {reference_date}\ngunw_pairs: {len(all_pairs) - len(excluded)}\nexcluded_pairs: {' '.join(excluded) or 'none'}\n")
+    (out_dir / "iono.log").write_text(f"method: gunw\nreference_date: {reference_date}\ngunw_pairs: {len(all_pairs) - len(excluded)}\nexcluded_pairs: {' '.join(excluded) or 'none'}\nrepaired_pairs: {' '.join(repaired) or 'none'}\n")
     return out_dir
 
 
@@ -338,18 +378,21 @@ def main(iargs: list[str] | None = None) -> int:
     inps = parser.parse_args(args=iargs)
     if (inps.method == "parent") != (inps.parent_dir is not None):
         parser.error("--method parent and --parent-dir go together")
-    if inps.exclude_date12 and inps.method != "gunw":
-        parser.error("--exclude-date12 needs --method gunw")
-    wrong = [date12 for date12 in inps.exclude_date12 if not re.fullmatch(r"\d{8}_\d{8}", date12)]
+    if (inps.exclude_date12 or inps.repair_date12) and inps.method != "gunw":
+        parser.error("--exclude-date12 and --repair-date12 need --method gunw")
+    both = sorted(set(inps.exclude_date12) & set(inps.repair_date12))
+    if both:
+        parser.error(f"in both --exclude-date12 and --repair-date12: {' '.join(both)}")
+    wrong = [date12 for date12 in inps.exclude_date12 + inps.repair_date12 if not re.fullmatch(r"\d{8}_\d{8}", date12)]
     if wrong:
-        parser.error(f"--exclude-date12 requires YYYYMMDD_YYYYMMDD, got {' '.join(wrong)}")
+        parser.error(f"--exclude-date12 and --repair-date12 require YYYYMMDD_YYYYMMDD, got {' '.join(wrong)}")
     try:
         if inps.method == "parent":
             print(parent_corrections(inps.dolphin_dir, inps.parent_dir))
         elif inps.method == "split":
             print(split_corrections(inps.dolphin_dir))
         else:
-            print(gunw_corrections(inps.dolphin_dir, inps.num_workers, inps.exclude_date12))
+            print(gunw_corrections(inps.dolphin_dir, inps.num_workers, inps.exclude_date12, inps.repair_date12))
     except (FileNotFoundError, ValueError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
