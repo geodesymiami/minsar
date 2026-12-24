@@ -40,7 +40,8 @@ SKIP_SAVE_KEYS = frozenset(
         "mintpy.plot",
     }
 )
-_STEM_RE = re.compile(r"^(?P<project>.+?)Sen(?P<letter>[AD])T?(?P<orbit>\d+)$")
+_STEM_RE = re.compile(r"^(?P<project>.+?)(?P<sensor>Sen)(?P<letter>[AD])T?(?P<orbit>\d+)$")
+_ISCE3_STEM_RE = re.compile(r"^(?P<project>.+?)(?P<sensor>Sen|Nisar)(?P<letter>[AD])T?(?P<orbit>\d+)$")
 _TEMPLATE_SUFFIX = ".template"
 _ASSIGN_RE = re.compile(r"^(?P<key>[A-Za-z][\w.]*)\s*=\s*(?P<val>\S+)\s*$")
 _HEADER_RE = re.compile(r"^\[([^\]]+)\]\s*(?P<rest>.*)$")
@@ -157,11 +158,11 @@ def parse_template_assignments(text: str) -> dict[str, str]:
     return found
 
 
-def parse_dataset_name(stem: str) -> tuple[str, str, str]:
-    """Return (project, flight-dir, relative orbit) from a SenA/SenD or SenAT/SenDT stem."""
-    match = _STEM_RE.match(stem)
+def parse_dataset_name(stem: str, pattern: re.Pattern = _STEM_RE) -> tuple[str, str, str]:
+    """Return (project, flight-dir, relative orbit) from a SenA/SenD or SenAT/SenDT stem (_ISCE3_STEM_RE: also NisarA/NisarD)."""
+    match = pattern.match(stem)
     if not match:
-        raise ValueError(f"{stem} has no SenA or SenD orbit label")
+        raise ValueError(f"{stem} has no orbit label such as SenA106")
     flight = "asc" if match.group("letter") == "A" else "desc"
     return match.group("project"), flight, match.group("orbit")
 
@@ -241,17 +242,17 @@ def apply_to_template(template_path: Path, custom_path: Path | None = None) -> l
     return lines
 
 
-def _dataset_stem(tok: str) -> str | None:
+def _dataset_stem(tok: str, pattern: re.Pattern = _STEM_RE) -> str | None:
     """Stem from a dataset argument. A path and a trailing .template are optional."""
     name = Path(tok).name
     if name.endswith(_TEMPLATE_SUFFIX):
         name = name[: -len(_TEMPLATE_SUFFIX)]
-    if _STEM_RE.match(name):
+    if pattern.match(name):
         return name
     return None
 
 
-def _split_run_args(argv: list[str]) -> tuple[list[str], list[str]]:
+def _split_run_args(argv: list[str], pattern: re.Pattern = _STEM_RE) -> tuple[list[str], list[str]]:
     """Dataset names and the options, in order. Options apply to every dataset, wherever given.
 
     A token is a dataset name unless it is an option or follows --stack (its value is a dataset name too).
@@ -261,7 +262,7 @@ def _split_run_args(argv: list[str]) -> tuple[list[str], list[str]]:
     stems: list[str] = []
     options: list[str] = []
     for i, tok in enumerate(argv):
-        stem = None if tok.startswith("-") or (i > 0 and argv[i - 1] == "--stack") else _dataset_stem(tok)
+        stem = None if tok.startswith("-") or (i > 0 and argv[i - 1] == "--stack") else _dataset_stem(tok, pattern)
         if stem is None:
             options.append(tok)
         else:
@@ -331,23 +332,25 @@ def _template_aoi(template: Path) -> str:
     raise ValueError(f"{template} has none of {', '.join(_TEMPLATE_AOI_KEYS)}")
 
 
-def _plan_datasets(argv: list[str], templates: bool = False) -> tuple[list[dict], list[str], list[str]]:
+def _plan_datasets(argv: list[str], pattern: re.Pattern = _STEM_RE) -> tuple[list[dict], list[str], list[str]]:
     """Datasets of a run command, the options for every dataset, and the --sleep flags of the first one.
 
     Each dataset: stem, project, flight, orbit, aoi, template, and stack: the --stack PARENT value as given,
     or the stem of the earlier dataset of the same orbit whose AOI contains this one (None: own stack).
-    With *templates*, a dataset without a custom section uses $TE/<stem>.template (template: its path, else None).
+    A dataset without a custom section uses $TE/<stem>.template (template: its path, else None).
+    NISAR datasets get a stack only from --stack: the parent must have whole-frame GSLCs.
     """
     _, sections = _custom_sections()
-    stems, options = _split_run_args(argv)
+    stems, options = _split_run_args(argv, pattern)
     options, seconds = _without_sleep(options)
     sleep = ["--sleep", seconds] if seconds is not None else []
     options, stack_parent = _without_stack(options)
-    parent_stem = _dataset_stem(stack_parent) if stack_parent else None
+    parent_stem = _dataset_stem(stack_parent, pattern) if stack_parent else None
     datasets: list[dict] = []
     stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
     for stem in stems:
-        project, flight, orbit = parse_dataset_name(stem)
+        project, flight, orbit = parse_dataset_name(stem, pattern)
+        nisar = pattern.match(stem).group("sensor") == "Nisar"
         name = select_section(sections, stem)
         template = None
         if name is not None:
@@ -355,22 +358,23 @@ def _plan_datasets(argv: list[str], templates: bool = False) -> tuple[list[dict]
             if not aoi:
                 raise ValueError(f"[{name}] has no {AOI_KEY}")
             aoi_label = f"[{name}] {AOI_KEY}"
-        elif templates and (te_template := Path(os.environ.get("TE", "")) / f"{stem}{_TEMPLATE_SUFFIX}").is_file():
+        elif (te_template := Path(os.environ.get("TE", "")) / f"{stem}{_TEMPLATE_SUFFIX}").is_file():
             template = str(te_template)
-            aoi = _template_aoi(te_template)
+            aoi = "" if nisar else _template_aoi(te_template)
             aoi_label = template
         else:
-            hint = f" and there is no $TE/{stem}{_TEMPLATE_SUFFIX}" if templates else ""
-            raise ValueError(f"no custom section is contained in {stem}{hint}")
+            raise ValueError(f"no custom section is contained in {stem} and there is no $TE/{stem}{_TEMPLATE_SUFFIX}")
         if stack_parent and stem != parent_stem:
             stack = stack_parent
+        elif nisar:
+            stack = None
         else:
             snwe = parse_subset_lalo(aoi, aoi_label)
             stack = _covering_stack(stacks, flight, orbit, snwe)
             if stack is None:
                 letter = "A" if flight == "asc" else "D"
                 stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
-        datasets.append({"stem": stem, "project": project, "flight": flight, "orbit": orbit, "aoi": aoi, "template": template, "stack": stack})
+        datasets.append({"stem": stem, "project": project, "flight": flight, "orbit": orbit, "nisar": nisar, "aoi": aoi, "template": template, "stack": stack})
     return datasets, options, sleep
 
 
@@ -382,7 +386,7 @@ def plan_commands(argv: list[str]) -> list[str]:
     AOI of an earlier dataset of the same orbit gets --stack for that dataset (MiaplPy on its stack,
     no own download or ISCE run).
     """
-    datasets, options, sleep = _plan_datasets(argv, templates=True)
+    datasets, options, sleep = _plan_datasets(argv)
     commands: list[str] = []
     for dataset in datasets:
         if dataset["template"]:
@@ -403,7 +407,9 @@ _ISCE3_NAME_TOKEN_RE = re.compile(r"SAFE|CSLC|DISP")
 
 
 def isce3_project_name(stem: str, options: list[str]) -> str:
-    """Project directory minsarIsce3App.bash uses for a dataset stem: NAME<SAFE|CSLC|DISPS1>Sen{A,D}NNN."""
+    """Project directory minsarIsce3App.bash uses for a dataset stem: NAME<SAFE|CSLC|DISPS1>Sen{A,D}NNN or NAMENisar{A,D}NNN."""
+    if not _STEM_RE.match(stem):
+        return stem
     project, flight, orbit = parse_dataset_name(stem)
     token = ""
     if not _ISCE3_NAME_TOKEN_RE.search(project):
@@ -419,17 +425,26 @@ def plan_isce3(argv: list[str]) -> list[dict]:
     Options go to every command. --stack as in plan_commands; the parent is given as its ISCE3 project.
     --sleep is left to the caller.
     """
-    datasets, options, _ = _plan_datasets(argv)
+    datasets, options, _ = _plan_datasets(argv, _ISCE3_STEM_RE)
+    # a template run keeps the template name as its project
+    from_template = {dataset["stem"].replace("SenAT", "SenA").replace("SenDT", "SenD"): dataset["stem"] for dataset in datasets if dataset["template"]}
     plans: list[dict] = []
     for dataset in datasets:
-        cmd = ["minsarIsce3App.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
+        if dataset["template"]:
+            cmd = ["minsarIsce3App.bash", dataset["template"]]
+            project = dataset["stem"]
+        else:
+            cmd = ["minsarIsce3App.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
+            if dataset["nisar"]:
+                cmd += ["--platform", "NISAR"]
+            project = isce3_project_name(dataset["stem"], options)
         parent = None
         if dataset["stack"]:
-            parent_stem = _dataset_stem(dataset["stack"])
-            parent = isce3_project_name(parent_stem, options) if parent_stem else dataset["stack"]
+            parent_stem = _dataset_stem(dataset["stack"], _ISCE3_STEM_RE)
+            parent = from_template.get(parent_stem) or (isce3_project_name(parent_stem, options) if parent_stem else dataset["stack"])
             cmd.extend(["--stack", parent])
         cmd.extend(options)
-        plans.append({"stem": dataset["stem"], "project": isce3_project_name(dataset["stem"], options), "parent": parent, "command": cmd})
+        plans.append({"stem": dataset["stem"], "project": project, "parent": parent, "command": cmd})
     return plans
 
 

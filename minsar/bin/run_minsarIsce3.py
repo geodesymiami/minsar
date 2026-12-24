@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run several minsarIsce3App.bash datasets on one node, downloads overlapping the processing."""
+"""Run several minsarIsce3App.bash datasets: with step jobs, or on one node with downloads overlapping the processing."""
 
 from __future__ import annotations
 
@@ -16,15 +16,21 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-DESCRIPTION = """Run one or more datasets from the custom options file with minsarIsce3App.bash, on one node.
-Dataset names, --stack and the options for every dataset work as in run_minsar.bash.
+DESCRIPTION = """Run one or more datasets from the custom options file with minsarIsce3App.bash.
+Dataset names, --stack and the options for every dataset work as in run_minsar.bash; NISAR names
+(FernandinaNisarA163) too. A dataset without a custom section runs its existing $TE/STEM.template.
 
-Downloads run one after the other, the other steps too, and a download runs while an earlier
-dataset is processed. A dataset inside an earlier one of the same orbit runs dolphin on its GSLCs.
-The same command given again continues an unfinished run at the first step that did not finish.
-On a compute node it runs there. On a login node --single-node submits it as one job on one node."""
+On a login node the datasets run one after the other, each step as a job. --single-node submits
+all of them as one job on one node. On a compute node they run there:
+downloads run one after the other, the other steps too, and a download runs while an earlier
+dataset is processed, and the same command given again continues an unfinished run at the first
+step that did not finish.
+
+A Sentinel-1 dataset inside an earlier one of the same orbit runs dolphin on its GSLCs. NISAR
+datasets do that only with --stack PARENT."""
 
 EXAMPLES = """Examples:
+  run_minsarIsce3.py FernandinaNisarA163 FernandinaNisarD26 --iono-method split --stride 6 3
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --start-date 20230101
   run_minsarIsce3.py GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --start-date 20230101
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 AlcedoSenD128 AlcedoSenA106 --queue pvc --single-node
@@ -265,6 +271,29 @@ def submit_job(own: argparse.Namespace, plans: list[dict], in_job: list[str]) ->
     return rc
 
 
+def run_with_step_jobs(own: argparse.Namespace, plans: list[dict], scratch: Path) -> int:
+    """One minsarIsce3App.bash after the other, as run_minsar.bash; the first failure stops the run."""
+    for i, plan in enumerate(plans):
+        cmd = plan["command"] + (["--queue", own.queue] if own.queue else [])
+        if own.dry_run:
+            print(shlex.join(cmd))
+            continue
+        if i == 0 and own.sleep:
+            say(f"sleeping {own.sleep:g} secs")
+            time.sleep(own.sleep)
+        start = f"{datetime.now():%Y%m%d:%H-%M}"
+        print(f"{start} * {shlex.join(cmd)}", flush=True)
+        append_log(f"{start} * {shlex.join(cmd)}\n")
+        rc = subprocess.run(cmd).returncode
+        records = sorted((scratch / plan["project"]).glob("*/pic/walltimes_memory.log"), key=lambda path: path.stat().st_mtime)
+        result = f"{datetime.now():%Y%m%d:%H-%M} * {plan['project']}: start {start}, exit code {rc}, {records[-1] if records else 'no walltimes_memory.log'}"
+        print(result, flush=True)
+        append_log(result + "\n")
+        if rc != 0:
+            return rc
+    return 0
+
+
 def main(argv: list[str]) -> int:
     own, rest = create_parser().parse_known_args(argv)
     for name in ("MINSAR_HOME", "SCRATCHDIR", "TE"):
@@ -281,9 +310,8 @@ def main(argv: list[str]) -> int:
     LOG_FILES[:] = sorted({(Path(os.environ["TE"]) / "log").resolve(), Path.cwd().resolve() / "log"})
     try:
         plans = plan_isce3(rest)
-        if node["where"] == "login_node":
-            if not (own.single_node or os.environ.get("JOB_SUBMISSION_SCHEME") == SINGLE_NODE_SCHEME):
-                raise ValueError("on a login node: use --single-node")
+        single_node = own.single_node or os.environ.get("JOB_SUBMISSION_SCHEME") == SINGLE_NODE_SCHEME
+        if node["where"] == "login_node" and single_node:
             in_job = [*rest, "--single-node"] + (["--queue", own.queue] if own.queue else [])
             if own.sleep:
                 in_job += ["--sleep", str(own.sleep)]
@@ -292,7 +320,10 @@ def main(argv: list[str]) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    append_log("#" * 93 + f"\n{datetime.now():%Y%m%d:%H-%M} * run_minsarIsce3.py {shlex.join(argv)}\n")
+    if not own.dry_run:
+        append_log("#" * 93 + f"\n{datetime.now():%Y%m%d:%H-%M} * run_minsarIsce3.py {shlex.join(argv)}\n")
+    if node["where"] == "login_node":
+        return run_with_step_jobs(own, plans, scratch)
     datasets = [Dataset(plan, scratch) for plan in plans]
     os.environ["JOB_SUBMISSION_SCHEME"] = SINGLE_NODE_SCHEME    # job files of the steps are sized for this node
     os.environ.setdefault("MINSAR_RUN_START_EPOCH", str(int(time.time())))    # Total line of walltimes_memory.log

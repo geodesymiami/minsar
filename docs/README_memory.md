@@ -82,7 +82,7 @@ Job scheme `singleJob_singleNode`: the whole run is one job on one node. `--sing
 | Where the command is given | What happens |
 |---|---|
 | login node, `--single-node` | the command line is submitted as one job (`submit_single_node_job.py`); the job is named `minsarApp` or `minsarIsce3`; `<name>.job` and its `.o`/`.e` are in the project directory |
-| login node, other scheme | step jobs, as before (`run_minsarIsce3.py` stops: it only runs on one node) |
+| login node, other scheme | step jobs, as before |
 | compute node (ssh, idev, inside the one job) | runs on that node, never submits; the scheme is set whatever was asked for |
 
 ```bash
