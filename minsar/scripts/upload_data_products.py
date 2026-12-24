@@ -102,6 +102,11 @@ def _is_dolphin_dir(path):
     return base == "dolphin" or base.startswith("dolphin_")
 
 
+def _is_sarvey_dir(path):
+    """True for sarvey_*, the SARvey directory of minsarApp.bash."""
+    return os.path.basename(str(path).rstrip("/")).startswith("sarvey_")
+
+
 def _copy_minsar_log_to_pic(pic_dir, work_dir):
     """Write the last minsarIsce3App command of the project log to pic/minsar_log for the Jetstream gallery."""
     log_path = os.path.join(work_dir, "log")
@@ -164,7 +169,7 @@ def _pic_dir_for_upload(data_dir):
     data_dir = data_dir.rstrip("/")
     if _is_pic_dir(data_dir) and os.path.isdir(data_dir):
         return data_dir
-    pic_dir = data_dir + "/pic"
+    pic_dir = data_dir + ("/outputs/pic" if _is_sarvey_dir(data_dir) else "/pic")
     if os.path.isdir(pic_dir):
         return pic_dir
     return None
@@ -835,6 +840,18 @@ def main(iargs=None):
                 scp_list.extend(['/' + pic_path])
             if not inps.piconly_flag:
                 scp_list.extend(['/' + data_dir + '/timeseries/S1*.he5'])
+        elif _is_sarvey_dir(data_dir) and not inps.all_flag:
+            # outputs/ifg_stack.h5 holds all interferograms and is not uploaded
+            pic_path = data_dir + '/outputs/pic'
+            if os.path.isdir(pic_path):
+                create_html_if_needed(pic_path)
+            scp_list.extend(['/' + pic_path])
+            if not inps.piconly_flag:
+                scp_list.extend([
+                    '/' + data_dir + '/config.json',
+                    '/' + data_dir + '/outputs/p*_ts.h5',
+                    '/' + data_dir + '/outputs/*.csv',
+                ])
         elif _is_pic_dir(data_dir) and os.path.isdir(data_dir):
             print(f"Uploading pic directory: {data_dir}")
             _copy_minsar_log_to_pic(data_dir, inps.work_dir)

@@ -123,6 +123,13 @@ Run by hand in an interactive session (`idv`), 40 cores, not as a minsarApp job.
 |---|---|---|---|---|
 | TamboraSenA83, `large_ps_sb3_c80_g0_p2c70pl_noaps` (2026-12-08) | 640 x 2874 | 233 | steps 0–4, 39,696 first-order and 209,018 final points, chained after a 64 min run in a 4 h session | killed by the session `TIMEOUT` at 17% of the step 4 inversion; alone the run takes 56 min (steps 0–2: 32 min, steps 3–4: 25 min) |
 
+`run_sarvey.bash` (steps 0–2, `sarvey_step2_config.json`): step 1 holds a distance matrix of all first-order points, `points^2 * 8` bytes: 180 GB for 150,000 points.
+
+| Dataset | Area (radar pixels) | Dates | First-order points | Matrix | Result |
+|---|---|---|---|---|---|
+| CerroAzulSenD128 (2026-12-23) | 480 x 1355 | 10 | 277,241 (`coherence_p1` 0.5, `grid_size` 0) | 615 GB | stopped by hand after 46 min in step 1 at 585 GB, pvc node (1 TB) |
+| CerroAzulSenD128 (2026-12-23) | 480 x 1355 | 10 | 13,174 (`coherence_p1` 0.97) | 1.4 GB | OK, 1:49 min on 48 cores |
+
 ## NISAR dolphin phase linking (`dolphin_wrapped`)
 
 pvc node (96 cores, 1 TB), local runner in an `idv` session. Blocks of `worker_settings.block_shape`, `n_parallel_bursts` at once; memory per block in `README_memory.md`, "Dolphin phase linking on one frame".

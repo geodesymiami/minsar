@@ -317,6 +317,8 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--mintpy",
         "--no-mintpy",
         "--miaplpy",
+        "--no-miaplpy",
+        "--sarvey",
         "--insarmaps",
         "--no-insarmaps",
         "--upload",

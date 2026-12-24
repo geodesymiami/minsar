@@ -85,9 +85,13 @@ def resume_step(run_files: Path, since: int, last_step: int = 99) -> tuple[int, 
 
 def start_options(project_dir: Path, since: int, options: list[str]) -> list[str]:
     """minsarApp.bash start options for the step the run reached."""
+    if node_log_state(project_dir / "run_sarvey.node_log", since):
+        return ["--start", "sarvey"]
     miaplpy = {run_files: state for run_files in project_dir.glob("miaplpy*/network_*/run_files")
                if (state := resume_step(run_files, since, LAST_MIAPLPY_STEP)) is not None}
     if miaplpy:
+        if "--no-miaplpy" in options:
+            return ["--start", "miaplpy"]
         # ALOS-2 runs one MiaplPy directory per swath: --skip-miaplpy would also skip a swath that has not started
         one_run = not any("_swath" in run_files.parts[-3] for run_files in miaplpy)
         if one_run and all(done for _, done in miaplpy.values()) and "--miaplpy-stop" not in options:

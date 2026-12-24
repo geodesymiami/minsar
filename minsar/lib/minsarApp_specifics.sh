@@ -209,6 +209,60 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
+# --sarvey, --no-miaplpy and --start/--stop sarvey against the other options, before the template is changed.
+function check_sarvey_options() {
+    if [[ "$no_miaplpy_cli_flag" == "1" && "$miaplpy_flag" == "1" ]]; then
+        echo "USER ERROR: Inconsistent options: --no-miaplpy cannot be combined with --miaplpy or --miaplpy-start/stop/step." >&2
+        exit 1
+    fi
+    if [[ "$no_miaplpy_cli_flag" == "1" && "$sarvey_flag" != "1" && "${startstep:-}" == "miaplpy" ]]; then
+        echo "USER ERROR: Inconsistent options: --no-miaplpy cannot be combined with --start miaplpy without --sarvey." >&2
+        exit 1
+    fi
+    if [[ "${startstep:-}" == "sarvey" && -n "$cli_start_date$cli_end_date" ]]; then
+        echo "USER ERROR: --start-date and --end-date have no effect with --start sarvey: set the dates in sarvey_*/config.json." >&2
+        exit 1
+    fi
+}
+
+###########################################
+# SARvey reads the inputs of MiaplPy step 1: --sarvey runs MiaplPy, with --no-miaplpy only step 1.
+function set_sarvey_flags() {
+    [[ "${startstep:-}" == "sarvey" || "${stopstep:-}" == "sarvey" ]] && sarvey_flag=1
+    if [[ "$sarvey_flag" == "1" ]]; then
+        miaplpy_flag=1
+        [[ "$no_miaplpy_cli_flag" == "1" ]] && miaplpy_stopstep=1
+        [[ -n "${stopstep:-}" && "$stopstep" != "sarvey" ]] && sarvey_flag=0
+    fi
+    return 0
+}
+
+###########################################
+# SARvey, insarmaps ingest and upload for each MiaplPy directory of the run.
+function run_sarvey_steps() {
+    local swaths swath miaplpy_dir sarvey_dir suffix suffix_opt=""
+    # the product suffix is not in the SARvey dataset name; "auto" is a MiaplPy coherence tag
+    suffix="${product_sfx#_}"
+    [[ -z "$suffix" && "$ingest_suffix_tag" != "auto" ]] && suffix="$ingest_suffix_tag"
+    [[ -n "$suffix" ]] && suffix_opt="--suffix $suffix"
+
+    swaths=$(get_alos2_miaplpy_swaths) || exit 1
+    for swath in $swaths; do
+        miaplpy_dir=$(get_miaplpy_dir_name)
+        [[ "$swath" != "-" ]] && miaplpy_dir="${miaplpy_dir}_swath${swath}"
+        sarvey_dir="sarvey${miaplpy_dir#miaplpy}"
+
+        run_command "cmd2jobfile.py --submit -- run_sarvey.bash $miaplpy_dir"
+        if [[ $insarmaps_flag == "1" ]]; then
+            run_command "cmd2jobfile.py --submit -- sarvey2insarmaps.py $sarvey_dir/outputs/p1_ts.h5 $suffix_opt"
+        fi
+        if [[ $upload_flag == "1" ]]; then
+            run_command "upload_data_products.py $sarvey_dir ${template[minsar.upload_option]} --quiet-summary"
+        fi
+    done
+}
+
+###########################################
 # --stack PROJECT: MiaplPy for the AOI on the processed stack of PROJECT. $2: --force or empty.
 # ALOS-2: links the alosStack when its swaths cover miaplpy.subset.lalo (start at miaplpy), else its SLCs
 # (start at dem, no download; the swaths of the AOI are processed).

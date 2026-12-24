@@ -14,10 +14,10 @@ cat <<'EOF'
 usage: minsarApp.bash FILE.template [options]
        minsarApp.bash AOI NAME [options] [template options]
 
-InSAR processing from download to displacement time series with ISCE2 and MintPy or MiaplPy.
+InSAR processing from download to displacement time series with ISCE2 and MintPy, MiaplPy or SARvey.
 The project is processed in $SCRATCHDIR/<template name>.
 
-Steps: download, preprocess, dem, jobfiles, ifgram, mintpy, miaplpy
+Steps: download, preprocess, dem, jobfiles, ifgram, mintpy, miaplpy, sarvey
   --start STEP              start at this step (default: download)
   --end STEP, --stop STEP   last step
   --dostep STEP             this step only
@@ -29,13 +29,15 @@ ISCE and MiaplPy steps:
   --isce-stop N             last ISCE step, without MintPy. ALOS-2 default: the step before geocode
   --isce-step N             this ISCE step only
   --miaplpy-start N         first MiaplPy step; runs clean_miaplpy_from_step.bash before it
-  --miaplpy-stop N          last MiaplPy step; 1 for sarvey (load_slc_geometry.py)
+  --miaplpy-stop N          last MiaplPy step
   --miaplpy-step N          this MiaplPy step only
 
 Time series:
   --mintpy                  smallbaselineApp.py (default); --mintpy --miaplpy runs both
   --miaplpy                 miaplpyApp.py
   --no-mintpy               no MintPy; --no-mintpy --miaplpy runs only miaplpyApp.py
+  --sarvey                  SARvey steps 0-2 after MiaplPy, in sarvey_*/ (existing config.json, else sarvey_step2_config.json)
+  --no-miaplpy              with --sarvey: only MiaplPy step 1, which loads the SLCs
   --skip-mintpy             skip the MintPy processing but run everything else
   --skip-miaplpy            skip the MiaplPy processing but run everything else
 
@@ -72,7 +74,7 @@ Area and stack:
   --crop-azimuth            ALOS-2: process only the AOI latitude range plus ~15 km (alos2Stack.cropAzimuth = yes)
 
 Products:
-  --insarmaps, --no-insarmaps      ingest into insarmaps (default: yes for mintpy, no for miaplpy)
+  --insarmaps, --no-insarmaps      ingest into insarmaps (default: yes for mintpy, no for miaplpy and sarvey)
   --upload, --no-upload            upload data products to jetstream (default: yes)
   --backscatter, --no-backscatter  backscatter viewer in pic/backscatter (default: yes)
   --suffix [TAG]            --suffix of ingest_insarmaps (bare --suffix: auto from minTempCoh)
@@ -116,6 +118,9 @@ Examples:
   minsarApp.bash $TE/GalapagosSenDT128.template --start miaplpy --miaplpy-start 6 --miaplpy-stop 6
   minsarApp.bash $TE/GalapagosSenDT128.template --start miaplpy --miaplpy-step 6
   minsarApp.bash $TE/GalapagosSenDT128.template --miaplpy-stop 1
+  minsarApp.bash $TE/GalapagosSenDT128.template --no-mintpy --sarvey
+  minsarApp.bash $TE/GalapagosSenDT128.template --no-mintpy --no-miaplpy --sarvey --insarmaps
+  minsarApp.bash $TE/GalapagosSenDT128.template --start sarvey
   minsarApp.bash $TE/GalapagosSenDT128.template --delta-lat 0.1
   minsarApp.bash $TE/GalapagosSenDT128.template --miaplpy --suffix
   minsarApp.bash $TE/GalapagosSenDT128.template --clean-start
@@ -231,6 +236,7 @@ dem_flag=1
 ifgram_flag=1
 mintpy_flag=1
 miaplpy_flag=0
+sarvey_flag=0
 
 download_method="burst2stack"
 download_method_cli_flag=0
@@ -248,6 +254,7 @@ isce_start_cli_flag=0
 isce_stop_cli_flag=0
 miaplpy_start_cli_flag=0
 no_mintpy_cli_flag=0
+no_miaplpy_cli_flag=0
 
 skip_mintpy_flag=0
 skip_miaplpy_flag=0
@@ -314,6 +321,14 @@ do
             ;;
         --miaplpy)
             miaplpy_flag=1
+            shift
+            ;;
+        --no-miaplpy)
+            no_miaplpy_cli_flag=1
+            shift
+            ;;
+        --sarvey)
+            sarvey_flag=1
             shift
             ;;
         --queue)
@@ -517,6 +532,7 @@ done
 set -- "${POSITIONAL[@]}" # restore positional parameters
 
 check_download_method_and_node
+check_sarvey_options
 
 # Custom options go only onto templates an AOI run just wrote, not onto a template given by the user.
 if [[ -n "$cli_command_aoi" ]]; then
@@ -651,7 +667,7 @@ if [[ "$miaplpy_start_cli_flag" == "1" && "$startstep_cli_flag" == "1" && "$star
     exit 1
 fi
 
-if [[ "$isce_start_cli_flag" == "1" && "$startstep_cli_flag" == "1" && ( "$startstep" == "mintpy" || "$startstep" == "miaplpy" ) ]]; then
+if [[ "$isce_start_cli_flag" == "1" && "$startstep_cli_flag" == "1" && ( "$startstep" == "mintpy" || "$startstep" == "miaplpy" || "$startstep" == "sarvey" ) ]]; then
     echo "USER ERROR: Inconsistent options: --isce-start cannot be combined with --start $startstep." >&2
     exit 1
 fi
@@ -724,6 +740,8 @@ if [[ -n "${template[minsar.remoteDataDir]:-}" ]]; then
     download_method="remote_data_dir"
 fi
 
+set_sarvey_flags
+
 if [[ $startstep == "download" ]]; then
     download_flag=1
 elif [[ $startstep == "preprocess" ]]; then
@@ -756,6 +774,14 @@ elif [[ $startstep == "miaplpy" ]]; then
     ifgram_flag=0
     mintpy_flag=0
     miaplpy_flag=1
+elif [[ $startstep == "sarvey" ]]; then
+    download_flag=0
+    preprocess_flag=0
+    dem_flag=0
+    jobfiles_flag=0
+    ifgram_flag=0
+    mintpy_flag=0
+    miaplpy_flag=0
 elif [[ $startstep != "" ]]; then
     echo "USER ERROR: startstep received value of "${startstep}". Exiting."
     exit 1
@@ -788,7 +814,7 @@ elif [[ $stopstep == "ifgram" ]]; then
     miaplpy_flag=0
 elif [[ $stopstep == "mintpy" ]]; then
     miaplpy_flag=0
-elif [[ $stopstep != "" && $stopstep != "miaplpy" ]]; then
+elif [[ $stopstep != "" && $stopstep != "miaplpy" && $stopstep != "sarvey" ]]; then
     echo "stopstep received value of "${stopstep}". Exiting."
     exit 1
 fi
@@ -890,7 +916,7 @@ elif platform_is_alos2 "$platform_str" && [[ ${template[alos2Stack.workflow]} ==
 fi
 
 # Starting at ifgram or later does not need orbit download.
-if [[ "$startstep" == "ifgram" || "$startstep" == "mintpy" || "$startstep" == "miaplpy" ]]; then
+if [[ "$startstep" == "ifgram" || "$startstep" == "mintpy" || "$startstep" == "miaplpy" || "$startstep" == "sarvey" ]]; then
     orbit_download_flag=0
 fi
 
@@ -901,8 +927,8 @@ fi
 
 echo "Switches: platform: <$platform_str> download_method: <$download_method> download_node: <$download_node> download_dir: <$download_dir>"
 echo "Flags for processing steps:"
-echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps"
-echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag"
+echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps sarvey"
+echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag         $sarvey_flag"
 
 echo ""
 [[ "$ifgram_flag" == "1" ]] && echo "ISCE steps to process: $isce_start-$isce_stop"
@@ -1284,8 +1310,8 @@ if [[ $miaplpy_flag == "1" ]]; then
 
     fi
 
-    # upload data products
-    if [[ $upload_flag == "1" ]]; then
+    # upload data products (--no-miaplpy: no MiaplPy products, only the large inputs)
+    if [[ $upload_flag == "1" && $no_miaplpy_cli_flag != "1" ]]; then
         if [[ "$miaplpy_stopstep" == "1" ]]; then
             run_command "upload_data_products.py ${miaplpy_dir_name}/inputs ${template[minsar.upload_option]} --quiet-summary"
         else
@@ -1294,6 +1320,13 @@ if [[ $miaplpy_flag == "1" ]]; then
     fi
     done
 
+fi
+
+########################
+#       SARvey         #
+########################
+if [[ $sarvey_flag == "1" ]]; then
+    run_sarvey_steps
 fi
 
 sync_aux_data_for_run archive
