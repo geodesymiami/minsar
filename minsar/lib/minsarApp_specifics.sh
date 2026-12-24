@@ -209,7 +209,7 @@ function get_alos2_miaplpy_swaths() {
 }
 
 ###########################################
-# --sarvey, --no-miaplpy and --start/--stop sarvey against the other options, before the template is changed.
+# --sarvey, --sarvey-subset, --no-miaplpy and --start/--stop sarvey against the other options, before the template is changed.
 function check_sarvey_options() {
     if [[ "$no_miaplpy_cli_flag" == "1" && "$miaplpy_flag" == "1" ]]; then
         echo "USER ERROR: Inconsistent options: --no-miaplpy cannot be combined with --miaplpy or --miaplpy-start/stop/step." >&2
@@ -221,6 +221,15 @@ function check_sarvey_options() {
     fi
     if [[ "${startstep:-}" == "sarvey" && -n "$cli_start_date$cli_end_date" ]]; then
         echo "USER ERROR: --start-date and --end-date have no effect with --start sarvey: set the dates in sarvey_*/config.json." >&2
+        exit 1
+    fi
+    if [[ -n "$sarvey_subset" && "$sarvey_flag" != "1" && "${startstep:-}" != "sarvey" && "${stopstep:-}" != "sarvey" ]]; then
+        echo "USER ERROR: --sarvey-subset requires --sarvey or --start sarvey." >&2
+        exit 1
+    fi
+    local num='-?[0-9]+(\.[0-9]+)?'
+    if [[ -n "$sarvey_subset" && ! "$sarvey_subset" =~ ^$num:$num,$num:$num$ ]]; then
+        echo "USER ERROR: --sarvey-subset requires S:N,W:E, got $sarvey_subset" >&2
         exit 1
     fi
 }
@@ -240,7 +249,7 @@ function set_sarvey_flags() {
 ###########################################
 # SARvey, insarmaps ingest and upload for each MiaplPy directory of the run.
 function run_sarvey_steps() {
-    local swaths swath miaplpy_dir sarvey_dir suffix suffix_opt=""
+    local swaths swath miaplpy_dir sarvey_dir suffix suffix_opt="" subset_opt
     # the product suffix is not in the SARvey dataset name; "auto" is a MiaplPy coherence tag
     suffix="${product_sfx#_}"
     [[ -z "$suffix" && "$ingest_suffix_tag" != "auto" ]] && suffix="$ingest_suffix_tag"
@@ -251,8 +260,13 @@ function run_sarvey_steps() {
         miaplpy_dir=$(get_miaplpy_dir_name)
         [[ "$swath" != "-" ]] && miaplpy_dir="${miaplpy_dir}_swath${swath}"
         sarvey_dir="sarvey${miaplpy_dir#miaplpy}"
+        subset_opt=""
+        if [[ -n "$sarvey_subset" ]]; then
+            sarvey_dir+="_${sarvey_subset//[:,]/_}"
+            subset_opt=" --subset $sarvey_subset --outdir $sarvey_dir"
+        fi
 
-        run_command "cmd2jobfile.py --submit -- run_sarvey.bash $miaplpy_dir"
+        run_command "cmd2jobfile.py --submit -- run_sarvey.bash $miaplpy_dir$subset_opt"
         if [[ $insarmaps_flag == "1" ]]; then
             run_command "cmd2jobfile.py --submit -- sarvey2insarmaps.py $sarvey_dir/outputs/p1_ts.h5 $suffix_opt"
         fi

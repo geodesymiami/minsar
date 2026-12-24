@@ -37,6 +37,7 @@ Time series:
   --miaplpy                 miaplpyApp.py
   --no-mintpy               no MintPy; --no-mintpy --miaplpy runs only miaplpyApp.py
   --sarvey                  SARvey steps 0-2 after MiaplPy, in sarvey_*/ (existing config.json, else sarvey_step2_config.json)
+  --sarvey-subset S:N,W:E   SARvey on this part of the MiaplPy area, in sarvey_*_S_N_W_E/ (default: the MiaplPy area)
   --no-miaplpy              with --sarvey: only MiaplPy step 1, which loads the SLCs
   --skip-mintpy             skip the MintPy processing but run everything else
   --skip-miaplpy            skip the MiaplPy processing but run everything else
@@ -121,6 +122,7 @@ Examples:
   minsarApp.bash $TE/GalapagosSenDT128.template --no-mintpy --sarvey
   minsarApp.bash $TE/GalapagosSenDT128.template --no-mintpy --no-miaplpy --sarvey --insarmaps
   minsarApp.bash $TE/GalapagosSenDT128.template --start sarvey
+  minsarApp.bash $TE/GalapagosSenDT128.template --start sarvey --sarvey-subset -0.84:-0.83,-91.17:-91.16
   minsarApp.bash $TE/GalapagosSenDT128.template --delta-lat 0.1
   minsarApp.bash $TE/GalapagosSenDT128.template --miaplpy --suffix
   minsarApp.bash $TE/GalapagosSenDT128.template --clean-start
@@ -237,6 +239,7 @@ ifgram_flag=1
 mintpy_flag=1
 miaplpy_flag=0
 sarvey_flag=0
+sarvey_subset=""
 
 download_method="burst2stack"
 download_method_cli_flag=0
@@ -330,6 +333,11 @@ do
         --sarvey)
             sarvey_flag=1
             shift
+            ;;
+        --sarvey-subset)
+            [[ $# -ge 2 ]] || { echo "Error: --sarvey-subset requires S:N,W:E." >&2; exit 1; }
+            sarvey_subset="$2"
+            shift 2
             ;;
         --queue)
             export QUEUENAME="${MINSAR_NODE_QUEUE:-$2}"   # on a compute node: the queue of the node
