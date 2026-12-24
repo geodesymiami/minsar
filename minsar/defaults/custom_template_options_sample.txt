@@ -32,6 +32,12 @@ dolphin.strides = 1,4
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
 dolphin.strides = 1,4
 
+[SierraNegraSenD128]
+minsar.aoi = -0.873:-0.766,-91.223:-91.041
+
+[SierraNegraSenA106]
+minsar.aoi = -0.873:-0.766,-91.223:-91.041
+
 [CerroAzulSenD128]
 minsar.aoi = -0.953:-0.9,-91.42:-91.386
 dolphin.strides = 1,4
