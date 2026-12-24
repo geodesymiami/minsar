@@ -1,5 +1,6 @@
 # Default custom options file. environment.bash sets CUSTOM_TEMPLATE_OPTIONS to this path.
 # Override that path in ~/.minsar/user_env.bash.
+# minsar.stack = GalapagosSenA106 in [AlcedoSenA106]: run_minsar.bash runs it with --stack GalapagosSenA106.
 
 [GalapagosSenA106]
 minsar.aoi = -1.03:0.15,-91.65:-90.9

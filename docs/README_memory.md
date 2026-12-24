@@ -82,6 +82,7 @@ Job scheme `singleJob_singleNode`: the whole run is one job on one node. `--sing
 | Where the command is given | What happens |
 |---|---|
 | login node, `--single-node` | the command line is submitted as one job (`submit_single_node_job.py`); the job is named `minsarApp` or `minsarIsce3`; `<name>.job` and its `.o`/`.e` are in the project directory |
+| login node, `--single-node`, `run_minsar.bash` | one such job for each dataset, submitted together, then one horzvert job for each pair ([command_line_options.md](command_line_options.md)) |
 | login node, other scheme | step jobs, as before |
 | compute node (ssh, idev, inside the one job) | runs on that node, never submits; the scheme is set whatever was asked for |
 
@@ -92,7 +93,7 @@ run_minsar.bash GalapagosSenD128 AlcedoSenD128 GalapagosSenA106 --queue pvc --si
 run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue pvc --single-node
 ```
 
-**Walltime of the job.** `c_walltime` of the rows `minsarApp_singleNode` and `minsarIsce3App_singleNode` in `job_defaults.cfg`; for the two launchers times the number of datasets with an own stack (children on a parent's stack do not count). `--walltime HH:MM[:SS]` replaces it. Both are cut to `MAX_WALLTIME` of the queue.
+**Walltime of the job.** `c_walltime` of the rows `minsarApp_singleNode` and `minsarIsce3App_singleNode` in `job_defaults.cfg`; for `run_minsarIsce3.py` times the number of datasets with an own stack (datasets on a parent's stack do not count). `--walltime HH:MM[:SS]` replaces it. Both are cut to `MAX_WALLTIME` of the queue.
 
 **Sizing.** A run inside the submitted job and a run after ssh to a node use the same code, so they are equally fast. On a compute node the cores, the memory and the queue are read from the node (`node_resources.py`: `scontrol show node`, the queue from the job on the node), not from `queues.cfg` or `--queue`. Each step still gets a job file, which is not submitted: it holds `LAUNCHER_PPN` and `OMP_NUM_THREADS` of the step. The local runner (`run_workflow.bash`, `run_isce3_workflow.bash`) runs that many tasks at once and starts the next task as soon as one ends. `--max-parallel` (`RUN_WORKFLOW_MAX_PARALLEL`) is an upper limit for ISCE2 and replaces the value for ISCE3.
 

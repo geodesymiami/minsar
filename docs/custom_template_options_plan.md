@@ -9,7 +9,7 @@ run_minsar.bash GalapagosSenA106
 minsarApp.bash $TE/GalapagosSenA106.template
 ```
 
-`run_minsar.bash` generates `$ATE/GalapagosSenA106.template` from the defaults file, the AOI and the custom section, then processes it. `$TE` holds hand-maintained templates; `run_minsar.bash` never reads or writes it, and the custom file is never applied to it.
+`run_minsar.bash` runs an existing `$TE/GalapagosSenA106.template` as it is. Without one, the template is generated in `$TE` from the defaults file, the AOI and the custom section.
 
 ## Custom file
 
@@ -86,25 +86,7 @@ flowchart TD
 
 ## run_minsar.bash
 
-```bash
-run_minsar.bash GalapagosSenD128 GalapagosSenA106 TamboraSenD134
-```
-
-[`run_minsar.bash`](../minsar/bin/run_minsar.bash) passes its arguments to `custom_template_options.py plan`. For each name it parses project and flight direction (`TamboraSenD134` → `Tambora`, `--flight-dir desc`), selects the longest matching section, reads `aoi`, and runs:
-
-```bash
-minsarApp.bash -1.6:1.7,-92.0:-89.0 Galapagos --flight-dir asc --template-dir $ATE
-```
-
-- A dataset argument may carry a path and a `.template` suffix (`$TE/GalapagosSenA106.template`); only the stem is used.
-- A name without `SenA`/`SenD`, no matching section, or a section with no `aoi` is an error.
-- `qqGalapagosSenA106` parses as project `qqGalapagos` and takes `aoi` from `GalapagosSenA106`.
-- Options apply to every dataset, wherever given. `--sleep SECS` delays only the first run; `--stack PARENT` goes to every dataset but PARENT.
-- `$ATE` and `$TE` must differ. Each command is logged to `$ATE/log`.
-
-```bash
-run_minsar.bash GalapagosSenA106 CerroAzulSenA106 --start-date 20260101
-```
+See [command_line_options.md](command_line_options.md).
 
 ## save_custom_options.py
 
@@ -114,7 +96,7 @@ A new dataset can start in `$TE`; edit the template and rerun until the result i
 save_custom_options.py $TE/TamboraSenD134.template
 ```
 
-[`save_custom_options.py`](../minsar/scripts/save_custom_options.py) compares assignments by key with `processing_Sentinel1.template` or `processing_Alos2.template` (last uncommented line wins; `#` text and spacing ignored) and replaces the section named by the template stem. It writes `aoi` from `miaplpy.subset.lalo` (or `mintpy.subset.lalo`) and every key that differs from the defaults file. Keys that `create_template` regenerates on each AOI run (`asf.relativeOrbit`, `asf.startDate`, `asf.endDate`, `topsStack.coregistration`, `mintpy.plot`) are not saved. The target is `CUSTOM_TEMPLATE_OPTIONS`. Afterwards `run_minsar.bash TamboraSenD134` builds `$ATE/TamboraSenD134.template` from the saved section.
+[`save_custom_options.py`](../minsar/scripts/save_custom_options.py) compares assignments by key with `processing_Sentinel1.template` or `processing_Alos2.template` (last uncommented line wins; `#` text and spacing ignored) and replaces the section named by the template stem. It writes `aoi` from `miaplpy.subset.lalo` (or `mintpy.subset.lalo`) and every key that differs from the defaults file. Keys that `create_template` regenerates on each AOI run (`asf.relativeOrbit`, `asf.startDate`, `asf.endDate`, `topsStack.coregistration`, `mintpy.plot`) are not saved. The target is `CUSTOM_TEMPLATE_OPTIONS`. `run_minsar.bash TamboraSenD134` builds the template from the saved section when `$TE/TamboraSenD134.template` does not exist.
 
 ## Optional later: dated copies of the defaults files
 

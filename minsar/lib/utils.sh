@@ -635,7 +635,6 @@ minsar_single_node_dispatch() {
     local single_node=0
     local walltime=""
     local queue=""
-    local datasets=0
     local command=("$app")
     local arg
     local NODE_WHERE="" NODE_QUEUE=""
@@ -649,7 +648,7 @@ minsar_single_node_dispatch() {
             --walltime=*)  walltime="${arg#*=}" ;;
             --queue)       queue="${2-}"; command+=("$arg" "${2-}"); shift ;;
             --*)           command+=("$arg") ;;
-            *)             command+=("$arg"); datasets=$((datasets + 1)) ;;
+            *)             command+=("$arg") ;;
         esac
         [[ $# -eq 0 ]] || shift
     done
@@ -671,7 +670,6 @@ minsar_single_node_dispatch() {
     if [[ "$app" == minsarIsce3App.bash ]]; then job_name="minsarIsce3"; fi
     local submit=(submit_single_node_job.py "$job_name" --walltime-row "$walltime_row" --queue "${queue:-${QUEUENAME:-}}")
     if [[ -n "$walltime" ]]; then submit+=(--walltime "$walltime"); fi
-    if [[ "$app" == run_minsar* ]]; then submit+=(--datasets "${MINSAR_SINGLE_NODE_DATASETS:-$datasets}"); fi
     if [[ "$app" == minsarApp.bash && "${command[1]-}" == *.template ]]; then
         minsar_single_node_run_workflow "${submit[@]}" -- "${command[@]}"
         exit $?

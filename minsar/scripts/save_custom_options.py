@@ -19,6 +19,8 @@ _ensure_repo_on_path()
 from minsar.utils.custom_template_options import (
     AOI_KEY,
     SKIP_SAVE_KEYS,
+    STACK_KEY,
+    parse_sections,
     parse_template_assignments,
     resolve_custom_path,
 )
@@ -163,8 +165,11 @@ def save(template: Path) -> Path:
         if defaults.get(key) != val:
             fields.append((key, val))
     key_order = {key: index for index, key in enumerate(defaults)}
-    block = _section_text(template.stem, fields, key_order)
     previous = custom.read_text(encoding="utf-8") if custom.is_file() else ""
+    stack = parse_sections(previous).get(template.stem, {}).get(STACK_KEY)
+    if stack:    # not in the template
+        fields.append((STACK_KEY, stack))
+    block = _section_text(template.stem, fields, key_order)
     custom.parent.mkdir(parents=True, exist_ok=True)
     custom.write_text(_upsert_section(previous, template.stem, block), encoding="utf-8")
     print(f"Wrote [{template.stem}] to {custom}")

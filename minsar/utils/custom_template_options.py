@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import shlex
@@ -26,7 +27,9 @@ from minsar.utils.template_exclude_dates import normalize_exclude_dates_arg
 ALLOWED_PREFIXES = ("mintpy.", "miaplpy.", "minsar.", "topsStack.", "stripmapStack.", "alos2Stack.", "asf.", "ssaraopt.", "dolphin.")
 # run_minsar passes this key to minsarApp as the AOI.
 AOI_KEY = "minsar.aoi"
-LAUNCHER_KEYS = frozenset({"defaults"})
+# run_minsar.bash and run_minsarIsce3.py pass this key to the app as --stack.
+STACK_KEY = "minsar.stack"
+LAUNCHER_KEYS = frozenset({"defaults", STACK_KEY})
 # keys of an asc/desc pair section such as [CerroAzulSen] or [CerroAzul]; read by horzvert, never written into a template
 HORZVERT_PREFIX = "horzvert."
 REF_LALO_KEY = "horzvert.refLalo"
@@ -41,6 +44,7 @@ SKIP_SAVE_KEYS = frozenset(
     }
 )
 _STEM_RE = re.compile(r"^(?P<project>.+?)(?P<sensor>Sen)(?P<letter>[AD])T?(?P<orbit>\d+)$")
+_ANY_STEM_RE = re.compile(r"^(?P<project>.+?)(?P<sensor>Sen|Alos2|Nisar|Csk|Tsx)(?P<letter>[AD])T?(?P<orbit>\d+)$")
 _ISCE3_STEM_RE = re.compile(r"^(?P<project>.+?)(?P<sensor>Sen|Nisar)(?P<letter>[AD])T?(?P<orbit>\d+)$")
 _TEMPLATE_SUFFIX = ".template"
 _ASSIGN_RE = re.compile(r"^(?P<key>[A-Za-z][\w.]*)\s*=\s*(?P<val>\S+)\s*$")
@@ -49,11 +53,8 @@ _HEADER_RE = re.compile(r"^\[([^\]]+)\]\s*(?P<rest>.*)$")
 _EXAMPLES = """Examples:
   custom_template_options.py apply $TE/GalapagosSenA106.template
   custom_template_options.py plan GalapagosSenA106 --start-date 20260101
-  custom_template_options.py plan GalapagosSenA106.template --start-date 20260101
-  custom_template_options.py plan $TE/GalapagosSenA106 --start-date 20260101
-  custom_template_options.py plan GalapagosSenA106.template CerroAzulSenA106 --start-date 20260101 --queue pvc
-  custom_template_options.py plan GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --end-date 20261120
-  custom_template_options.py plan AlcedoSenD128 CerroAzulSenD128 --stack GalapagosSenD128
+  custom_template_options.py plan $TE/GalapagosSenA106.template $TE/GalapagosSenD128 --queue pvc
+  custom_template_options.py plan -0.425:-0.319,-91.641:-91.449 FernandinaTry1 --start-date 20260701
   custom_template_options.py ref-lalo CerroAzul
   custom_template_options.py horzvert-plan CerroAzulSenA106 CerroAzulSenD128 AlcedoSenA106 AlcedoSenD128 --dataset DS
 """
@@ -253,16 +254,13 @@ def _dataset_stem(tok: str, pattern: re.Pattern = _STEM_RE) -> str | None:
 
 
 def _split_run_args(argv: list[str], pattern: re.Pattern = _STEM_RE) -> tuple[list[str], list[str]]:
-    """Dataset names and the options, in order. Options apply to every dataset, wherever given.
-
-    A token is a dataset name unless it is an option or follows --stack (its value is a dataset name too).
-    """
+    """Dataset names and the options, in order. Options apply to every dataset, wherever given."""
     if "--" in argv:
         raise ValueError("-- is no longer used; options apply to every dataset")
     stems: list[str] = []
     options: list[str] = []
-    for i, tok in enumerate(argv):
-        stem = None if tok.startswith("-") or (i > 0 and argv[i - 1] == "--stack") else _dataset_stem(tok, pattern)
+    for tok in argv:
+        stem = None if tok.startswith("-") else _dataset_stem(tok, pattern)
         if stem is None:
             options.append(tok)
         else:
@@ -272,21 +270,9 @@ def _split_run_args(argv: list[str], pattern: re.Pattern = _STEM_RE) -> tuple[li
     return stems, options
 
 
-def _without_stack(options: list[str]) -> tuple[list[str], str | None]:
-    """Options without --stack PARENT, and the stem of PARENT."""
-    kept: list[str] = []
-    parent = None
-    i = 0
-    while i < len(options):
-        if options[i] == "--stack":
-            if i + 1 >= len(options):
-                raise ValueError("--stack requires a value")
-            parent = options[i + 1]
-            i += 2
-            continue
-        kept.append(options[i])
-        i += 1
-    return kept, parent
+def _reject_stack(argv: list[str]) -> None:
+    if any(tok.split("=", 1)[0] == "--stack" for tok in argv):
+        raise ValueError(f"--stack is an option of minsarApp.bash and minsarIsce3App.bash only; here it is {STACK_KEY} in the custom section of the dataset")
 
 
 def _without_sleep(flags: list[str]) -> tuple[list[str], str | None]:
@@ -309,97 +295,234 @@ def _without_sleep(flags: list[str]) -> tuple[list[str], str | None]:
     return kept, seconds
 
 
-def _covering_stack(stacks, flight: str, orbit: str, snwe) -> str | None:
-    """Project of the first earlier dataset of the same orbit whose AOI contains *snwe*."""
-    south, north, west, east = snwe
-    for project, stack_flight, stack_orbit, (s_south, s_north, s_west, s_east) in stacks:
-        if (stack_flight, stack_orbit) != (flight, orbit):
-            continue
-        if south >= s_south and north <= s_north and west >= s_west and east <= s_east:
-            return project
-    return None
+def _stem_key(name: str) -> str:
+    """Dataset name without path, .template and the T of SenAT/SenDT."""
+    name = Path(name).name.removesuffix(_TEMPLATE_SUFFIX)
+    return re.sub(r"(Sen[AD])T(\d+)$", r"\1\2", name)
 
 
-# minsarApp takes the AOI of a template without minsar.aoi from these keys, in this order.
-_TEMPLATE_AOI_KEYS = (AOI_KEY, "mintpy.subset.lalo", "miaplpy.subset.lalo")
+def _parents_first(datasets: list[dict]) -> list[dict]:
+    """Same order, but a dataset follows the one whose stack it uses. parent: its stem, None when not in this command."""
+    by_key = {_stem_key(dataset["stem"]): dataset for dataset in datasets}
+    ordered: list[dict] = []
 
+    def add(dataset: dict, children: tuple[str, ...]) -> None:
+        if dataset["stem"] in children:
+            raise ValueError(f"{STACK_KEY} loop: {' -> '.join((*children, dataset['stem']))}")
+        parent = by_key.get(_stem_key(dataset["stack"])) if dataset["stack"] else None
+        dataset["parent"] = parent["stem"] if parent else None
+        if parent:
+            add(parent, (*children, dataset["stem"]))
+        if dataset not in ordered:
+            ordered.append(dataset)
 
-def _template_aoi(template: Path) -> str:
-    found = parse_template_assignments(template.read_text(encoding="utf-8"))
-    for key in _TEMPLATE_AOI_KEYS:
-        if found.get(key, "auto").lower() not in ("auto", "none", "no"):
-            return found[key]
-    raise ValueError(f"{template} has none of {', '.join(_TEMPLATE_AOI_KEYS)}")
-
-
-def _plan_datasets(argv: list[str], pattern: re.Pattern = _STEM_RE) -> tuple[list[dict], list[str], list[str]]:
-    """Datasets of a run command, the options for every dataset, and the --sleep flags of the first one.
-
-    Each dataset: stem, project, flight, orbit, aoi, template, and stack: the --stack PARENT value as given,
-    or the stem of the earlier dataset of the same orbit whose AOI contains this one (None: own stack).
-    A dataset without a custom section uses $TE/<stem>.template (template: its path, else None).
-    NISAR datasets get a stack only from --stack: the parent must have whole-frame GSLCs.
-    """
-    _, sections = _custom_sections()
-    stems, options = _split_run_args(argv, pattern)
-    options, seconds = _without_sleep(options)
-    sleep = ["--sleep", seconds] if seconds is not None else []
-    options, stack_parent = _without_stack(options)
-    parent_stem = _dataset_stem(stack_parent, pattern) if stack_parent else None
-    datasets: list[dict] = []
-    stacks: list[tuple[str, str, str, tuple[float, float, float, float]]] = []
-    for stem in stems:
-        project, flight, orbit = parse_dataset_name(stem, pattern)
-        nisar = pattern.match(stem).group("sensor") == "Nisar"
-        name = select_section(sections, stem)
-        template = None
-        if name is not None:
-            aoi = sections[name].get(AOI_KEY, "")
-            if not aoi:
-                raise ValueError(f"[{name}] has no {AOI_KEY}")
-            aoi_label = f"[{name}] {AOI_KEY}"
-        elif (te_template := Path(os.environ.get("TE", "")) / f"{stem}{_TEMPLATE_SUFFIX}").is_file():
-            template = str(te_template)
-            aoi = "" if nisar else _template_aoi(te_template)
-            aoi_label = template
-        else:
-            raise ValueError(f"no custom section is contained in {stem} and there is no $TE/{stem}{_TEMPLATE_SUFFIX}")
-        if stack_parent and stem != parent_stem:
-            stack = stack_parent
-        elif nisar:
-            stack = None
-        else:
-            snwe = parse_subset_lalo(aoi, aoi_label)
-            stack = _covering_stack(stacks, flight, orbit, snwe)
-            if stack is None:
-                letter = "A" if flight == "asc" else "D"
-                stacks.append((f"{project}Sen{letter}{orbit}", flight, orbit, snwe))
-        datasets.append({"stem": stem, "project": project, "flight": flight, "orbit": orbit, "nisar": nisar, "aoi": aoi, "template": template, "stack": stack})
-    return datasets, options, sleep
-
-
-def plan_commands(argv: list[str]) -> list[str]:
-    """Shell-quoted minsarApp commands. Every option goes to every command, except:
-
-    --sleep SECS goes only to the first command.
-    --stack PARENT goes to every dataset but PARENT. Without it, a dataset whose AOI lies inside the
-    AOI of an earlier dataset of the same orbit gets --stack for that dataset (MiaplPy on its stack,
-    no own download or ISCE run).
-    """
-    datasets, options, sleep = _plan_datasets(argv)
-    commands: list[str] = []
     for dataset in datasets:
-        if dataset["template"]:
-            cmd = ["minsarApp.bash", dataset["template"]]
-        else:
-            cmd = ["minsarApp.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
-        if dataset["stack"]:
-            cmd.extend(["--stack", dataset["stack"]])
-        cmd.extend(options)
-        if not commands:
-            cmd.extend(sleep)
-        commands.append(shlex.join(cmd))
-    return commands
+        add(dataset, ())
+    return ordered
+
+
+def _plan_datasets(names: list[str], pattern: re.Pattern, template_stem=lambda stem: stem) -> list[dict]:
+    """Datasets of a run command, parents of a stack first.
+
+    Each dataset: stem, project, sensor, flight, orbit, template (path of the existing template, else None),
+    aoi (of the custom section, for a dataset without template), stack (minsar.stack of the section) and parent.
+    A template file outside $TE is used as given; otherwise the template is $TE/<template_stem(stem)>.template.
+    """
+    custom = resolve_custom_path()
+    sections = parse_sections(custom.read_text(encoding="utf-8")) if custom else {}
+    datasets: list[dict] = []
+    for tok in names:
+        stem = _dataset_stem(tok, pattern)
+        if any(_stem_key(dataset["stem"]) == _stem_key(stem) for dataset in datasets):
+            raise ValueError(f"{stem} is given twice")
+        project, flight, orbit = parse_dataset_name(stem, pattern)
+        name = select_section(sections, stem)
+        section = sections[name] if name else {}
+        te = Path(os.environ.get("TE", ""))
+        template = Path(tok).expanduser()
+        if template.name == tok or template.suffix != _TEMPLATE_SUFFIX or not template.is_file() or template.parent.resolve() == te.resolve():
+            template = te / f"{template_stem(stem)}{_TEMPLATE_SUFFIX}"
+        aoi = ""
+        if not template.is_file():
+            if name is None:
+                raise ValueError(f"no template {template} and no section for {stem} in {custom}")
+            aoi = section.get(AOI_KEY, "")
+            if not aoi:
+                raise ValueError(f"no template {template}, and [{name}] in {custom} has no {AOI_KEY}")
+            parse_subset_lalo(aoi, f"[{name}] {AOI_KEY}")
+        datasets.append({
+            "stem": stem, "project": project, "sensor": pattern.match(stem).group("sensor"), "flight": flight, "orbit": orbit,
+            "template": None if aoi else str(template.resolve()), "aoi": aoi, "stack": section.get(STACK_KEY),
+        })
+    return _parents_first(datasets)
+
+
+# create_template.py --platform of a dataset without template
+_PLATFORMS = {"Sen": None, "Alos2": "ALOS2", "Nisar": "NISAR"}
+
+
+def _app_command(app: str, dataset: dict) -> list[str]:
+    """The app on the template, or in AOI mode (which writes the template from the custom section)."""
+    if dataset["template"]:
+        return [app, dataset["template"]]
+    if dataset["sensor"] not in _PLATFORMS:
+        raise ValueError(f"no $TE/{dataset['stem']}{_TEMPLATE_SUFFIX}; {dataset['sensor']} templates are not written from a custom section")
+    cmd = [app, dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
+    platform = _PLATFORMS[dataset["sensor"]]
+    return cmd + (["--platform", platform] if platform else [])
+
+
+def _split_minsar_args(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Dataset names and options of run_minsar.bash; the options are those of minsarApp.bash."""
+    from minsar.scripts.minsarapp_aoi_entry import _option_kind, _option_name, _take_option_cluster
+    from minsar.utils.bbox_cli_argv import MINSAR_APP_ARGV_KW, SHARED_AOI_BRIDGE_OPTIONS, TEMPLATE_OPTION_PREFIXES, get_create_template_argv_kw
+
+    names: list[str] = []
+    options: list[str] = []
+    template_only: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if not tok.startswith("-"):
+            if _dataset_stem(tok, _ANY_STEM_RE) is None:
+                raise ValueError(f"{tok} is not a dataset name such as GalapagosSenA106")
+            names.append(tok)
+            i += 1
+            continue
+        name = _option_name(tok)
+        kind = _option_kind(name, MINSAR_APP_ARGV_KW)
+        if kind is None and (name in SHARED_AOI_BRIDGE_OPTIONS or name in ("--start-date", "--end-date") or name.startswith((*TEMPLATE_OPTION_PREFIXES, "--asf."))):
+            kind = "one"
+        if kind is None:
+            kind = _option_kind(name, get_create_template_argv_kw())
+            template_only.append(name)
+        if kind is None:
+            raise ValueError(f"unknown option {name}")
+        cluster, i = _take_option_cluster(argv, i, kind)
+        options.extend(cluster)
+    if not names:
+        raise ValueError("give at least one dataset name, or AOI and NAME")
+    if template_only:
+        raise ValueError(f"{template_only[0]} is only for AOI and NAME")
+    return names, options
+
+
+@contextlib.contextmanager
+def _stdout_to_stderr():
+    """Also for child processes: stdout holds only the plan."""
+    sys.stdout.flush()
+    saved = os.dup(1)
+    os.dup2(2, 1)
+    try:
+        yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(saved, 1)
+        os.close(saved)
+
+
+def _is_aoi(tok: str) -> bool:
+    return not tok.startswith("--") and not tok.endswith(_TEMPLATE_SUFFIX) and ("," in tok or tok.upper().startswith("POLYGON"))
+
+
+def _write_aoi_templates(argv: list[str]) -> tuple[list[str], list[str]]:
+    """AOI NAME [options]: write the template of each flight direction, with its custom section. Returns the templates and the minsarApp options."""
+    from minsar.scripts.create_template import main as create_template
+    from minsar.scripts.minsarapp_aoi_entry import partition_aoi_bridge_argv, pop_template_dir
+    from minsar.utils.bbox_cli_argv import MINSAR_APP_ARGV_KW, fix_argv_for_negative_bbox_sn_we, get_create_template_argv_kw, union_argv_kw
+
+    argv, template_dir = pop_template_dir(argv)
+    kw = union_argv_kw(get_create_template_argv_kw(), MINSAR_APP_ARGV_KW)
+    template_args, options, _ = partition_aoi_bridge_argv(fix_argv_for_negative_bbox_sn_we(argv, **kw, multiple_initial_positionals=True))
+    directory = (template_dir or Path(os.environ["TE"])).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    os.chdir(directory)
+    with _stdout_to_stderr():
+        code, primary, opposite, _ = create_template(iargs=template_args)
+        if code != 0 or primary is None:
+            raise ValueError("create_template.py failed")
+        templates = [Path(path) for path in (primary, opposite) if path is not None]
+        for template in templates:
+            apply_to_template(template)
+    return [str(template) for template in templates], options
+
+
+def _option_of(options: list[str], *names: str) -> str | None:
+    """Value of the last of *names* in options."""
+    value = None
+    for i, tok in enumerate(options):
+        name, equals, text = tok.partition("=")
+        if name in names:
+            value = text if equals else (options[i + 1] if i + 1 < len(options) else None)
+    return value
+
+
+def _time_series(options: list[str], stack: bool) -> set[str]:
+    """mintpy and/or miaplpy: the time series a minsarApp.bash run with these options finishes."""
+    start = _option_of(options, "--start", "--dostep")
+    stop = _option_of(options, "--stop", "--end", "--dostep")
+    if stack or (start is None and _option_of(options, "--miaplpy-start", "--miaplpy-step")):
+        start = "miaplpy"
+    out: set[str] = set()
+    if start not in ("miaplpy", "sarvey") and stop in (None, "mintpy", "miaplpy", "sarvey") and "--no-mintpy" not in options and not _option_of(options, "--isce-stop", "--isce-step"):
+        out.add("mintpy")
+    miaplpy = start == "miaplpy" or "--miaplpy" in options or _option_of(options, "--miaplpy-start", "--miaplpy-stop", "--miaplpy-step")
+    last = _option_of(options, "--miaplpy-stop", "--miaplpy-step")
+    if miaplpy and start != "sarvey" and stop in (None, "miaplpy", "sarvey") and "--no-miaplpy" not in options and last in (None, "9"):
+        out.add("miaplpy")
+    return out
+
+
+def _horzvert_plan(datasets: list[dict], options: list[str]) -> list[tuple[str, ...]]:
+    """One horzvert line for each project with an asc and a desc dataset, or a note why there is none."""
+    projects: dict[tuple[str, str], list[dict]] = {}
+    for dataset in datasets:
+        projects.setdefault((dataset["project"], dataset["sensor"]), []).append(dataset)
+    lines: list[tuple[str, ...]] = []
+    for (project, _), members in projects.items():
+        if {member["flight"] for member in members} != {"asc", "desc"}:
+            continue
+        if len(members) > 2:
+            lines.append(("note", f"no horzvert for {project}: more than one dataset of a flight direction"))
+            continue
+        asc, desc = sorted(members, key=lambda member: member["flight"])
+        made = [_time_series(options, bool(member["stack"])) for member in (asc, desc)]
+        common = made[0] & made[1]
+        if not common:
+            if made[0] and made[1]:
+                lines.append(("note", f"no horzvert for {project}: one dataset ends in MintPy, the other in MiaplPy"))
+            continue
+        try:
+            lat, lon = pair_ref_lalo(project)
+        except (OSError, ValueError) as exc:
+            lines.append(("note", f"no horzvert for {project}: {exc}"))
+            continue
+        cmd = ["horzvert_timeseries.bash", asc["stem"], desc["stem"], "--miaplpy" if "miaplpy" in common else "--mintpy", "--ref-lalo", lat, lon]
+        queue = _option_of(options, "--queue")
+        cmd += (["--queue", queue] if queue else []) + [flag for flag in ("--no-insarmaps", "--no-upload") if flag in options] + ["--submit"]
+        lines.append(("horzvert", project, asc["stem"], desc["stem"], shlex.join(cmd)))
+    return lines
+
+
+def plan_minsar(argv: list[str]) -> list[tuple[str, ...]]:
+    """What run_minsar.bash runs, as tab-separated lines:
+
+    sleep SECS | note TEXT | run STEM PARENT COMMAND (PARENT: dataset of this command whose stack it uses, or -) |
+    horzvert PROJECT ASC DESC COMMAND
+    """
+    _reject_stack(argv)
+    horzvert = "--no-horzvert" not in argv
+    argv, seconds = _without_sleep([tok for tok in argv if tok not in ("--no-horzvert", "--dry-run")])
+    if argv and _is_aoi(argv[0]):
+        names, options = _write_aoi_templates(argv)
+    else:
+        names, options = _split_minsar_args(argv)
+    datasets = _plan_datasets(names, _ANY_STEM_RE)
+    lines: list[tuple[str, ...]] = [("sleep", seconds)] if seconds is not None else []
+    for dataset in datasets:
+        cmd = _app_command("minsarApp.bash", dataset) + (["--stack", dataset["stack"]] if dataset["stack"] else []) + options
+        lines.append(("run", dataset["stem"], dataset["parent"] or "-", shlex.join(cmd)))
+    return lines + (_horzvert_plan(datasets, options) if horzvert else [])
 
 
 _ISCE3_DATA_TYPE_TOKENS = {"safe": "SAFE", "cslc": "CSLC", "disp-s1": "DISPS1"}
@@ -422,29 +545,27 @@ def isce3_project_name(stem: str, options: list[str]) -> str:
 def plan_isce3(argv: list[str]) -> list[dict]:
     """minsarIsce3App.bash commands for run_minsarIsce3.py: stem, project (expected directory), parent, command.
 
-    Options go to every command. --stack as in plan_commands; the parent is given as its ISCE3 project.
+    Options go to every command. The parent (minsar.stack) is given as its ISCE3 project.
     --sleep is left to the caller.
     """
-    datasets, options, _ = _plan_datasets(argv, _ISCE3_STEM_RE)
-    # a template run keeps the template name as its project
-    from_template = {dataset["stem"].replace("SenAT", "SenA").replace("SenDT", "SenD"): dataset["stem"] for dataset in datasets if dataset["template"]}
+    _reject_stack(argv)
+    names = [tok for tok in argv if not tok.startswith("-") and _dataset_stem(tok, _ISCE3_STEM_RE)]
+    _, options = _split_run_args(argv, _ISCE3_STEM_RE)
+    options, _ = _without_sleep(options)
+    # AlcedoSAFESenD128.template: AlcedoSenD128.template belongs to the ISCE2 project
+    datasets = _plan_datasets(names, _ISCE3_STEM_RE, lambda stem: isce3_project_name(stem, options))
+    # a template run has the template name as its project
+    projects = {_stem_key(dataset["stem"]): Path(dataset["template"]).stem if dataset["template"] else isce3_project_name(dataset["stem"], options) for dataset in datasets}
     plans: list[dict] = []
     for dataset in datasets:
-        if dataset["template"]:
-            cmd = ["minsarIsce3App.bash", dataset["template"]]
-            project = dataset["stem"]
-        else:
-            cmd = ["minsarIsce3App.bash", dataset["aoi"], dataset["project"], "--flight-dir", dataset["flight"], "--asf.relativeOrbit", dataset["orbit"]]
-            if dataset["nisar"]:
-                cmd += ["--platform", "NISAR"]
-            project = isce3_project_name(dataset["stem"], options)
+        cmd = _app_command("minsarIsce3App.bash", dataset)
         parent = None
         if dataset["stack"]:
-            parent_stem = _dataset_stem(dataset["stack"], _ISCE3_STEM_RE)
-            parent = from_template.get(parent_stem) or (isce3_project_name(parent_stem, options) if parent_stem else dataset["stack"])
+            key = _stem_key(dataset["stack"])
+            parent = projects.get(key) or (isce3_project_name(key, options) if _ISCE3_STEM_RE.match(key) else key)
             cmd.extend(["--stack", parent])
         cmd.extend(options)
-        plans.append({"stem": dataset["stem"], "project": project, "parent": parent, "command": cmd})
+        plans.append({"stem": dataset["stem"], "project": projects[_stem_key(dataset["stem"])], "parent": parent, "command": cmd})
     return plans
 
 
@@ -509,7 +630,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="custom_template_options.py",
         description=(
-            "Apply a matching section from the user's custom file, or print minsarApp commands. "
+            "Apply a matching section from the user's custom file, or print the plan of run_minsar.bash. "
             "The file is CUSTOM_TEMPLATE_OPTIONS, or custom_template_options in $HOME/.minsar/config.cfg. "
             "A section applies when its header is contained in the template stem. The longest header wins."
         ),
@@ -519,8 +640,8 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
     apply_p = sub.add_parser("apply", help="write the matching section onto TEMPLATE", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     apply_p.add_argument("template", type=Path, help="template to update")
-    plan_p = sub.add_parser("plan", help="print one minsarApp command per dataset", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
-    plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... [options for every dataset]")
+    plan_p = sub.add_parser("plan", help="print what run_minsar.bash runs, tab-separated; AOI NAME writes the templates", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
+    plan_p.add_argument("datasets", nargs=argparse.REMAINDER, help="STEM[.template] ... or AOI NAME, and options for every dataset")
     ref_p = sub.add_parser("ref-lalo", help="print LAT LON of horzvert.refLalo of the [<PROJECT>Sen] section, else [<PROJECT>]", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     ref_p.add_argument("project", help="project name without SenA/SenD, e.g. CerroAzul")
     hv_p = sub.add_parser("horzvert-plan", help="print one horzvert_timeseries.bash command per asc/desc pair", epilog=_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -540,8 +661,8 @@ def main(argv: list[str] | None = None) -> int:
         datasets = list(args.datasets)
         if datasets[:1] == ["--"]:
             datasets = datasets[1:]
-        planner = plan_commands if args.cmd == "plan" else horzvert_commands
-        for line in planner(datasets):
+        lines = ["\t".join(line) for line in plan_minsar(datasets)] if args.cmd == "plan" else horzvert_commands(datasets)
+        for line in lines:
             print(line)
         return 0
     except (OSError, ValueError) as exc:

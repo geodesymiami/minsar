@@ -95,7 +95,7 @@ You do not need to edit the template to change an option. There are two ways tha
 - **On the command line**, to try a value.
 - **In the custom options file**, to keep it (section 5).
 
-Edit a template by hand only if you want to freeze it and run it as a file from then on; another AOI run of the same name overwrites it. Running a template file never applies the custom options file.
+Edit a template by hand only if you want to freeze it and run it as a file from then on; another AOI run of the same name overwrites it. Running a template file never applies the custom options file (`run_minsar.bash` still reads `minsar.stack`).
 
 ### Options on the command line
 
@@ -161,7 +161,8 @@ minsar.insarmaps_dataset = DS
 - A section with one option fits on one line: `[HawaiiPunaSenA124]  minsar.aoi = 19.4:19.54,-155.02:-154.8`.
 - Pair sections hold only `horzvert.*` keys and are read by the horzvert scripts, never written into a template: `[GalapagosSen]` (Sentinel-1), else `[Galapagos]` (any sensor).
 - Template keys are written into the template each time it is created, replacing the defaults.
-- `minsar.aoi` is the area (`S:N,W:E`) that is downloaded and processed, and is required. Add `mintpy.subset.lalo` to limit MintPy to a part of it. `run_minsar.bash` passes it to `minsarApp.bash` as the AOI, so the dataset can be rerun by name alone, with `minsarApp.bash` flags added on the command line when needed: `run_minsar.bash GalapagosSenD128`
+- `minsar.aoi` is the area (`S:N,W:E`) that is downloaded and processed, and is required. Add `mintpy.subset.lalo` to limit MintPy to a part of it. With it a dataset runs by name alone, with `minsarApp.bash` flags when needed: `run_minsar.bash GalapagosSenD128`. An existing `$TE/GalapagosSenD128.template` runs as it is; the section is used only when there is none. Several datasets, AOIs and horzvert: [command_line_options.md](command_line_options.md)
+- `minsar.stack = GalapagosSenD128` in the section of a smaller area makes `run_minsar.bash` run it with `--stack`.
 - `run_minsar.bash` takes track and flight direction from the dataset name, so no coverage search is run. A single-burst dataset needs `topsStack.coregistration = geometry` in its section; `save_custom_options.py` writes that line for you.
 - Each key takes a single value without spaces. Key names are checked.
 

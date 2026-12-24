@@ -17,8 +17,9 @@ from datetime import datetime
 from pathlib import Path
 
 DESCRIPTION = """Run one or more datasets from the custom options file with minsarIsce3App.bash.
-Dataset names, --stack and the options for every dataset work as in run_minsar.bash; NISAR names
-(FernandinaNisarA163) too. A dataset without a custom section runs its existing $TE/STEM.template.
+Dataset names and the options for every dataset work as in run_minsar.bash: an existing template runs as
+it is, without one it is written from the custom section. NISAR names (FernandinaNisarA163) too.
+The template of AlcedoSenD128 is AlcedoSAFESenD128.template (--data-type cslc, disp-s1: CSLC, DISPS1).
 
 On a login node the datasets run one after the other, each step as a job. --single-node submits
 all of them as one job on one node. On a compute node they run there:
@@ -26,8 +27,7 @@ downloads run one after the other, the other steps too, and a download runs whil
 dataset is processed, and the same command given again continues an unfinished run at the first
 step that did not finish.
 
-A Sentinel-1 dataset inside an earlier one of the same orbit runs dolphin on its GSLCs. NISAR
-datasets do that only with --stack PARENT."""
+A dataset with minsar.stack = PARENT in its custom section runs dolphin on the GSLCs of PARENT."""
 
 EXAMPLES = """Examples:
   run_minsarIsce3.py FernandinaNisarA163 FernandinaNisarD26 --iono-method split --stride 6 3
@@ -35,7 +35,6 @@ EXAMPLES = """Examples:
   run_minsarIsce3.py GalapagosSenD128 AlcedoSenD128 CerroAzulSenD128 --start-date 20230101
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 AlcedoSenD128 AlcedoSenA106 --queue pvc --single-node
   run_minsarIsce3.py GalapagosSenD128 GalapagosSenA106 --queue skx-dev --single-node --walltime 02:00:00
-  run_minsarIsce3.py AlcedoSenD128 CerroAzulSenD128 --stack GalapagosSenD128
 """
 
 SINGLE_NODE_SCHEME = "singleJob_singleNode"
