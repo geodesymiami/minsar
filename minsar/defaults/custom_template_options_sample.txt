@@ -84,4 +84,5 @@ dolphin.strides = 1,4
 [Galapagos]            horzvert.refLalo = -0.81,-91.190
 [Alcedo]               horzvert.refLalo = -0.39912,-91.13622
 [CerroAzul]            horzvert.refLalo = -0.93094,-91.41838
+[Fernandina]           horzvert.refLalo = -0.415,-91.543
 
