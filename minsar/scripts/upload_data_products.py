@@ -386,7 +386,7 @@ def _is_geo_los_he5(path):
 
 def _is_hv_product_dir(path):
     name = os.path.basename(path.rstrip("/"))
-    return name.startswith("mintpy") or name.startswith("miaplpy")
+    return name.startswith(("mintpy", "miaplpy", "dolphin"))
 
 
 def normalize_data_dir(data_dir, work_dir):
@@ -402,7 +402,7 @@ def normalize_data_dir(data_dir, work_dir):
 
 
 def iter_hv_product_dirs(site_dir):
-    """Yield mintpy*/miaplpy* directories under site_dir."""
+    """Yield mintpy*/miaplpy*/dolphin* directories under site_dir."""
     if not os.path.isdir(site_dir):
         return
     for name in sorted(os.listdir(site_dir)):
@@ -448,6 +448,15 @@ def _is_horzvert_request(inps):
     if any(flags) and not all(flags):
         raise Exception('ERROR: mixed horzvert and non-horzvert paths in upload_data_products.py')
     return bool(flags) and all(flags)
+
+
+def _use_site_parent_as_work_dir(inps):
+    """From within a site directory, make the paths site/product: the remote path needs the site."""
+    rels = [normalize_data_dir(data_dir, inps.work_dir) for data_dir in inps.data_dirs]
+    if all(_is_hv_product_dir(rel.split("/")[0]) for rel in rels):
+        site = os.path.basename(inps.work_dir)
+        inps.work_dir = os.path.dirname(inps.work_dir)
+        inps.data_dirs = [f"{site}/{rel}" for rel in rels]
 
 
 def horzvert_replace_target(work_dir, data_dir):
@@ -771,6 +780,7 @@ def main(iargs=None):
     message_rsmas.log(inps.work_dir, os.path.basename(__file__) + ' ' + ' '.join(input_arguments))
 
     if _is_horzvert_request(inps):
+        _use_site_parent_as_work_dir(inps)
         return upload_horzvert_products(inps)
 
     REMOTEHOST_DATA = os.getenv('REMOTEHOST_DATA')
