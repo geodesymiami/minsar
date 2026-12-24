@@ -935,8 +935,8 @@ fi
 
 echo "Switches: platform: <$platform_str> download_method: <$download_method> download_node: <$download_node> download_dir: <$download_dir>"
 echo "Flags for processing steps:"
-echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps sarvey"
-echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag         $sarvey_flag"
+echo "download preprocess dem jobfiles ifgram mintpy miaplpy sarvey upload insarmaps"
+echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $sarvey_flag      $upload_flag       $insarmaps_flag"
 
 echo ""
 [[ "$ifgram_flag" == "1" ]] && echo "ISCE steps to process: $isce_start-$isce_stop"
