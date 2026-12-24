@@ -1498,6 +1498,19 @@ function install_dirs_for_run() {
 }
 
 ###########################################
+# Foreground sync_aux_data.bash with a message when it takes more than 5 s. $1: log file, then the sync_aux_data.bash arguments.
+function sync_aux_data_with_notice() {
+    local log="$1" notice_pid
+    shift
+    # the sleep outlives a killed notice and must not hold stdout
+    ( sleep 5 > /dev/null 2>&1; echo "Syncing with $WORKDIR, may take several minutes: $log" ) &
+    notice_pid=$!
+    sync_aux_data.bash "$@" > "$log" 2>&1 || echo "sync_aux_data.bash failed: $log"
+    kill "$notice_pid" 2>/dev/null || true
+    wait "$notice_pid" 2>/dev/null || true
+}
+
+###########################################
 # restore: $WORKDIR -> $SCRATCHDIR. Install dirs block (purged code must be back before jobs start,
 # at most every 3 days because scanning miniforge3 is slow); aux dirs run in the background.
 # archive: $SCRATCHDIR -> $WORKDIR, blocking inside a SLURM job (background processes are killed at
@@ -1509,8 +1522,7 @@ function sync_aux_data_for_run() {
     install_dirs=$(install_dirs_for_run)
     if [[ "$mode" == "restore" ]]; then
         if [[ -n "$install_dirs" ]]; then
-            sync_aux_data.bash --restore --max-age 3 $install_dirs > "$WORK_DIR/out_sync_install_restore.log" 2>&1 \
-                || echo "sync_aux_data.bash failed: $WORK_DIR/out_sync_install_restore.log"
+            sync_aux_data_with_notice "$WORK_DIR/out_sync_install_restore.log" --restore --max-age 3 $install_dirs
         fi
         [[ -n "$aux_dirs" ]] && nohup sync_aux_data.bash --restore --max-age 7 $aux_dirs > "$log" 2>&1 &
         return 0
@@ -1518,7 +1530,7 @@ function sync_aux_data_for_run() {
     local dirs="$aux_dirs $install_dirs"
     [[ -z "${dirs// /}" ]] && return 0
     if [[ -n "${SLURM_JOB_ID:-}" ]]; then
-        sync_aux_data.bash --max-age 7 $dirs > "$log" 2>&1 || echo "sync_aux_data.bash failed: $log"
+        sync_aux_data_with_notice "$log" --max-age 7 $dirs
     else
         nohup sync_aux_data.bash --max-age 7 $dirs > "$log" 2>&1 &
     fi
