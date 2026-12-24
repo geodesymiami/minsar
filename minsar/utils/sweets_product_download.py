@@ -10,6 +10,7 @@ from datetime import datetime
 from itertools import product
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlsplit
 
 SAFE_KEY_RE = re.compile(r"_(\d{8})T\d{6}_.*_(\d{6})_[0-9A-F]{6}_")
 MISSING_BURSTS_LOG = "missing_bursts.txt"
@@ -21,10 +22,17 @@ DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS = 2.0
 BURST_DOWNLOAD_FIRST_SLEEP_SECS = 60
 BURST_DOWNLOAD_MAX_SLEEP_SECS = 600
 RETRYABLE_HTTP_STATUS = {408, 429}
+NOT_A_FILE_MAX_ATTEMPTS = 4
+ASF_BURST_HOST = "sentinel1-burst.asf.alaska.edu"
+API_GATEWAY_HOST_RE = re.compile(r"[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com")
 
 
 class AsfUnavailableError(RuntimeError):
     """ASF/Earthdata kept failing with server or connection errors until the retry deadline."""
+
+
+class BurstNotAFileError(RuntimeError):
+    """ASF kept answering a burst request with something other than a file."""
 
 
 class MissingBurstsLog:
@@ -465,16 +473,40 @@ def _is_transient_server_error(exc: BaseException) -> bool:
     return isinstance(exc, (aiohttp.ClientConnectionError, aiohttp.ServerTimeoutError, asyncio.TimeoutError))
 
 
+def _use_asf_burst_host(burst_infos: list) -> None:
+    """Replace raw API Gateway hosts, which ASF search returns for some bursts, by the ASF burst host."""
+    reported: set[tuple[str, str]] = set()
+    for info in burst_infos:
+        for attr in ("data_url", "metadata_url"):
+            parts = urlsplit(getattr(info, attr) or "")
+            if not API_GATEWAY_HOST_RE.fullmatch(parts.netloc):
+                continue
+            setattr(info, attr, parts._replace(scheme="https", netloc=ASF_BURST_HOST).geturl())
+            date = info.date.strftime("%Y%m%d") if info.date is not None else info.granule
+            if (date, parts.netloc) not in reported:
+                reported.add((date, parts.netloc))
+                print(f"{date}: ASF returned host {parts.netloc}, using {ASF_BURST_HOST}", file=sys.stderr)
+
+
+def _not_a_file_message(burst_infos: list, attempts: int) -> str:
+    from burst2safe.download import get_url_dict
+
+    dates = sorted({info.date.strftime("%Y%m%d") for info in burst_infos if info.date is not None})
+    urls = " ".join(get_url_dict(burst_infos).values())
+    return f"{' '.join(dates)}: ASF did not return a file after {attempts} attempts: {urls}"
+
+
 def _download_bursts_with_retries(
     burst_infos, *, timeout_hours: float = DEFAULT_BURST_DOWNLOAD_TIMEOUT_HOURS
 ) -> None:
-    """Call burst2safe.download_bursts, retrying ASF 202 RetryError and transient server/connection errors."""
+    """Call burst2safe.download_bursts, retrying ASF 202 RetryError, transient server/connection errors and non-file replies."""
     from burst2safe.download import download_bursts
     from tenacity import RetryError
 
     deadline = time.monotonic() + timeout_hours * 3600
     sleep_secs = BURST_DOWNLOAD_FIRST_SLEEP_SECS
     attempt = 0
+    not_a_file_count = 0
     while True:
         attempt += 1
         try:
@@ -482,9 +514,15 @@ def _download_bursts_with_retries(
             return
         except Exception as exc:
             server_error = _is_transient_server_error(exc)
-            if not server_error and not isinstance(exc, RetryError):
+            # burst2safe asserts that the reply has a Content-Disposition header
+            not_a_file = isinstance(exc, AssertionError)
+            if not server_error and not not_a_file and not isinstance(exc, RetryError):
                 raise
             remaining = deadline - time.monotonic()
+            if not_a_file:
+                not_a_file_count += 1
+                if not_a_file_count >= NOT_A_FILE_MAX_ATTEMPTS or remaining <= sleep_secs:
+                    raise BurstNotAFileError(_not_a_file_message(burst_infos, not_a_file_count)) from exc
             if remaining <= sleep_secs:
                 msg = f"Burst download failed after {attempt} attempts over {timeout_hours:g} h: {_format_exc(exc)}"
                 if server_error:
@@ -527,6 +565,7 @@ def download_safes(
         if not burst_infos:
             return on_disk
 
+    _use_asf_burst_host(burst_infos)
     valid_sets = _partition_valid_burst_sets(burst_infos, missing_log)
     if not valid_sets:
         if skip_existing and on_disk:
@@ -548,7 +587,7 @@ def download_safes(
             safe = Safe(burst_set, search.all_anns, search.out_dir)
             safe_paths.append(safe.create_safe())
             safe.cleanup()
-        except AsfUnavailableError:
+        except (AsfUnavailableError, BurstNotAFileError):
             raise
         except (OSError, RuntimeError, ValueError) as exc:
             missing_log.record(
