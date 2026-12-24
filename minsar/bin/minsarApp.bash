@@ -10,109 +10,128 @@ source ${SCRIPT_DIR}/../lib/minsarApp_specifics.sh
 source ${SCRIPT_DIR}/../lib/utils.sh
 
 if [[ "$1" == "--help" || "$1" == "-h" ]]; then
-helptext="                                                                       \n\
-  Examples:                                                                      \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template                             \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --dostep dem                \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start  ifgram            \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start jobfiles --mintpy --miaplpy\n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --no-insarmaps              \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start ifgram --isce-start 5  \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start ifgram --isce-start 5 --isce-stop 6  \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start ifgram --isce-step 5 \n\
-      minsarApp.bash  \$SAMPLESDIR/unittestGalapagosSenD128.template --azimuth-looks 10 --range-looks 40 --isce-start looks  \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start miaplpy --miaplpy-start 6         \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start miaplpy --miaplpy-start 6 --miaplpy-stop 6 \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --start miaplpy --miaplpy-step 6     \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --miaplpy-stop 1     \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --delta-lat 0.1       \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --miaplpy --suffix    \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --clean-start       \n\
-      minsarApp.bash  \$TE/GalapagosSenDT128.template --queue pvc --single-node --walltime 24:00:00  \n\
-                                                                                 \n\
-  Processing steps (start/end/dostep): \n\
-   Command line options for steps processing with names are chosen from the following list: \n\
-                                                                                 \n\
-   ['download', 'preprocess', 'dem', 'jobfiles', 'ifgram', 'mintpy', 'miaplpy']      \n\
-                                                                                 \n\
-   --upload    [--no-upload]    upload data products to jetstream (default)      \n\
-   --insarmaps [--no-insarmaps] ingest into insarmaps (default is yes for mintpy no for miaplpy)  \n\
-   --backscatter [--no-backscatter] backscatter viewer in pic/backscatter (default) \n\
-                                                                                 \n\
-   --start STEP          start processing at the named step [default: download]. \n\
-   --end STEP, --stop STEP                                                       \n\
-   --dostep STEP         run processing at the named step only                   \n\
-   --download-method {slc, burst, burst2safe, ssara-bash, ssara-python}  full SLCs into SLC (ALOS-2: SLC_ORIG, each granule unpacked after its download), bursts into BURST (default: minsar.downloadMethod, else burst, for ALOS-2 slc) \n\
-   --download-node {login, job}  login: download in this shell, job: download as a job (default: login for slc, job for burst); timing in <download dir>/download_timing.txt \n\
-   --delta-lat [DEG]     download larger error (default 0; bare --delta-lat: 0.2) \n\
-   --minsar.excludeDates | --exclude-dates DATES  exclude YYYYMMDD scenes (comma-separated; merges with template) \n\
-   --start-date DATE | --end-date DATE   YYYYMMDD, YYYY-MM-DD or auto. Dates of the stage where processing starts; the omitted side keeps the template value \n\
-                         download to ifgram: asf.startDate/endDate (TSX, CSK: ssaraopt); --start miaplpy: miaplpy.load.*; --start mintpy: mintpy.network.* \n\
-   --<key> VALUE         write any mintpy.*, miaplpy.*, minsar.*, topsStack.*, stripmapStack.*, alos2Stack.* or asf.* option into the template (key names are checked) \n\
-   --miaplpy.load.startDate | endDate DATE  YYYYMMDD or auto; sets only the MiaplPy load window; the other load date keeps the template value \n\
-   --range-looks N | --azimuth-looks N   write the number of looks into the template (topsStack or alos2Stack by platform) \n\
-                         also --rangeLooks, --topsStack.rangeLooks, --alos2Stack.rangeLooks (same for azimuth) \n\
-   --resolution vfine|fine|coarse   ALOS-2 looks and MiaplPy window (range x azimuth): vfine 10x56, 7x25; fine 12x70, 10x35; coarse 20x112, 11x77 \n\
-                         writes the numbers into the template; --start miaplpy: window only; the looks and window options win \n\
-   --range-window N | --azimuth-window N   write the MiaplPy SHP window into the template (miaplpy.inversion.rangeWindow / azimuthWindow) \n\
-   --stack PROJECT       run MiaplPy for the AOI on the processed stack of PROJECT, without an own download or ISCE run \n\
-                         Sentinel-1: links reference, coreg_secondarys, merged, baselines when the stack bounding box contains the AOI \n\
-                         ALOS-2: links SLC, dates_resampled, baseline when its swaths cover at least 40% of the AOI; \n\
-                         otherwise links only its SLC and processes the swaths of the AOI \n\
-   --force               with --stack: use the stack also when it covers only part of the AOI (ALOS-2: less than 40%) \n\
-   --crop-azimuth        ALOS-2: process only the AOI latitude range plus ~15 km of the frames (alos2Stack.cropAzimuth = yes; auto crops unless alos2Stack.ionosphere = yes) \n\
-   --mintpy.subset.lalo S:N,W:E   limit MintPy to this area; default: all that ISCE processed \n\
-   --miaplpy.subset.lalo S:N,W:E  MiaplPy area; default: mintpy.subset.lalo, else minsar.aoi \n\
-   --isce-start looks    rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks \n\
-                         (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files \n\
-   --isce-stop N         last ISCE step, without MintPy. ALOS-2 default: the step before geocode; give the geocode step number to run it \n\
-   --suffix [TAG | auto]   pass --suffix to ingest_insarmaps (bare --suffix: auto from minTempCoh) \n\
-                                                                                 \n\
-   --mintpy              use smallbaselineApp.py for time series [default]       \n\
-   --miaplpy             use miaplpyApp.py; --mintpy --miaplpy runs both          \n\
-   --no-mintpy --miaplpy use only miaplpyApp.py                                  \n\
-                                                                                 \n\
-   --no-orbit-download   don't download orbits prior to jobfile creation         \n\
-                                                                                 \n\
-   --sleep SECS           sleep seconds before running                           \n\
-   --clean-start          rm -rf \$SCRATCHDIR/<project> then recreate work dir   \n\
-                          Sentinel-1 without it: existing stack is updated with new dates \n\
-   --queue NAME           SLURM queue (sets QUEUENAME. Default:  QUEUENAME from env)\n\
-   --single-node          whole run as one job on one node (JOB_SUBMISSION_SCHEME=singleJob_singleNode)\n\
-                          waits for the job; after a timeout it is resubmitted from the step it reached\n\
-   --walltime HH:MM[:SS]  walltime of that job (Default: minsarApp_singleNode in job_defaults.cfg)\n\
-   --version              print MinSAR and dependency versions (as first argument) \n\
-                                                                                 \n\
-For sarvey:                                                                      \n\
-   --miaplpy-stop 1      to only run step 1 (load_slc_geometry.py) of miaplpy    \n\
-   --miaplpy-start N     runs clean_miaplpy_from_step.bash before steps (all N)  \n\
-                                                                                 \n\
-Debug options:                                                                   \n\
-   --debug           sets set -x                                                 \n\
-   --skip-mintpy     skip mintpy processing (but runs everything else)           \n\
-   --skip-miaplpy    skip miaplpy processing (but runs everything else)          \n\
-   --start miaplpy --miaplpy-step 5
-                                                                                 \n\
-Using AOI and name as the first two arguments. create_template and minsarApp options may follow in any order.\n\
-The AOI is written as minsar.aoi: it selects the bursts (Sentinel-1) or swaths (ALOS-2) to download and process, nothing is cropped.\n\
-Template without minsar.aoi: it is taken from mintpy.subset.lalo, else miaplpy.subset.lalo. Subsets must lie inside minsar.aoi.\n\
-ALOS-2 whole frame: --frame N --all-swaths.\n\
-create_template.py --help lists the template options.\n\
---template-dir DIR    AOI mode: write the template in DIR instead of \$TE.\n\
-Per-dataset keys from CUSTOM_TEMPLATE_OPTIONS are applied only to templates written by an AOI run.\n\
-      minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --platform S1 --flight-dir asc --quick-run 2026 --no-mintpy --miaplpy  \n\
-      minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2  \n\
-      minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy.subset.lalo 4.19:4.25,9.158:9.221  \n\
-      minsarApp.bash 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170  \n\
-      minsarApp.bash \$TE/par7CameroonAlos2D89.template  \n\
-      minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --period 20210101:20221231 --exclude-season 1101-0430 --exclude-dates 20260619 --coregistration geometry --tropo no --insarmaps-dataset DS  \n\
-      minsarApp.bash \$TE/GalapagosSenDT128.template --exclude-dates 20260619 --miaplpy.load.startDate 20211201 --start jobfiles --miaplpy  \n\
-      minsarApp.bash \$TE/TamboraSenD134.template --start-date 20240101 --start miaplpy  \n\
-      minsarApp.bash \$TE/TamboraSenD134.template --mintpy.troposphericDelay.method no --topsStack.coregistration geometry  \n\
-      minsarApp.bash -0.86:-0.81,-91.19:-91.13 qtestGalapagos --flight-dir asc --start-date 20181001 --end-date 20181231 --no-mintpy --miaplpy  \n\
-      minsarApp.bash -8.326:-8.194,117.942:118.069 Tambora --flight-dir desc --template-dir \$SCRATCHDIR/templates  \n
-     "
-    printf '%b' "$helptext"
+cat <<'EOF'
+usage: minsarApp.bash FILE.template [options]
+       minsarApp.bash AOI NAME [options] [template options]
+
+InSAR processing from download to displacement time series with ISCE2 and MintPy or MiaplPy.
+The project is processed in $SCRATCHDIR/<template name>.
+
+Steps: download, preprocess, dem, jobfiles, ifgram, mintpy, miaplpy
+  --start STEP              start at this step (default: download)
+  --end STEP, --stop STEP   last step
+  --dostep STEP             this step only
+
+ISCE and MiaplPy steps:
+  --isce-start N            first ISCE step
+  --isce-start looks        rerun a processed dataset with other looks: starts at the first ISCE step that depends on looks
+                            (Sentinel-1 and ALOS-2) and writes the template looks into the existing configs / run files
+  --isce-stop N             last ISCE step, without MintPy. ALOS-2 default: the step before geocode
+  --isce-step N             this ISCE step only
+  --miaplpy-start N         first MiaplPy step; runs clean_miaplpy_from_step.bash before it
+  --miaplpy-stop N          last MiaplPy step; 1 for sarvey (load_slc_geometry.py)
+  --miaplpy-step N          this MiaplPy step only
+
+Time series:
+  --mintpy                  smallbaselineApp.py (default); --mintpy --miaplpy runs both
+  --miaplpy                 miaplpyApp.py
+  --no-mintpy               no MintPy; --no-mintpy --miaplpy runs only miaplpyApp.py
+  --skip-mintpy             skip the MintPy processing but run everything else
+  --skip-miaplpy            skip the MiaplPy processing but run everything else
+
+Download:
+  --download-method {slc, burst, burst2safe, ssara-bash, ssara-python}
+                            full SLCs into SLC (ALOS-2: SLC_ORIG, each granule unpacked after its download), bursts into BURST
+                            (default: minsar.downloadMethod, else burst, for ALOS-2 slc)
+  --download-node {login, job}  download in this shell or as a job (default: login for slc, job for burst)
+  --delta-lat [DEG]         download larger area (default 0; bare --delta-lat: 0.2)
+  --no-orbit-download       don't download orbits before the jobfile creation
+
+Dates:
+  --start-date DATE, --end-date DATE
+                            YYYYMMDD, YYYY-MM-DD or auto. Dates of the stage where processing starts:
+                            download to ifgram: asf.startDate/endDate (TSX, CSK: ssaraopt); mintpy: mintpy.network.*; miaplpy: miaplpy.load.*
+                            The omitted side keeps the template value
+  --exclude-dates DATES     comma-separated YYYYMMDD, merged with the template (also --minsar.excludeDates)
+  --miaplpy.load.startDate DATE, --miaplpy.load.endDate DATE
+                            YYYYMMDD or auto; only the MiaplPy load window
+
+Looks and window:
+  --range-looks N, --azimuth-looks N    number of looks (topsStack or alos2Stack by platform)
+  --range-window N, --azimuth-window N  MiaplPy SHP window
+  --resolution {vfine, fine, coarse}    ALOS-2 looks and MiaplPy window (range x azimuth): vfine 10x56, 7x25; fine 12x70, 10x35;
+                            coarse 20x112, 11x77. --start miaplpy: window only; the looks and window options win
+
+Area and stack:
+  --mintpy.subset.lalo S:N,W:E   MintPy area (default: all that ISCE processed)
+  --miaplpy.subset.lalo S:N,W:E  MiaplPy area (default: mintpy.subset.lalo, else minsar.aoi)
+  --stack PROJECT           run MiaplPy for the AOI on the processed stack of PROJECT, without an own download or ISCE run
+                            Sentinel-1: the bounding box of the stack must contain the AOI
+                            ALOS-2: the swaths must cover at least 40% of the AOI, otherwise only the SLCs are used and processed
+  --force                   with --stack: use the stack also when it covers only part of the AOI
+  --crop-azimuth            ALOS-2: process only the AOI latitude range plus ~15 km (alos2Stack.cropAzimuth = yes)
+
+Products:
+  --insarmaps, --no-insarmaps      ingest into insarmaps (default: yes for mintpy, no for miaplpy)
+  --upload, --no-upload            upload data products to jetstream (default: yes)
+  --backscatter, --no-backscatter  backscatter viewer in pic/backscatter (default: yes)
+  --suffix [TAG]            --suffix of ingest_insarmaps (bare --suffix: auto from minTempCoh)
+
+Job:
+  --queue NAME              SLURM queue (default: $QUEUENAME)
+  --single-node             whole run as one job on one node; after a timeout it is resubmitted from the step it reached
+  --walltime HH:MM[:SS]     walltime of that job (default: minsarApp_singleNode in job_defaults.cfg)
+  --sleep SECS              sleep before running
+  --clean-start             delete $SCRATCHDIR/<project> first. Sentinel-1 without it: an existing stack is updated with new dates
+  --debug                   set -x
+  --version                 MinSAR and dependency versions (first argument)
+  -h, --help                show this help (first argument)
+
+Template keys:
+  --<key> VALUE             write any mintpy.*, miaplpy.*, minsar.*, topsStack.*, stripmapStack.*, alos2Stack.* or asf.* key
+                            into the template (key names are checked)
+
+AOI mode:
+  Writes the template with create_template.py, then processes it. Options may follow in any order.
+  The AOI is written as minsar.aoi: it selects the bursts (Sentinel-1) or swaths (ALOS-2) to download and process; nothing is cropped.
+  A template without minsar.aoi takes it from mintpy.subset.lalo, else miaplpy.subset.lalo. Subsets must lie inside minsar.aoi.
+  CUSTOM_TEMPLATE_OPTIONS is applied only to templates written by an AOI run.
+  ALOS-2 whole frame: --frame N --alos2Stack.subswath "1 2 3 4 5"
+  --template-dir DIR        write the template in DIR instead of $TE
+  --platform, --flight-dir, --relative-orbit, --frame, --period, --quick-run, --last-year, --exclude-season,
+  --coregistration, --geometry, --tropo, --insarmaps-dataset, --mintpy-plot, --mintpy-no-plot, --type
+                            see create_template.py --help
+
+Examples:
+  minsarApp.bash $TE/GalapagosSenDT128.template
+  minsarApp.bash $TE/GalapagosSenDT128.template --dostep dem
+  minsarApp.bash $TE/GalapagosSenDT128.template --start ifgram
+  minsarApp.bash $TE/GalapagosSenDT128.template --start jobfiles --mintpy --miaplpy
+  minsarApp.bash $TE/GalapagosSenDT128.template --no-insarmaps
+  minsarApp.bash $TE/GalapagosSenDT128.template --start ifgram --isce-start 5
+  minsarApp.bash $TE/GalapagosSenDT128.template --start ifgram --isce-start 5 --isce-stop 6
+  minsarApp.bash $TE/GalapagosSenDT128.template --start ifgram --isce-step 5
+  minsarApp.bash $SAMPLESDIR/unittestGalapagosSenD128.template --azimuth-looks 10 --range-looks 40 --isce-start looks
+  minsarApp.bash $TE/GalapagosSenDT128.template --start miaplpy --miaplpy-start 6
+  minsarApp.bash $TE/GalapagosSenDT128.template --start miaplpy --miaplpy-start 6 --miaplpy-stop 6
+  minsarApp.bash $TE/GalapagosSenDT128.template --start miaplpy --miaplpy-step 6
+  minsarApp.bash $TE/GalapagosSenDT128.template --miaplpy-stop 1
+  minsarApp.bash $TE/GalapagosSenDT128.template --delta-lat 0.1
+  minsarApp.bash $TE/GalapagosSenDT128.template --miaplpy --suffix
+  minsarApp.bash $TE/GalapagosSenDT128.template --clean-start
+  minsarApp.bash $TE/GalapagosSenDT128.template --queue pvc --single-node --walltime 24:00:00
+  minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --platform S1 --flight-dir asc --quick-run 2026 --no-mintpy --miaplpy
+  minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2
+  minsarApp.bash 4.19:4.25,9.158:9.221 par7Cameroon --platform ALOS2 --mintpy.subset.lalo 4.19:4.25,9.158:9.221
+  minsarApp.bash 39.123:41.736,-124.514:-120.956 Eureka --platform ALOS2 --asf.relativeOrbit 170
+  minsarApp.bash $TE/par7CameroonAlos2D89.template
+  minsarApp.bash 36.331:36.486,25.318:25.492 Santorini --period 20210101:20221231 --exclude-season 1101-0430 --exclude-dates 20260619 --coregistration geometry --tropo no --insarmaps-dataset DS
+  minsarApp.bash $TE/GalapagosSenDT128.template --exclude-dates 20260619 --miaplpy.load.startDate 20211201 --start jobfiles --miaplpy
+  minsarApp.bash $TE/TamboraSenD134.template --start-date 20240101 --start miaplpy
+  minsarApp.bash $TE/TamboraSenD134.template --mintpy.troposphericDelay.method no --topsStack.coregistration geometry
+  minsarApp.bash -0.86:-0.81,-91.19:-91.13 qtestGalapagos --flight-dir asc --start-date 20181001 --end-date 20181231 --no-mintpy --miaplpy
+  minsarApp.bash -8.326:-8.194,117.942:118.069 Tambora --flight-dir desc --template-dir $SCRATCHDIR/templates
+EOF
     exit 0
 fi
 
@@ -251,7 +270,7 @@ do
             shift # past argument
             shift # past value
             ;;
-	--stop)
+        --end|--stop)
             stopstep="$2"
             stopstep_cli_flag=1
             shift
@@ -1024,7 +1043,7 @@ if [[ $chunks_flag == "1" ]]; then
                 shift # past argument
                 shift # past value
                 ;;
-            --stop)
+            --end|--stop)
                 options="$options --stop $2"
                 shift
                 shift

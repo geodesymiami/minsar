@@ -289,6 +289,7 @@ def union_argv_kw(*parts: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ..
 MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
     "consume_one": (
         "--start",
+        "--end",
         "--stop",
         "--dostep",
         "--isce-start",
@@ -320,8 +321,8 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--no-insarmaps",
         "--upload",
         "--no-upload",
-        "--horzvert",
-        "--no-horzvert",
+        "--backscatter",
+        "--no-backscatter",
         "--no-orbit-download",
         "--chunks",
         "--clean-start",
