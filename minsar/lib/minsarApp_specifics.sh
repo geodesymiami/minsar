@@ -106,7 +106,6 @@ function set_nisar_gunw_steps() {
     preprocess_flag=0
     jobfiles_flag=0
     ifgram_flag=0
-    chunks_flag=0
     backscatter_flag=0    # GUNW projects hold no SLC
 }
 

@@ -324,7 +324,6 @@ MINSAR_APP_ARGV_KW: dict[str, tuple[str, ...]] = {
         "--backscatter",
         "--no-backscatter",
         "--no-orbit-download",
-        "--chunks",
         "--clean-start",
         "--single-node",
         "--debug",

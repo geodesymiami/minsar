@@ -206,7 +206,6 @@ echo "$(date +"%Y%m%d:%H-%M") * $log_invocation" | tee -a "$log_target"
 cli_command=$(echo "$SCRIPT_NAME $template_print_name ${@:2}")
 
 #Switches
-chunks_flag=0
 jobfiles_flag=1
 stack_update_flag=0
 orbit_download_flag=1
@@ -215,7 +214,6 @@ debug_flag=0
 download_ECMWF_flag=1
 download_ECMWgF_before_mintpy_flag=0
 
-args=( "$@" )    # copy of command line arguments
 POSITIONAL=()
 cli_exclude_dates=""
 cli_miaplpy_load_start=""
@@ -381,10 +379,6 @@ do
         --sleep)
             sleep_time="$2"
             shift
-            shift
-            ;;
-        --chunks)
-            chunks_flag=1
             shift
             ;;
         --clean-start)
@@ -905,7 +899,7 @@ if [[ -v template[${search_prefix}.endDate] && "${template[${search_prefix}.endD
     orbit_download_flag=0
 fi
 
-echo "Switches: platform: <$platform_str> download_method: <$download_method> download_node: <$download_node> download_dir: <$download_dir>  chunks: <$chunks_flag>"
+echo "Switches: platform: <$platform_str> download_method: <$download_method> download_node: <$download_node> download_dir: <$download_dir>"
 echo "Flags for processing steps:"
 echo "download preprocess dem jobfiles ifgram mintpy miaplpy upload insarmaps"
 echo "    $download_flag        $preprocess_flag       $dem_flag      $jobfiles_flag       $ifgram_flag       $mintpy_flag      $miaplpy_flag      $upload_flag       $insarmaps_flag"
@@ -1027,60 +1021,6 @@ if [[ $dem_flag == "1" ]]; then
     if [[ "${template[minsar.zeroElevationDem]}" == "True" ]]; then
         run_command "make_zero_elevation_dem.py DEM --swap-in-place 2>out_make_zero_elevation_dem.e 1>out_make_zero_elevation_dem.o"
     fi
-fi
-
-if [[ $chunks_flag == "1" ]]; then
-    # create string with minsar command options (could save options at beginning)
-    set -- "${args[@]}"
-    options=""
-    while [[ $# -gt 0 ]]
-    do
-        key="$1"
-
-        case $key in
-            --start)
-                options="$options --start $2"
-                shift # past argument
-                shift # past value
-                ;;
-            --end|--stop)
-                options="$options --stop $2"
-                shift
-                shift
-                ;;
-            --dostep)
-                options="$options --dostep $2"
-                shift
-                shift
-                ;;
-            --mintpy)
-                options="$options --mintpy"
-                shift
-                ;;
-            --miaplpy)
-                options="$options --miaplpy"
-                shift
-                ;;
-            *)
-                #POSITIONAL+=("$1") # save it in an array for later
-                shift # past argument
-                ;;
-    esac
-    done
-
-    # generate chunk template files
-    run_command "generate_chunk_template_files.py $template_file $options 2>out_generate_chunk_template_files.e 1>out_generate_chunk_template_files.o"
-
-    echo "Submitting chunk minsar jobs:" | tee -a log
-    cat $WORK_DIR/minsar_commands.txt | tee -a log
-    exit_status=0
-    bash $WORK_DIR/minsar_commands.txt || exit_status=$?
-    if [[ $exit_status -ne 0 ]]; then
-       echo "bash $WORK_DIR/minsar_commands.txt exited with a non-zero exit code ($exit_status). Exiting."
-       exit 1;
-    fi
-    echo "Successfully submitted minsarApp.bash chunk jobs"
-    exit 0
 fi
 
 if [[ $jobfiles_flag == "1" ]]; then
