@@ -1498,16 +1498,21 @@ function install_dirs_for_run() {
 }
 
 ###########################################
-# Foreground sync_aux_data.bash with a message when it takes more than 5 s. $1: log file, then the sync_aux_data.bash arguments.
+# Foreground sync_aux_data.bash, with a message for each directory that takes more than 5 s.
+# $1: log file, $2: restore or archive, $3: --max-age days, then the directories.
 function sync_aux_data_with_notice() {
-    local log="$1" notice_pid
-    shift
-    # the sleep outlives a killed notice and must not hold stdout
-    ( sleep 5 > /dev/null 2>&1; echo "Syncing with $WORKDIR, may take several minutes: $log" ) &
-    notice_pid=$!
-    sync_aux_data.bash "$@" > "$log" 2>&1 || echo "sync_aux_data.bash failed: $log"
-    kill "$notice_pid" 2>/dev/null || true
-    wait "$notice_pid" 2>/dev/null || true
+    local log="$1" mode="$2" max_age="$3" dir notice_pid restore_opt="" message="Archiving %s to $WORKDIR"
+    shift 3
+    [[ "$mode" == "restore" ]] && restore_opt="--restore" && message="Restoring missing files of %s from $WORKDIR"
+    : > "$log"
+    for dir in "$@"; do
+        # the sleep outlives a killed notice and must not hold stdout
+        ( sleep 5 > /dev/null 2>&1; printf "$message, may take several minutes: %s\n" "$dir" "$log" ) &
+        notice_pid=$!
+        sync_aux_data.bash $restore_opt --max-age "$max_age" "$dir" >> "$log" 2>&1 || echo "sync_aux_data.bash failed for $dir: $log"
+        kill "$notice_pid" 2>/dev/null || true
+        wait "$notice_pid" 2>/dev/null || true
+    done
 }
 
 ###########################################
@@ -1522,7 +1527,7 @@ function sync_aux_data_for_run() {
     install_dirs=$(install_dirs_for_run)
     if [[ "$mode" == "restore" ]]; then
         if [[ -n "$install_dirs" ]]; then
-            sync_aux_data_with_notice "$WORK_DIR/out_sync_install_restore.log" --restore --max-age 3 $install_dirs
+            sync_aux_data_with_notice "$WORK_DIR/out_sync_install_restore.log" restore 3 $install_dirs
         fi
         [[ -n "$aux_dirs" ]] && nohup sync_aux_data.bash --restore --max-age 7 $aux_dirs > "$log" 2>&1 &
         return 0
@@ -1530,7 +1535,7 @@ function sync_aux_data_for_run() {
     local dirs="$aux_dirs $install_dirs"
     [[ -z "${dirs// /}" ]] && return 0
     if [[ -n "${SLURM_JOB_ID:-}" ]]; then
-        sync_aux_data_with_notice "$log" --max-age 7 $dirs
+        sync_aux_data_with_notice "$log" archive 7 $dirs
     else
         nohup sync_aux_data.bash --max-age 7 $dirs > "$log" 2>&1 &
     fi
