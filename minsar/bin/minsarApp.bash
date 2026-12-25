@@ -75,7 +75,7 @@ Area and stack:
   --crop-azimuth            ALOS-2: process only the AOI latitude range plus ~15 km (alos2Stack.cropAzimuth = yes)
 
 Products:
-  --insarmaps, --no-insarmaps      ingest into insarmaps (default: yes for mintpy, no for miaplpy and sarvey)
+  --insarmaps, --no-insarmaps      ingest into insarmaps (default: minsar.insarmaps_flag of the template, else no)
   --upload, --no-upload            upload data products to jetstream (default: yes)
   --backscatter, --no-backscatter  backscatter viewer in pic/backscatter (default: yes)
   --suffix [TAG]            --suffix of ingest_insarmaps (bare --suffix: auto from minTempCoh)
