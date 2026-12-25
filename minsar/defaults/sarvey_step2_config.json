@@ -3,7 +3,7 @@
         input_path: "inputs/",
         output_path: "outputs/",
         num_cores: 48,
-        num_patches: 1,
+        num_patches: 4,
         apply_temporal_unwrapping: true,
         spatial_unwrapping_method: "puma",
         logging_level: "INFO",
