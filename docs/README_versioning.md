@@ -59,9 +59,11 @@ Tag when one of these happens, and only after the test suite passes and one end-
 4. Data are uploaded for a paper or handed to someone else, so the product can cite a clean version (PATCH if nothing else applies).
 5. A fix for wrong results is in (PATCH).
 
-Annotated tags replace the `MAJOR CHANGE:` commit prefix: the tag message says what changed, and `git tag -n1 --sort=-v:refname` is the changelog.
+Annotated tags replace the `MAJOR CHANGE:` commit prefix: the tag message says what changed, in a title line and a summary of 1-3 sentences with the main files. [changes.md](changes.md) has the summaries of all tags; `git tag -n1 --sort=-v:refname` lists the titles.
 
 ## 4. Creating a tag
+
+First turn the `Unreleased` section of [changes.md](changes.md) into the new version, commit and push. Then:
 
 `tag_version.bash {major|minor|patch|X.Y.Z} "message"`
 
