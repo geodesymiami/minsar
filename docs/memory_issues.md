@@ -130,6 +130,8 @@ Run by hand in an interactive session (`idv`), 40 cores, not as a minsarApp job.
 | CerroAzulSenD128 (2026-12-23) | 480 x 1355 | 10 | 277,241 (`coherence_p1` 0.5, `grid_size` 0) | 615 GB | stopped by hand after 46 min in step 1 at 585 GB, pvc node (1 TB) |
 | CerroAzulSenD128 (2026-12-23) | 480 x 1355 | 10 | 13,174 (`coherence_p1` 0.97) | 1.4 GB | OK, 1:49 min on 48 cores |
 
+Step 0, `computeIfgsAndTemporalCoherence` (`coherence.py`): BoulderCreekSlideAlos2D169 with `--sarvey-subset` (2026-12-24, 519 x 1915 pixels, 160 dates, 473 interferograms), one task, skx-dev node c455-011 (192 GB), job 3869915. Failed after 1:44 min with `OSError: [Errno 12] Cannot allocate memory` in `os.fork()` when starting the pool of 48 processes (`num_cores` 48, `num_patches` 1). The parent holds the interferograms and an equally large result array, 3.8 GB each. Probable cause, not tested: the node counts the parent's memory for each forked process, 48 x 7.5 GB = 360 GB. No peak memory recorded.
+
 ## NISAR dolphin phase linking (`dolphin_wrapped`)
 
 pvc node (96 cores, 1 TB), local runner in an `idv` session. Blocks of `worker_settings.block_shape`, `n_parallel_bursts` at once; memory per block in `README_memory.md`, "Dolphin phase linking on one frame".
