@@ -26,7 +26,7 @@
         filter_window_size: 9,
     },
     consistency_check: {
-        coherence_p1: 0.5,
+        coherence_p1: 0.8,
         grid_size: 0,
         mask_p1_file: "",
         num_nearest_neighbours: 30,
