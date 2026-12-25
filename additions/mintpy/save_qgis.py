@@ -6,16 +6,15 @@
 # MinSAR: support timeseries or HDFEOS (.he5), geo or radar;
 # always estimate velocity (MintPy polynomial=1); apply mask;
 # default GeoPackage (.gpkg); --no-gpkg for shapefile;
-# GPKG writes use batched OGR transactions (avoids per-feature SQLite autocommit).
-
-# Features per GPKG transaction (ogr2ogr default -gt is 100000).
-GPKG_TRANSACTION_SIZE = 100000
+# reads chunk-aligned blocks of lines and writes them as Arrow batches
+# (per-point OGR calls from Python took most of the run time).
 
 import errno
 import os
 
 import h5py
 import numpy as np
+import pyarrow as pa
 from osgeo import ogr, osr
 from scipy import linalg
 
@@ -61,18 +60,26 @@ def _read_hdfeos_quality_dataset(ts_file, name, box=None):
 
 
 #########################################################################################
-def add_metadata(feature, location, attrs):
-    '''
-    Create one point in compatible shape format.
-    '''
+def points_to_wkb(lon, lat):
+    """Little-endian 2D WKB points as an Arrow binary array."""
+    wkb = np.empty(lon.size, dtype=[('order', 'u1'), ('type', '<u4'), ('lon', '<f8'), ('lat', '<f8')])
+    wkb['order'] = 1
+    wkb['type'] = ogr.wkbPoint
+    wkb['lon'] = lon
+    wkb['lat'] = lat
+    offsets = np.arange(wkb.size + 1, dtype=np.int32) * wkb.itemsize
+    return pa.BinaryArray.from_buffers(pa.binary(), wkb.size, [None, pa.py_buffer(offsets), pa.py_buffer(wkb.tobytes())])
 
-    point = ogr.Geometry(ogr.wkbPoint)
-    point.AddPoint(location[0], location[1])  # Lon, Lat
-    feature.SetGeometry(point)
 
-    for k, v in attrs.items():
-        feature.SetField(k, v)
-    return
+def line_blocks(dset, line0, line1, min_lines=64):
+    """Yield (start, stop) line ranges aligned to the HDF5 chunks of a (date, line, pixel) dataset."""
+    chunk_lines = dset.chunks[1] if dset.chunks else 1
+    step = chunk_lines * int(np.ceil(min_lines / chunk_lines))
+    start = line0
+    while start < line1:
+        stop = min((start // step + 1) * step, line1)
+        yield start, stop
+        start = stop
 
 
 def wgs84_spatial_ref():
@@ -176,6 +183,21 @@ def resolve_mask(ts_file, msk_file=None, atr=None):
     )
 
 
+def unit_to_meter(atr):
+    """Scale factor from the displacement unit to meter."""
+    return {'mm': 1.0 / 1000.0, 'cm': 0.01}.get(atr.get('UNIT', 'm'), 1.0)
+
+
+def fit_velocity(ts_flat, G):
+    """Linear velocity of a (date, pixel) array; NaN for pixels without data."""
+    ts_mean = np.nanmean(ts_flat, axis=0) if ts_flat.size else np.empty(0)
+    pix_mask = ~np.isnan(ts_mean) & (ts_mean != 0.0)
+    vel = np.full(ts_flat.shape[1], np.nan, dtype=np.float32)
+    if pix_mask.any():
+        vel[pix_mask] = linalg.lstsq(G, ts_flat[:, pix_mask], cond=None)[0][1]
+    return vel
+
+
 def estimate_velocity_mintpy_default(ts_file, atr=None):
     """Estimate linear LOS velocity with MintPy default time function (polynomial=1).
 
@@ -198,33 +220,12 @@ def estimate_velocity_mintpy_default(ts_file, atr=None):
     if ts_data.ndim != 3:
         raise ValueError(f'Expected 3D displacement, got shape {ts_data.shape}')
 
-    unit = atr.get('UNIT', 'm')
-    if unit == 'mm':
-        ts_data = ts_data * (1.0 / 1000.0)
-    elif unit == 'cm':
-        ts_data = ts_data * 0.01
+    scale = unit_to_meter(atr)
+    if scale != 1.0:
+        ts_data = ts_data * scale
 
-    ts_flat = ts_data.reshape(num_date, -1)
-    del ts_data
-
-    ts_stack = np.nanmean(ts_flat, axis=0)
-    pix_mask = np.multiply(~np.isnan(ts_stack), ts_stack != 0.0)
-    del ts_stack
-
-    vel = np.full(length * width, np.nan, dtype=np.float32)
-    num_pixel2inv = int(np.sum(pix_mask))
-    print(f'number of pixels to invert: {num_pixel2inv} out of {length * width} '
-          f'({100.0 * num_pixel2inv / (length * width):.1f}%)')
-
-    if num_pixel2inv > 0:
-        model = {'polynomial': 1}
-        G = time_func.get_design_matrix4time_func(
-            date_list, model=model, seconds=seconds
-        )
-        m = linalg.lstsq(G, ts_flat[:, pix_mask], cond=None)[0]
-        vel[pix_mask] = m[1].astype(np.float32)
-
-    return vel.reshape(length, width)
+    G = time_func.get_design_matrix4time_func(date_list, model={'polynomial': 1}, seconds=seconds)
+    return fit_velocity(ts_data.reshape(num_date, -1), G).reshape(length, width)
 
 
 def gather_files(ts_file, geom_file=None, msk_file=None):
@@ -411,7 +412,6 @@ def write_vector_file(fDict, out_file, box=None, zero_first=False, atr=None):
         fd.SetWidth(8)
         fd.SetPrecision(2)
         layer.CreateField(fd)
-    layerDefn = layer.GetLayerDefn()
 
     atr = atr or read_ts_attribute(fDict['TimeSeries'])
     if box is None:
@@ -435,9 +435,10 @@ def write_vector_file(fDict, out_file, box=None, zero_first=False, atr=None):
     if zero_first:
         print('set displacement at the first acquisition to zero.')
 
-    # velocity (always estimated)
-    vel2d = estimate_velocity_mintpy_default(fDict['TimeSeries'], atr=atr)
-    vel2d = vel2d[box[1]:box[3], box[0]:box[2]]
+    print(f'estimating velocity from {fDict["TimeSeries"]} via MintPy default (polynomial=1)')
+    print(f'equivalent command: timeseries2velocity.py {fDict["TimeSeries"]}')
+    G = time_func.get_design_matrix4time_func(date_list, model={'polynomial': 1}, seconds=atr.get('CENTER_LINE_UTC', 0))
+    scale = unit_to_meter(atr)
 
     lats, lons = resolve_lat_lon(atr, fDict['Geometry'], box=box)
 
@@ -456,73 +457,49 @@ def write_vector_file(fDict, out_file, box=None, zero_first=False, atr=None):
         h5py.File(fDict["Coherence"], "r") as cohid,
         h5py.File(fDict["Geometry"], "r") as geomid,
     ):
-        length = box[3] - box[1]
-        width = box[2] - box[0]
-
-        # Start counter
-        counter = 1
+        counter = 0
         prog_bar = ptime.progressBar(maxValue=max(nValid, 1))
-        # GPKG/SQLite autocommits each CreateFeature unless batched — fatal on Lustre.
+        # GPKG/SQLite autocommits unless batched — fatal on Lustre.
         use_txn = driver_name == 'GPKG'
-        pending = 0
-        if use_txn:
-            if layer.StartTransaction() != 0:
-                raise RuntimeError('failed to start GeoPackage write transaction')
 
-        # For each line
-        for i in range(length):
-            line = i + box[1]
+        for y0, y1 in line_blocks(tsid[ts_path], box[1], box[3]):
+            rows = slice(y0 - box[1], y1 - box[1])
+            valid = mask[rows] != 0
+            num = int(np.count_nonzero(valid))
+            if num == 0:
+                continue
 
-            # read data for the line
-            ts = tsid[ts_path][:, line, box[0]:box[2]].astype(np.float64)
+            def read_valid(dset):
+                return dset[y0:y1, box[0]:box[2]][valid].astype(np.float64)
+
+            ts = tsid[ts_path][:, y0:y1, box[0]:box[2]][:, valid]
+            vel = fit_velocity(ts * scale if scale != 1.0 else ts, G).astype(np.float64) * 1000
+            ts = ts.astype(np.float64)
             if zero_first:
-                ts -= np.tile(ts[0, :], (ts.shape[0], 1))
+                ts -= ts[0].copy()
+            ts *= 1000
 
-            coh = cohid[coh_path][line, box[0]:box[2]].astype(np.float64)
-            hgt = geomid[hgt_path][line, box[0]:box[2]].astype(np.float64)
-            vel = vel2d[i, :].astype(np.float64)
-            lat = lats[i, :].astype(np.float64)
-            lon = lons[i, :].astype(np.float64)
+            columns = {
+                'geometry': points_to_wkb(lons[rows][valid], lats[rows][valid]),
+                'CODE': [f'{k:08x}' for k in range(counter + 1, counter + num + 1)],
+                'HEIGHT': read_valid(geomid[hgt_path]),
+                'H_STDEV': np.zeros(num),
+                'VEL': np.where(np.isfinite(vel), vel, 0.0),
+                'V_STDEV': np.zeros(num),
+                'COHERENCE': read_valid(cohid[coh_path]),
+                'EFF_AREA': np.ones(num, dtype=np.int32),
+            }
+            columns.update({f'D{date}': ts[k] for k, date in enumerate(date_list)})
 
-            for j in range(width):
-                if mask[i, j] == 0:
-                    continue
-
-                # Create metadata dict
-                rdict = {
-                    "CODE": hex(counter)[2:].zfill(8),
-                    "HEIGHT": hgt[j],
-                    "H_STDEV": 0.0,
-                    "VEL": float(vel[j] * 1000) if np.isfinite(vel[j]) else 0.0,
-                    "V_STDEV": 0.0,
-                    "COHERENCE": coh[j],
-                    "EFF_AREA": 1,
-                }
-
-                for ind, date in enumerate(date_list):
-                    rdict[f"D{date}"] = ts[ind, j] * 1000
-
-                # Create feature with definition
-                feature = ogr.Feature(layerDefn)
-                add_metadata(feature, [lon[j], lat[j]], rdict)
-                layer.CreateFeature(feature)
-                feature = None
-
-                if use_txn:
-                    pending += 1
-                    if pending >= GPKG_TRANSACTION_SIZE:
-                        if layer.CommitTransaction() != 0:
-                            raise RuntimeError('failed to commit GeoPackage write transaction')
-                        if layer.StartTransaction() != 0:
-                            raise RuntimeError('failed to start GeoPackage write transaction')
-                        pending = 0
-
-                # update counter / progress bar
-                counter += 1
-                prog_bar.update(counter, every=100, suffix=f"line {counter}/{nValid}")
-        if use_txn and pending:
-            if layer.CommitTransaction() != 0:
+            if use_txn and layer.StartTransaction() != ogr.OGRERR_NONE:
+                raise RuntimeError('failed to start GeoPackage write transaction')
+            if layer.WritePyArrow(pa.RecordBatch.from_pydict(columns), ['GEOMETRY_NAME=geometry']) != ogr.OGRERR_NONE:
+                raise RuntimeError(f'failed to write points to {out_file}')
+            if use_txn and layer.CommitTransaction() != ogr.OGRERR_NONE:
                 raise RuntimeError('failed to commit GeoPackage write transaction')
+
+            counter += num
+            prog_bar.update(counter, suffix=f'point {counter}/{nValid}')
         prog_bar.close()
 
     # flush / close datasource (important for GPKG)
