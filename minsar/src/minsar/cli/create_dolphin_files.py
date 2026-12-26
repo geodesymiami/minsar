@@ -13,6 +13,7 @@ from pathlib import Path
 
 from matplotlib import pyplot as plt
 from mintpy.utils import writefile, readfile
+from minsar.utils.dolphin_he5_utils import los_vector_to_angles
 from minsar.src.minsar.helper_functions import (
     extract_identification_metadata,
     get_output_filename,
@@ -550,18 +551,16 @@ def main():
     elif (Path.cwd() / 'gslcs').exists():
         geometry_folder = find_geometry_path(timeseries_path)
         longitude, latitude, lon_bounds, lat_bounds = get_coords_from_metadata(metadata1)
-        for file in ['height.tif', 'local_incidence_angle.tif', 'los_east.tif', 'los_north.tif']:
+        for file in ['height.tif', 'los_east.tif', 'los_north.tif']:
             with rasterio.open(Path(geometry_folder) / file) as src:
                 variable = file.split('.')[0]
                 if variable == 'height':
                     height = src.read(1)
-                elif variable == 'local_incidence_angle':
-                    incidence = src.read(1)
                 elif variable == 'los_east':
                     los_east = src.read(1)
                 elif variable == 'los_north':
                     los_north = src.read(1)
-        az = np.rad2deg(np.arctan2(los_east, los_north))
+        incidence, az = los_vector_to_angles(los_east, los_north)
 
         t = metadata1['transform']
         lon0, lat0 = utm_to_lonlat(t.c, t.f, metadata1["crs"])

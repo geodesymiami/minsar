@@ -693,7 +693,6 @@ def resolve_required_files(
     files["geometry_dir"] = geom_dir
     for key, name in (
         ("height", "height.tif"),
-        ("incidence", "local_incidence_angle.tif"),
         ("los_east", "los_east.tif"),
         ("los_north", "los_north.tif"),
     ):
@@ -746,6 +745,17 @@ def _mean_matching_tif(paths, shape: tuple[int, int], required: bool) -> np.ndar
     return None
 
 
+def los_vector_to_angles(east: np.ndarray, north: np.ndarray):
+    """MintPy incidence and azimuth angle (degree) of the unit vector from ground to satellite.
+
+    Azimuth is anti-clockwise from north. Incidence is from the ellipsoid normal, without terrain slope.
+    """
+    valid = (east != 0) | (north != 0)
+    incidence = np.where(valid, np.rad2deg(np.arcsin(np.clip(np.hypot(east, north), 0, 1))), np.nan)
+    azimuth = np.where(valid, np.rad2deg(np.arctan2(-east, north)), np.nan)
+    return incidence.astype(np.float32), azimuth.astype(np.float32)
+
+
 def load_quality_layers(
     dataset_dir: Path,
     dolphin_dir: Path,
@@ -766,10 +776,9 @@ def load_quality_layers(
     watermask = read_watermask(files["watermask"], shape)
     conncomp = _read_required_tif(files["conncomp"], shape)
     height = _read_required_tif(files["height"], shape)
-    incidence = _read_required_tif(files["incidence"], shape)
     los_east = _read_required_tif(files["los_east"], shape)
     los_north = _read_required_tif(files["los_north"], shape)
-    azimuth = np.rad2deg(np.arctan2(los_east, los_north)).astype(np.float32)
+    incidence, azimuth = los_vector_to_angles(los_east, los_north)
 
     shadow = None
     if files["shadow"] is not None:
@@ -1815,11 +1824,7 @@ def _opera_geometry_from_dir(geom_dir: Path | None, shape: tuple[int, int]):
             if src.count >= 3 and src.shape == shape:
                 east = src.read(1).astype(np.float32)
                 north = src.read(2).astype(np.float32)
-                up = src.read(3).astype(np.float32)
-                valid = (east != 0) | (north != 0)
-                # MintPy: from ground to satellite, anti-clockwise from north
-                azimuth = np.where(valid, np.rad2deg(np.arctan2(-east, north)), np.nan).astype(np.float32)
-                incidence = np.where(valid, np.rad2deg(np.arccos(np.clip(up, -1.0, 1.0))), np.nan).astype(np.float32)
+                incidence, azimuth = los_vector_to_angles(east, north)
     if sh is not None:
         shadow = same_shape(_read_geotiff(sh), shape)
     return height, incidence, azimuth, shadow
