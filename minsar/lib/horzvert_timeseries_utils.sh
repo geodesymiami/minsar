@@ -623,6 +623,31 @@ hv_save_qgis_he5() {
     save_qgis.py "$he5" -g "$geom"
 }
 
+# Print geo if save_qgis.py takes an estimated HV_SAVE_QGIS_MAX_SECONDS or less for all files together, else off.
+HV_SAVE_QGIS_MAX_SECONDS=60
+hv_save_qgis_auto_mode() {
+    python3 - "$HV_SAVE_QGIS_MAX_SECONDS" "$@" <<'PY'
+import sys
+
+import h5py
+import numpy as np
+
+max_seconds = float(sys.argv[1])
+seconds = 0
+for he5 in sys.argv[2:]:
+    with h5py.File(he5, "r") as f:
+        grid = f["HDFEOS/GRIDS/timeseries"]
+        num_dates = grid["observation/displacement"].shape[0]
+        num_points = np.count_nonzero(grid["quality/mask"][:])
+    # Fit to runs with 3e3 to 1.3e6 points and 12 to 297 dates (Stampede3 skx, Dec 2026)
+    seconds += 4 + 0.3e-6 * num_points * (num_dates + 20)
+
+mode = "geo" if seconds <= max_seconds else "off"
+print(f"GeoPackage export: estimated {seconds:.0f} s, limit {max_seconds:.0f} s: {'on' if mode == 'geo' else 'off'}", file=sys.stderr)
+print(mode)
+PY
+}
+
 hv_append_gpkg_for_he5() {
     local data_files="$1"
     local he5_path="$2"
@@ -1103,7 +1128,8 @@ hv_ingest_insarmaps_logged() {
 # Optional: HV_CACHE_HIT=0|1, HV_GEOCODE_ARGS, HV_PY_SUFFIX, HV_COMPUTE_PARALLEL=1|0,
 #           HV_INGEST_PARALLEL=0|1, HV_INGEST_INSARMAPS=1|0, HV_INGEST_LOS=1|0,
 #           HV_INGEST_WORKERS_OPTS (string), HV_GEOM_FILE_ARGS, HV_DATASET_OPT1, HV_DATASET_OPT2,
-#           HV_SAVE_QGIS=off|geo|all  (geo: vert/horz + geo asc/desc; all: + radar asc/desc),
+#           HV_SAVE_QGIS=off|auto|geo|all  (geo: vert/horz + geo asc/desc; all: + radar asc/desc;
+#           auto: geo or off, decided in the run file from the product size),
 #           HV_UPLOAD=0 (upload deferred to login node after job; do not set 1),
 #           HV_GEOCODE_LAT_STEP, HV_GEOCODE_LON_STEP, HV_FORCE=0|1,
 #           HV_DATASET_TOKEN (DS, filtDS, PS, or empty for MintPy)
@@ -1247,11 +1273,18 @@ hv_write_run_horzvert2timeseries() {
             echo "HORZ=\$(realpath \"\$HORZ\")"
         fi
 
+        if [[ "$save_qgis" == "auto" ]]; then
+            echo "SAVE_QGIS=\$(hv_save_qgis_auto_mode \"\$VERT\" \"\$HORZ\" ${q_abs_geo1} ${q_abs_geo2})"
+        else
+            echo "SAVE_QGIS=$(printf '%q' "$save_qgis")"
+        fi
         if [[ "$save_qgis" != "off" ]]; then
-            echo 'hv_save_qgis_he5 "$VERT"'
-            echo 'hv_save_qgis_he5 "$HORZ"'
-            echo "hv_save_qgis_he5 ${q_abs_geo1}"
-            echo "hv_save_qgis_he5 ${q_abs_geo2}"
+            echo 'if [[ "$SAVE_QGIS" != "off" ]]; then'
+            echo '  hv_save_qgis_he5 "$VERT"'
+            echo '  hv_save_qgis_he5 "$HORZ"'
+            echo "  hv_save_qgis_he5 ${q_abs_geo1}"
+            echo "  hv_save_qgis_he5 ${q_abs_geo2}"
+            echo 'fi'
             if [[ "$save_qgis" == "all" ]]; then
                 echo "hv_save_qgis_he5 ${q_abs_radar1}"
                 echo "hv_save_qgis_he5 ${q_abs_radar2}"
@@ -1287,7 +1320,7 @@ hv_write_run_horzvert2timeseries() {
         echo ""
         echo "hv_finish_horzvert_run ${q_abs_outdir} $(printf '%q' "$lat_step") $(printf '%q' "$lon_step") \\"
         echo "  ${q_abs_radar1} ${q_abs_radar2} \\"
-        echo "  $(printf '%q' "$ingest_insarmaps") $(printf '%q' "$ingest_los") $(printf '%q' "$save_qgis") \\"
+        echo "  $(printf '%q' "$ingest_insarmaps") $(printf '%q' "$ingest_los") \"\$SAVE_QGIS\" \\"
         echo "  $(printf '%q' "$do_upload") ${q_outdir}"
     } > "$run_file"
 

@@ -235,7 +235,8 @@ Options:
       --no-insarmaps                  Skip ingest_insarmaps.bash
       --no-parallel                   Run ref-point and geocode sequentially (lower memory)
       --ingest-parallel               Run ingest lines in parallel (& / wait)
-      --save-qgis, --save_qgis        Export GeoPackage for geo asc/desc + vert/horz (.he5); add to download_commands.txt (default)
+      --save-qgis, --save_qgis        Export GeoPackage for geo asc/desc + vert/horz (.he5); add to download_commands.txt
+                                      (default: only if the export takes an estimated 1 minute or less)
       --no-save-qgis                  No GeoPackage export
       --save-qgis-all, --save_qgis_all  Like --save-qgis plus radar asc/desc LOS .he5 (six products total)
       --queue NAME                    SLURM queue for .job (default: \$QUEUENAME)
@@ -586,7 +587,7 @@ validate_ref_lalo() {
         exit 1
     fi
 }
-[[ -z "$save_qgis_mode" ]] && save_qgis_mode="geo"
+[[ -z "$save_qgis_mode" ]] && save_qgis_mode="auto"
 
 # Without --ref-lalo: horzvert.refLalo of the [<project>Sen] section (else [<project>]) of the custom options file
 if [[ ${#ref_lalo[@]} -eq 0 && ${#positional[@]} -ge 1 ]]; then
@@ -890,7 +891,7 @@ HV_COMPUTE_PARALLEL="$compute_parallel_flag" \
 HV_INGEST_PARALLEL="$ingest_parallel_flag" \
 HV_INGEST_INSARMAPS="$ingest_insarmaps_flag" \
 HV_INGEST_LOS="$ingest_los_flag" \
-HV_SAVE_QGIS="${save_qgis_mode:-off}" \
+HV_SAVE_QGIS="$save_qgis_mode" \
 HV_UPLOAD="0" \
 HV_GEOCODE_LAT_STEP="$GEOCODE_LAT_STEP" \
 HV_GEOCODE_LON_STEP="$GEOCODE_LON_STEP" \
