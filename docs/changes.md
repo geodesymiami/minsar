@@ -4,9 +4,9 @@ Newest first. Rules for tags: [README_versioning.md](README_versioning.md). All 
 
 ## Unreleased
 
-`minsarApp.bash --sarvey` runs SARvey after MiaplPy (`--sarvey-subset` for part of the area); `--chunks` and the opposite-orbit leftovers are removed. NISAR MintPy runs correct the ionosphere with the GUNW phase screens, repair or exclude bad pairs and end with a lat/lon `.he5` for insarmaps. `horzvert_timeseries.bash` accepts DISP-S1 and NISAR dolphin products, and `run_minsar.bash` and `run_minsarIsce3.py` now work the same way.
+`minsarApp.bash --sarvey` runs SARvey after MiaplPy (`--sarvey-subset` for part of the area); `--chunks` and the opposite-orbit leftovers are removed. NISAR MintPy runs correct the ionosphere with the GUNW phase screens, repair or exclude bad pairs and end with a lat/lon `.he5` for insarmaps. `horzvert_timeseries.bash` accepts DISP-S1 and NISAR dolphin products, and `run_minsar.bash` and `run_minsarIsce3.py` now work the same way. The azimuth angle in dolphin `.he5` files of SAFE and NISAR data had the wrong sign, which flipped the horizontal of horzvert: rewrite these files with `dolphin2he5.py` and rerun horzvert.
 
-Main files: `minsar/bin/minsarApp.bash`, `minsar/bin/minsarIsce3App.bash`, `minsar/bin/run_minsar.bash`, `minsar/bin/horzvert_timeseries.bash`, `minsar/utils/nisar_iono_repair.py`, `minsar/scripts/mintpy_utm2he5.py`
+Main files: `minsar/bin/minsarApp.bash`, `minsar/bin/minsarIsce3App.bash`, `minsar/bin/run_minsar.bash`, `minsar/bin/horzvert_timeseries.bash`, `minsar/utils/nisar_iono_repair.py`, `minsar/scripts/mintpy_utm2he5.py`, `minsar/utils/dolphin_he5_utils.py`
 
 ## v0.20.0 (2026-12-21)
 
