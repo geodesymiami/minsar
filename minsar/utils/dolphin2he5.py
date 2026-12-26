@@ -149,7 +149,6 @@ def _print_dolphin_files(files: dict):
     print(f"Watermask:          {files['watermask']}")
     print(f"Conncomp:           {files['conncomp']}")
     print(f"Height:             {files['height']}")
-    print(f"Incidence:          {files['incidence']}")
     print(f"LOS east/north:     {files['los_east']}")
     print(f"                    {files['los_north']}")
     if files.get("shadow"):
