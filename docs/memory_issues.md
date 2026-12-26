@@ -156,6 +156,12 @@ A forked worker reserves the private memory of the parent. The nodes run with `v
 | same | 2333 x 4465 | 45, 44 | 8, skx-dev | 101 GB reserved | OK |
 | same, one process | 2333 x 4465 | 45, 44 | none, skx-dev | 7.0 GB resident | OK, 77 s |
 
+Walltime of the whole job `horzvert_timeseries.job` (one node, steps in sequence):
+
+| Dataset | Points | Dates | Elapsed | Result |
+|---|---|---|---|---|
+| MendocinoNFSouthVvfine A135, D143 (2026-12-25, 26) | 116-118 million per product | 28 (vert, horz) | 71-82 min to the start of the insarmaps ingest (horz/vert 12 min, 4 GeoPackages about 15-20 min each); vert ingest 47 min (table load 18, recolor store 6, its check 14); about 4.3 h expected for all 4 ingests | 7 x `TIMEOUT` at 2 h on skx-dev, in the vert ingest or at the start of the horz ingest. Each resubmission starts from scratch, with the walltime capped at 2 h because `switch_queue` is `no` |
+
 ## Out-of-memory signatures
 
 - Python `MemoryError`, or numpy `failed to map segment from shared object`: task exits 1.
