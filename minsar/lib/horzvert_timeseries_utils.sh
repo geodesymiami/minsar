@@ -1104,7 +1104,20 @@ hv_wait_pids() {
     return "$status"
 }
 
-# Run ingest_insarmaps.bash and append the same command line to scratch_log (SCRATCHDIR/log).
+# Print the ingest_insarmaps.bash commands in ./log newer than every file in HV_INGESTED_AFTER (run file,
+# input .he5): the ingests that this run completed before a timeout. Prints nothing if it is unset.
+hv_completed_ingests() {
+    local file stamp cutoff=""
+    [[ -v HV_INGESTED_AFTER && -f log ]] || return 0
+    for file in "${HV_INGESTED_AFTER[@]}"; do
+        stamp=$(date -r "$file" +%Y%m%d:%H-%M) || return 1
+        [[ "$stamp" > "$cutoff" ]] && cutoff="$stamp"
+    done
+    CUTOFF="$cutoff" awk '$2 == "*" && $3 == "ingest_insarmaps.bash" && $1 > ENVIRON["CUTOFF"] {sub(/^[^ ]+ \* /, ""); print}' log
+}
+
+# Run ingest_insarmaps.bash and, when it is completed, append the same command line to scratch_log (SCRATCHDIR/log).
+# Skips an ingest that hv_completed_ingests lists.
 # Usage: hv_ingest_insarmaps_logged SCRATCH_LOG [ingest_insarmaps.bash args...]
 # Call from product dir cwd so ingest writes insarmaps.log next to overlay.html.
 hv_ingest_insarmaps_logged() {
@@ -1115,11 +1128,15 @@ hv_ingest_insarmaps_logged() {
     for arg in "$@"; do
         log_cmd+=" $(printf '%q' "$arg")"
     done
+    if grep -qxF -- "ingest_insarmaps.bash $*" <<< "$(hv_completed_ingests)"; then
+        echo "Already ingested: $1"
+        return 0
+    fi
+    ingest_insarmaps.bash "$@" || return
     if [[ -n "$scratch_log" ]]; then
         mkdir -p "$(dirname "$scratch_log")"
         echo "$(date +%Y%m%d:%H-%M) * ${log_cmd}" >> "$scratch_log"
     fi
-    ingest_insarmaps.bash "$@"
 }
 
 # Write script-style run file run_horzvert2timeseries (may contain & / wait).
@@ -1160,7 +1177,7 @@ hv_write_run_horzvert2timeseries() {
     local geo1 geo2 r_radar1 r_radar2 r_geo1 r_geo2 r_outdir
     local q_radar1 q_radar2 q_geo1 q_geo2 q_outdir amp=""
     local utils_sh abs_outdir abs_radar1 abs_radar2 abs_geo1 abs_geo2 abs_scratch_log
-    local q_abs_outdir q_abs_radar1 q_abs_radar2 q_abs_geo1 q_abs_geo2 q_scratch_log
+    local q_abs_outdir q_abs_radar1 q_abs_radar2 q_abs_geo1 q_abs_geo2 q_scratch_log q_abs_run_file
 
     utils_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/horzvert_timeseries_utils.sh"
 
@@ -1196,6 +1213,7 @@ hv_write_run_horzvert2timeseries() {
         abs_scratch_log="$(realpath "$SCRATCHDIR" 2>/dev/null || echo "$SCRATCHDIR")/log"
     fi
     q_scratch_log=$(printf '%q' "$abs_scratch_log")
+    q_abs_run_file=$(printf '%q' "$(realpath "$run_file")")
 
     {
         echo '#!/usr/bin/env bash'
@@ -1294,10 +1312,12 @@ hv_write_run_horzvert2timeseries() {
 
         if [[ "$ingest_insarmaps" == "1" ]]; then
             # Cd into product dir so ingest writes insarmaps.log next to overlay.html.
-            # Drop only this dataset's previous URLs; keep the other dataset.
+            # Drop only this dataset's previous URLs; keep the other dataset. A restart keeps the URLs
+            # of the ingests it skips.
             # Also append command lines to SCRATCHDIR/log via hv_ingest_insarmaps_logged.
             echo "cd ${q_abs_outdir}"
-            echo "hv_prune_insarmaps_log insarmaps.log \"\$HV_DATASET_TOKEN\""
+            echo "HV_INGESTED_AFTER=(${q_abs_run_file} ${q_abs_radar1} ${q_abs_radar2})"
+            echo "[[ -n \"\$(hv_completed_ingests)\" ]] || hv_prune_insarmaps_log insarmaps.log \"\$HV_DATASET_TOKEN\""
             echo "hv_ingest_insarmaps_logged ${q_scratch_log} \"\$VERT\" ${workers_opts}${amp}"
             echo "hv_ingest_insarmaps_logged ${q_scratch_log} \"\$HORZ\" ${workers_opts}${amp}"
             if [[ "$ingest_los" == "1" ]]; then
@@ -1322,6 +1342,8 @@ hv_write_run_horzvert2timeseries() {
         echo "  ${q_abs_radar1} ${q_abs_radar2} \\"
         echo "  $(printf '%q' "$ingest_insarmaps") $(printf '%q' "$ingest_los") \"\$SAVE_QGIS\" \\"
         echo "  $(printf '%q' "$do_upload") ${q_outdir}"
+        # The run is complete: running the file again ingests everything
+        echo "touch ${q_abs_run_file}"
     } > "$run_file"
 
     chmod +x "$run_file"

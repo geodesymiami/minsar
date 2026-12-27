@@ -96,9 +96,10 @@ fi
 WORK_DIR="$PWD"
 LOG_FILE="$WORK_DIR/log"
 
-# Log the command line as early as possible (before parsing)
-echo "####################################" | tee -a "$LOG_FILE"
-echo "$(date +"%Y%m%d:%H-%M") * $SCRIPT_NAME $*" | tee -a "$LOG_FILE"
+# Logged when the ingest is completed: hv_completed_ingests reads it after a timeout
+COMMAND_LINE="$SCRIPT_NAME $*"
+echo "####################################"
+echo "$(date +"%Y%m%d:%H-%M") * $COMMAND_LINE"
 
 # Initialize option parsing variables (lowercase)
 debug_flag=0
@@ -1029,6 +1030,7 @@ for ingest_file in "${ingest_files[@]}"; do
         done
     fi
 done
+echo "$(date +"%Y%m%d:%H-%M") * $COMMAND_LINE" >> "$LOG_FILE"
 
 if [[ $submit_flag == 1 ]]; then
     ingest_print_insarmaps_urls "$DATA_DIR" "$WORK_DIR"
