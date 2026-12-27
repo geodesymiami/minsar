@@ -10,8 +10,8 @@
 #   Step 0b: Cache check (skip compute steps in run file when fresh)
 #   Write: <site>/<mintpy|miaplpy[_YYYYMM_YYYYMM][_DS|_filtDS|_PS]>/run_horzvert2timeseries
 #          and commands.bash (this invocation).
-#          (longer of the two input periods; ref & wait; geocode & wait;
-#          horzvert_timeseries.py; wait; ingest). Default stops here.
+#          (longer of the two input periods; geocode & wait; horzvert_timeseries.py; wait;
+#          ref and GeoPackage export; ingest). Default stops here.
 #   --submit: execute run file. Backend (auto|local|slurm) chooses how:
 #             local → bash run file; slurm → run_workflow.bash --jobfile.
 #             auto → slurm on HPC login, else local.
@@ -219,7 +219,9 @@ Options:
       --dataset TYPE                  .he5 type: PS, DS, filtDS, filt*DS, geo (default for miaplpy dirs: DS). Comma-separated runs each type.
       -g, --geom-file FILE1 FILE2     Geometry files for horzvert_timeseries.py
       --mask-thresh FLOAT             Coherence mask threshold (default: 0.55)
-      --ref-lalo LAT LON              Reference point; also LAT,LON or --ref-lalo=LAT,LON
+      --ref-lalo LAT LON              Reference point of horz/vert, the insarmaps overlay and the GeoPackages;
+                                      also LAT,LON or --ref-lalo=LAT,LON. The asc/desc .he5 are only
+                                      re-referenced for the GeoPackage export.
                                       (default: horzvert.refLalo of the [<project>Sen] section (else [<project>]) of \$CUSTOM_TEMPLATE_OPTIONS)
       --lat-step FLOAT                Latitude step for geocoding (default: 0.0008; lon from --ref-lalo) (0.0002 for 22.7 m azimuth resolution)
       --lalo-step LAT LON             Lat and lon step for geocoding (default: 0.0008 and lon from --ref-lalo)
@@ -231,9 +233,10 @@ Options:
       --period YYYYMMDD:YYYYMMDD      Date period
       --force                         Recompute even if cached horz/vert are up to date
       --clean                         Remove this dataset's cached *vert*/*horz*.he5 and .hvparams
-      --no-ingest-los                 Skip ingesting radar LOS .he5 files
+      --no-ingest-los                 Leave the asc/desc .he5 out of insarmaps.log
+                                      (default: use their insarmaps dataset, ingest only if there is none)
       --no-insarmaps                  Skip ingest_insarmaps.bash
-      --no-parallel                   Run ref-point and geocode sequentially (lower memory)
+      --no-parallel                   Run geocode sequentially (lower memory)
       --ingest-parallel               Run ingest lines in parallel (& / wait)
       --save-qgis, --save_qgis        Export GeoPackage for geo asc/desc + vert/horz (.he5); add to download_commands.txt
                                       (default: only if the export takes an estimated 1 minute or less)
@@ -812,7 +815,7 @@ if [[ $force_flag == "0" ]]; then
         if compgen -G "$ORIGINAL_DIR/$HORZVERT_DIR"/*vert*.he5 > /dev/null \
             && compgen -G "$ORIGINAL_DIR/$HORZVERT_DIR"/*horz*.he5 > /dev/null; then
             CACHE_HIT=1
-            echo "Cached horz/vert products are up to date; skipping re-reference, geocode, and compute in run file."
+            echo "Cached horz/vert products are up to date; skipping geocode and compute in run file."
         else
             echo "Python cache reported a hit, but no *vert*/*horz*.he5 under $HORZVERT_DIR; will recompute there."
         fi

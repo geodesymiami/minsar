@@ -103,7 +103,7 @@ def create_parser():
     parser.add_argument('--period', dest='period', type=str,
                         help='Period of the search (YYYYMMDD:YYYYMMDD)')
     parser.add_argument('--no-ingest-los', dest='no_ingest_los', action='store_true',
-                        help='Skip ingesting both input files (FILE1 and FILE2) with --ref-lalo (default: ingest-los is enabled)')
+                        help='Leave both input files out of insarmaps.log (default: ingest them only if they are not in insarmaps)')
     parser.add_argument('--no-insarmaps', dest='no_insarmaps', action='store_true',
                         help='Skip running ingest_insarmaps.bash (default: insarmaps ingestion is enabled)')
     parser.add_argument('--debug', dest='debug', action='store_true', help='Enable debug mode (set -x)')

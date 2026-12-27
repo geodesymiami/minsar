@@ -770,6 +770,24 @@ hv_assemble_insarmaps_log_from_inputs() {
     return 0
 }
 
+# Set refPointLat/refPointLon in the URLs of insarmaps.log to the reference point of the vert product. The overlay
+# takes it from there for all datasets; without it each is shown relative to its own reference point.
+# When HV_DATASET_TOKEN is set, only that dataset's URLs are changed.
+hv_set_insarmaps_reference_point() {
+    local log_file="$1" vert="$2"
+    local ref line tmp
+    [[ -f "$log_file" ]] || return 0
+    ref=$(python3 -c "import h5py, sys; a = h5py.File(sys.argv[1], 'r').attrs; print('&refPointLat=%.5f&refPointLon=%.5f' % (float(a['REF_LAT']), float(a['REF_LON'])))" "$vert") || return 1
+    tmp=$(mktemp)
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == *startDataset=* ]] && { [[ ! -v HV_DATASET_TOKEN ]] || hv_url_matches_dataset_token "$line" "$HV_DATASET_TOKEN"; }; then
+            line=$(sed -E 's/&refPointL(at|on)=[^&]*//g' <<< "$line")"$ref"
+        fi
+        printf '%s\n' "$line"
+    done < "$log_file" > "$tmp"
+    mv "$tmp" "$log_file"
+}
+
 # Write data_files.txt, InsarMaps HTML/urls, download commands; optionally upload.
 # Args: OUTDIR LAT_STEP LON_STEP RADAR1 RADAR2 INGEST_INSARMAPS INGEST_LOS SAVE_QGIS DO_UPLOAD HORZVERT_REL
 hv_finish_horzvert_run() {
@@ -866,6 +884,7 @@ hv_finish_horzvert_run() {
 
     if [[ "$ingest_insarmaps" == "1" ]]; then
         hv_normalize_insarmaps_coordinates "$outdir/insarmaps.log"
+        hv_set_insarmaps_reference_point "$outdir/insarmaps.log" "$vert" || return 1
         echo ""
         echo "##############################################"
         echo "Write InsarMaps HTML / urls"
@@ -875,6 +894,7 @@ hv_finish_horzvert_run() {
             cat "$outdir/urls.log"
         fi
     elif hv_assemble_insarmaps_log_from_inputs "$outdir" "$radar1" "$radar2"; then
+        hv_set_insarmaps_reference_point "$outdir/insarmaps.log" "$vert" || return 1
         echo ""
         echo "##############################################"
         echo "Write InsarMaps HTML / urls from existing asc/desc insarmaps.log"
@@ -1139,6 +1159,55 @@ hv_ingest_insarmaps_logged() {
     fi
 }
 
+# URL of an asc/desc .he5 that is already in insarmaps: from ./insarmaps.log or the insarmaps.log files
+# of its directory up to its project directory. Empty if there is none or the server does not have the dataset.
+hv_ingested_url_of_he5() {
+    local he5="$1"
+    local name dir url origin i
+    local -a logs=(insarmaps.log)
+    name=$(basename "$he5" .he5)
+    dir=$(dirname "$he5")
+    for i in 1 2 3; do
+        logs+=("$dir/insarmaps.log" "$dir/pic/insarmaps.log")
+        dir=$(dirname "$dir")
+    done
+    url=$(cat "${logs[@]}" 2>/dev/null | grep -E "startDataset=${name}(&|$)" | tail -1 || true)
+    [[ -n "$url" ]] || return 0
+    origin=$(grep -oE '^https?://[^/]+' <<< "$url") || return 0
+    curl -sf -m 30 -o /dev/null "$origin/recolor/$name" && echo "$url"
+    return 0
+}
+
+# Add the URL of an asc/desc .he5 to ./insarmaps.log, or ingest it if URL is empty.
+# Usage: hv_add_los_to_insarmaps URL SCRATCH_LOG HE5 [ingest_insarmaps.bash args...]
+hv_add_los_to_insarmaps() {
+    local url="$1" name
+    shift
+    if [[ -z "$url" ]]; then
+        hv_ingest_insarmaps_logged "$@"
+        return
+    fi
+    name=$(basename "$2" .he5)
+    echo "Already in insarmaps: $name"
+    grep -qE "startDataset=${name}(&|$)" insarmaps.log 2>/dev/null || echo "$url" >> insarmaps.log
+}
+
+# Reference the files of the GeoPackage export to one point.
+# Usage: hv_reference_for_qgis LAT LON VERT HORZ HE5...  (radar-coded files before their geocoded ones)
+hv_reference_for_qgis() {
+    local lat="$1" lon="$2" vert="$3" horz="$4" he5 previous=""
+    shift 4
+    for he5 in "$@"; do
+        [[ "$he5" == "$previous" ]] && continue
+        reference_point_hdfeos5.bash "$he5" --ref-lalo "$lat" "$lon" || return 1
+        previous="$he5"
+        # horz/vert do not depend on the reference point of the inputs: keep them newer, for the cache check
+        if [[ "$he5" -nt "$vert" || "$he5" -nt "$horz" ]]; then
+            touch "$vert" "$horz"
+        fi
+    done
+}
+
 # Write script-style run file run_horzvert2timeseries (may contain & / wait).
 # Paths under $SCRATCHDIR are written relative (cwd = $SCRATCHDIR when the run file runs).
 # Required: HV_RUN_FILE, HV_RADAR1, HV_RADAR2, HV_REF_LAT, HV_REF_LON, HV_OUTDIR
@@ -1226,22 +1295,6 @@ hv_write_run_horzvert2timeseries() {
         echo ""
 
         if [[ "$cache_hit" != "1" ]]; then
-            if [[ "$compute_parallel" == "1" ]]; then
-                echo "pids=()"
-                echo "reference_point_hdfeos5.bash ${q_radar1} --ref-lalo $(printf '%q' "$ref_lat") $(printf '%q' "$ref_lon") &"
-                echo "pids+=(\"\$!\")"
-                if [[ "$radar1" != "$radar2" ]]; then
-                    echo "reference_point_hdfeos5.bash ${q_radar2} --ref-lalo $(printf '%q' "$ref_lat") $(printf '%q' "$ref_lon") &"
-                    echo "pids+=(\"\$!\")"
-                fi
-                echo "hv_wait_pids \"\${pids[@]}\" || exit 1"
-            else
-                echo "reference_point_hdfeos5.bash ${q_radar1} --ref-lalo $(printf '%q' "$ref_lat") $(printf '%q' "$ref_lon")"
-                if [[ "$radar1" != "$radar2" ]]; then
-                    echo "reference_point_hdfeos5.bash ${q_radar2} --ref-lalo $(printf '%q' "$ref_lat") $(printf '%q' "$ref_lon")"
-                fi
-            fi
-            echo ""
             echo "need_geocode1=0"
             echo "need_geocode2=0"
             if [[ "$force" == "1" ]]; then
@@ -1297,7 +1350,10 @@ hv_write_run_horzvert2timeseries() {
             echo "SAVE_QGIS=$(printf '%q' "$save_qgis")"
         fi
         if [[ "$save_qgis" != "off" ]]; then
+            local q_ref_files="${q_abs_geo1} ${q_abs_geo2}"
+            [[ "$save_qgis" == "all" ]] && q_ref_files="${q_abs_radar1} ${q_abs_geo1} ${q_abs_radar2} ${q_abs_geo2}"
             echo 'if [[ "$SAVE_QGIS" != "off" ]]; then'
+            echo "  hv_reference_for_qgis $(printf '%q' "$ref_lat") $(printf '%q' "$ref_lon") \"\$VERT\" \"\$HORZ\" ${q_ref_files}"
             echo '  hv_save_qgis_he5 "$VERT"'
             echo '  hv_save_qgis_he5 "$HORZ"'
             echo "  hv_save_qgis_he5 ${q_abs_geo1}"
@@ -1316,20 +1372,24 @@ hv_write_run_horzvert2timeseries() {
             # of the ingests it skips.
             # Also append command lines to SCRATCHDIR/log via hv_ingest_insarmaps_logged.
             echo "cd ${q_abs_outdir}"
+            if [[ "$ingest_los" == "1" ]]; then
+                echo "LOS1_URL=\$(hv_ingested_url_of_he5 ${q_abs_radar1})"
+                echo "LOS2_URL=\$(hv_ingested_url_of_he5 ${q_abs_radar2})"
+            fi
             echo "HV_INGESTED_AFTER=(${q_abs_run_file} ${q_abs_radar1} ${q_abs_radar2})"
             echo "[[ -n \"\$(hv_completed_ingests)\" ]] || hv_prune_insarmaps_log insarmaps.log \"\$HV_DATASET_TOKEN\""
             echo "hv_ingest_insarmaps_logged ${q_scratch_log} \"\$VERT\" ${workers_opts}${amp}"
             echo "hv_ingest_insarmaps_logged ${q_scratch_log} \"\$HORZ\" ${workers_opts}${amp}"
             if [[ "$ingest_los" == "1" ]]; then
                 if [[ -n "$ds1" ]]; then
-                    echo "hv_ingest_insarmaps_logged ${q_scratch_log} ${q_abs_radar1} --dataset $(printf '%q' "$ds1") ${workers_opts}${amp}"
+                    echo "hv_add_los_to_insarmaps \"\$LOS1_URL\" ${q_scratch_log} ${q_abs_radar1} --dataset $(printf '%q' "$ds1") ${workers_opts}${amp}"
                 else
-                    echo "hv_ingest_insarmaps_logged ${q_scratch_log} ${q_abs_radar1} ${workers_opts}${amp}"
+                    echo "hv_add_los_to_insarmaps \"\$LOS1_URL\" ${q_scratch_log} ${q_abs_radar1} ${workers_opts}${amp}"
                 fi
                 if [[ -n "$ds2" ]]; then
-                    echo "hv_ingest_insarmaps_logged ${q_scratch_log} ${q_abs_radar2} --dataset $(printf '%q' "$ds2") ${workers_opts}${amp}"
+                    echo "hv_add_los_to_insarmaps \"\$LOS2_URL\" ${q_scratch_log} ${q_abs_radar2} --dataset $(printf '%q' "$ds2") ${workers_opts}${amp}"
                 else
-                    echo "hv_ingest_insarmaps_logged ${q_scratch_log} ${q_abs_radar2} ${workers_opts}${amp}"
+                    echo "hv_add_los_to_insarmaps \"\$LOS2_URL\" ${q_scratch_log} ${q_abs_radar2} ${workers_opts}${amp}"
                 fi
             fi
             if [[ "$ingest_parallel" == "1" ]]; then
