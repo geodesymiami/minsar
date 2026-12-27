@@ -4,9 +4,10 @@
 Resolves lat/lon from in-file geometry latitude/longitude when present.
 Y_FIRST/X_FIRST is a fallback (inexact on UTM-derived DISP grids). MintPy
 geo2radar + geometryRadar.h5 is the radar fallback. Subtracts the
-reference time series from the displacement cube in memory when the pixel
-changes. Default is in-place (same basename). Use --output to write a
-different path.
+reference time series from the displacement cube when the pixel changes.
+Chunks stored uncompressed are updated in place in the file by several
+threads, the others through h5py. Default is in-place (same basename).
+Use --output to write a different path.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 import h5py
 import numpy as np
@@ -26,7 +28,9 @@ OBS_GROUP = "HDFEOS/GRIDS/timeseries/observation"
 TS_GROUP = "HDFEOS/GRIDS/timeseries"
 LAT_PATH = "HDFEOS/GRIDS/timeseries/geometry/latitude"
 LON_PATH = "HDFEOS/GRIDS/timeseries/geometry/longitude"
-MAX_INMEMORY_BYTES = 4 * 1024**3
+NUM_THREADS = 8
+MAX_RUN_BYTES = 16 * 1024**2
+SEARCH_HALF_WIDTH = 100  # pixels
 
 DESCRIPTION = """\
 Change the spatial reference point of an HDFEOS5 timeseries in place (or to --output).
@@ -173,11 +177,36 @@ def _as_latlon_grids(lat, lon):
     return None, None
 
 
-def lalo_to_yx_he5_geometry(he5_path, lat, lon):
-    """Return (y, x) from in-file geometry lat/lon, or None if unusable."""
+def lalo_to_yx_local_search(lat_ds, lon_ds, lat, lon, start_yx):
+    """Nearest pixel from windows of a geocoded grid, moved until the nearest pixel is not on their edge.
+
+    None if a window has invalid coordinates or the search does not converge.
+    """
+    length, width = lat_ds.shape
+    y = min(max(start_yx[0], 0), length - 1)
+    x = min(max(start_yx[1], 0), width - 1)
+    for _ in range(100):
+        y0, y1 = max(y - SEARCH_HALF_WIDTH, 0), min(y + SEARCH_HALF_WIDTH + 1, length)
+        x0, x1 = max(x - SEARCH_HALF_WIDTH, 0), min(x + SEARCH_HALF_WIDTH + 1, width)
+        lat2d, lon2d = lat_ds[y0:y1, x0:x1], lon_ds[y0:y1, x0:x1]
+        if not (np.isfinite(lat2d).all() and np.isfinite(lon2d).all()):
+            return None
+        dy, dx = lalo_to_yx_from_arrays(lat2d, lon2d, lat, lon)
+        y, x = y0 + dy, x0 + dx
+        if (y > y0 or y0 == 0) and (y < y1 - 1 or y1 == length) and (x > x0 or x0 == 0) and (x < x1 - 1 or x1 == width):
+            return y, x
+    return None
+
+
+def lalo_to_yx_he5_geometry(he5_path, lat, lon, start_yx=None):
+    """Return (y, x) from in-file geometry lat/lon, or None if unusable. start_yx: estimate for a geocoded grid."""
     with h5py.File(he5_path, "r") as f:
         if LAT_PATH not in f or LON_PATH not in f:
             return None
+        if start_yx is not None and f[LAT_PATH].ndim == 2 and f[LAT_PATH].shape == f[LON_PATH].shape:
+            yx = lalo_to_yx_local_search(f[LAT_PATH], f[LON_PATH], lat, lon, start_yx)
+            if yx is not None:
+                return yx
         lat2d, lon2d = _as_latlon_grids(f[LAT_PATH][()], f[LON_PATH][()])
     if lat2d is None:
         return None
@@ -254,7 +283,13 @@ def resolve_ref_yx(he5_path, lat, lon, lookup=None):
     """
     meta = read_he5_metadata(he5_path)
     geo = is_geo_coords(meta)
-    yx = lalo_to_yx_he5_geometry(he5_path, lat, lon)
+    start_yx = None
+    if geo:
+        start_yx = (
+            int(np.rint((lat - float(meta["Y_FIRST"])) / float(meta["Y_STEP"]))),
+            int(np.rint((lon - float(meta["X_FIRST"])) / float(meta["X_STEP"]))),
+        )
+    yx = lalo_to_yx_he5_geometry(he5_path, lat, lon, start_yx)
     if yx is not None:
         _log("Resolving reference pixel from in-file latitude/longitude ...")
         return yx[0], yx[1], meta, "GEO" if geo else "RADAR"
@@ -316,38 +351,87 @@ def _check_ref_series(ref, ref_y, ref_x):
         )
 
 
-def update_displacement(ds, ref_y, ref_x):
-    """Subtract displacement at (ref_y, ref_x) from every date.
+def _split_chunks(ds):
+    """Return ([(byte offset, chunk offset), ...] stored uncompressed, [chunk offset, ...] of all other chunks)."""
+    raw = []
+    if ds.dtype.isnative and ds.file.userblock_size == 0:
+        num_filters = ds.id.get_create_plist().get_nfilters()
+        no_filter_mask = (1 << num_filters) - 1  # HDF5 skips LZF for a chunk that does not get smaller
 
-    Loads the cube when it fits in MAX_INMEMORY_BYTES; otherwise writes
-    chunk-aligned date blocks so LZF chunks are rewritten once.
-    """
-    n_dates, length, width = ds.shape[0], ds.shape[1], ds.shape[2]
-    nbytes = int(n_dates) * int(length) * int(width) * ds.dtype.itemsize
-    if nbytes <= MAX_INMEMORY_BYTES:
-        _log(
-            f"Updating displacement in memory "
-            f"({n_dates} dates, {length}x{width}, {nbytes / 1e6:.1f} MB) ..."
-        )
-        data = ds[()]
-        ref = np.asarray(data[:, ref_y, ref_x])
+        def add(info):
+            if info.filter_mask & no_filter_mask == no_filter_mask:
+                raw.append((info.byte_offset, info.chunk_offset))
+
+        ds.id.chunk_iter(add)
+    raw.sort()
+    raw_offsets = {offset for _, offset in raw}
+    grid = np.ndindex(*(-(-n // c) for n, c in zip(ds.shape, ds.chunks)))
+    offsets = (tuple(i * c for i, c in zip(index, ds.chunks)) for index in grid)
+    return raw, [offset for offset in offsets if offset not in raw_offsets]
+
+
+def _subtract_from_raw_chunks(path, raw, chunks, dtype, ref):
+    """Subtract ref (one value per date) from chunks stored uncompressed, directly in the file, which must be closed."""
+    chunk_bytes = int(np.prod(chunks)) * dtype.itemsize
+    runs = []  # neighbors in the file are read and written together
+    for byte_offset, offset in raw:
+        if runs and byte_offset == runs[-1][0] + len(runs[-1][1]) * chunk_bytes and (len(runs[-1][1]) + 1) * chunk_bytes <= MAX_RUN_BYTES:
+            runs[-1][1].append(offset[0])
+        else:
+            runs.append((byte_offset, [offset[0]]))
+    # Edge chunks are stored in full size, beyond the last date too
+    ref = np.concatenate([ref, np.zeros(chunks[0], dtype)])
+
+    fd = os.open(path, os.O_RDWR)
+
+    def subtract(run):
+        start, dates = run
+        buffer = memoryview(bytearray(len(dates) * chunk_bytes))
+        done = 0
+        while done < len(buffer):
+            n = os.preadv(fd, [buffer[done:]], start + done)
+            if n == 0:
+                raise OSError(f"Unexpected end of file: {path}")
+            done += n
+        data = np.frombuffer(buffer, dtype).reshape(len(dates), *chunks)
+        data -= np.stack([ref[i : i + chunks[0]] for i in dates])[:, :, None, None]
+        done = 0
+        while done < len(buffer):
+            done += os.pwrite(fd, buffer[done:], start + done)
+
+    try:
+        with ThreadPoolExecutor(NUM_THREADS) as pool:
+            for _ in pool.map(subtract, runs):
+                pass
+    finally:
+        os.close(fd)
+
+
+def update_displacement(he5_path, ref_y, ref_x):
+    """Subtract displacement at (ref_y, ref_x) from every date."""
+    with h5py.File(he5_path, "r") as f:
+        ds = f[DISP_PATH]
+        shape, chunks, dtype = ds.shape, ds.chunks, ds.dtype
+        ref = np.asarray(ds[:, ref_y, ref_x])
         _check_ref_series(ref, ref_y, ref_x)
-        data -= ref[:, None, None]
-        ds[()] = data
-        return
+        if chunks:
+            raw, others = _split_chunks(ds)
+        else:
+            chunks = (1, *shape[1:])
+            raw, others = [], [(i, 0, 0) for i in range(shape[0])]
 
-    chunk0 = ds.chunks[0] if ds.chunks else 1
     _log(
-        f"Updating displacement in {chunk0}-date blocks "
-        f"({n_dates} dates, {length}x{width}) ..."
+        f"Updating displacement ({shape[0]} dates, {shape[1]}x{shape[2]}, "
+        f"{len(raw)} uncompressed chunks, {len(others)} other) ..."
     )
-    ref = np.asarray(ds[:, ref_y, ref_x])
-    _check_ref_series(ref, ref_y, ref_x)
-    for i0 in range(0, n_dates, chunk0):
-        i1 = min(i0 + chunk0, n_dates)
-        slab = np.asarray(ds[i0:i1, :, :])
-        slab = slab - ref[i0:i1, None, None]
-        ds[i0:i1, :, :] = slab
+    if raw:
+        _subtract_from_raw_chunks(he5_path, raw, chunks, dtype, ref)
+    if others:
+        with h5py.File(he5_path, "r+") as f:
+            ds = f[DISP_PATH]
+            for offset in others:
+                block = tuple(slice(o, min(o + c, n)) for o, c, n in zip(offset, chunks, shape))
+                ds[block] = ds[block] - ref[block[0], None, None]
 
 
 def reference_point_hdfeos5(he5_path, lat, lon, outfile=None, lookup=None, force=False):
@@ -383,8 +467,8 @@ def reference_point_hdfeos5(he5_path, lat, lon, outfile=None, lookup=None, force
     else:
         work_path = he5_path
 
+    update_displacement(work_path, ref_y, ref_x)
     with h5py.File(work_path, "r+") as f:
-        update_displacement(f[DISP_PATH], ref_y, ref_x)
         _apply_ref_attrs(f, ref_y, ref_x, lat, lon)
 
     _log(f"Updated reference point in: {work_path}")
