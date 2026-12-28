@@ -727,6 +727,7 @@ minsar_single_node_run_workflow() {
         shown="$1 ${shown_template/#${SAMPLESDIR:-\/nonexistent}/\$SAMPLESDIR} ${*:3}"
     fi
     printf '%s\n%s * %s\n' "#############################################################################################" "$(date +"%Y%m%d:%H-%M")" "$shown" >> "$project_dir/log"
+    trap '' HUP     # keeps waiting, and resubmits after a timeout, when the login session ends
     run_workflow.bash --jobfile "$project_dir/${submit[1]}.job"
 }
 

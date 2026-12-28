@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -60,7 +61,10 @@ def with_job_options(tokens: list[str], queue: str) -> list[str]:
 
 
 def report(text: str) -> None:
-    print(f"{time.strftime('%Y%m%d:%H-%M')} {text}", flush=True)
+    try:
+        print(f"{time.strftime('%Y%m%d:%H-%M')} {text}", flush=True)
+    except OSError:     # terminal is gone
+        pass
 
 
 def run_command(number: int, tokens: list[str], log_file: Path, delay: int) -> int:
@@ -97,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
 
     log_dir = args.file.resolve().parent / f"{args.file.stem}_logs"
     log_dir.mkdir(exist_ok=True)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)     # also for the commands: they resubmit after a timeout
     with ThreadPoolExecutor(max_jobs) as pool:
         runs = [pool.submit(run_command, number, tokens, log_dir / f"{number:02d}.log", START_INTERVAL * index if index < max_jobs else 0)
                 for index, (number, tokens) in enumerate(commands)]
