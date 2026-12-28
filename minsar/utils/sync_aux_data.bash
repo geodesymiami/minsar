@@ -10,9 +10,11 @@ usage: $SCRIPT_NAME [-h] [--restore] [--max-age DAYS] [--dry-run] DIR [DIR ...]
 Sync dirs (aux data, code, templates; paths relative to \$SCRATCHDIR) between
 \$SCRATCHDIR (working copies) and \$WORKDIR (permanent archive), to survive scratch
 purges. Archive copies new and changed files; restore copies only files missing on
-\$SCRATCHDIR. Never deletes. With --max-age, a dir is skipped if it was synced in
+\$SCRATCHDIR. With --max-age, a dir is skipped if it was synced in
 that direction less than DAYS ago (marker .last_archive in the \$WORKDIR dir,
-.last_restore in the \$SCRATCHDIR dir). Does nothing when \$WORKDIR is \$SCRATCHDIR
+.last_restore in the \$SCRATCHDIR dir). The backup of another MinSAR installation
+(a different git clone at the same path) is not restored, and the next archive
+replaces it (deletes its files). Does nothing when \$WORKDIR is \$SCRATCHDIR
 or inside it.
 
 options:
@@ -98,6 +100,14 @@ else
 fi
 [[ $dry_run_flag == "1" ]] && rsync_opts+=(-n -v)
 
+# True when both are MinSAR clones without a common reflog entry; a purged or empty reflog does not count as different
+other_installation() {
+    local log_a="$1/.git/logs/HEAD" log_b="$2/.git/logs/HEAD"
+    [[ -f "$1/minsar/bin/minsarApp.bash" || -f "$2/minsar/bin/minsarApp.bash" ]] || return 1
+    [[ -s "$log_a" && -s "$log_b" ]] || return 1
+    ! grep -Fxq -f "$log_a" "$log_b"
+}
+
 status=0
 for dir in "${POSITIONAL[@]}"; do
     src="$src_root/$dir"
@@ -108,7 +118,21 @@ for dir in "${POSITIONAL[@]}"; do
         echo "Source directory does not exist: $src"
         continue
     fi
-    if [[ -n "$max_age_days" && -f "$marker" && -n $(find "$marker" -mmin -$((max_age_days * 1440)) 2>/dev/null) ]]; then
+    dir_opts=("${rsync_opts[@]}")
+    replace_flag=0
+    if other_installation "$src" "$dst"; then
+        if [[ $restore_flag == "1" ]]; then
+            echo "$dir: not restored, backup is from another installation: $src"
+            continue
+        fi
+        replace_flag=1
+        # deleting first: an interrupted replacement still has the old reflog and is repeated
+        dir_opts=()
+        for opt in "${rsync_opts[@]}"; do [[ "$opt" == "--update" ]] || dir_opts+=("$opt"); done
+        dir_opts+=(--delete-before)
+        echo "$dir: replacing the backup of another installation: $dst"
+    fi
+    if [[ $replace_flag == "0" && -n "$max_age_days" && -f "$marker" && -n $(find "$marker" -mmin -$((max_age_days * 1440)) 2>/dev/null) ]]; then
         echo "$dir: synced less than $max_age_days days ago ($marker)"
         continue
     fi
@@ -122,8 +146,8 @@ for dir in "${POSITIONAL[@]}"; do
         continue
     fi
 
-    echo "$(date '+%Y-%m-%d %H:%M:%S') rsync ${rsync_opts[*]} $src/ $dst/"
-    if rsync "${rsync_opts[@]}" "$src/" "$dst/"; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S') rsync ${dir_opts[*]} $src/ $dst/"
+    if rsync "${dir_opts[@]}" "$src/" "$dst/"; then
         [[ $dry_run_flag == "1" ]] || touch "$marker"
     else
         echo "Error: rsync failed for $dir"
