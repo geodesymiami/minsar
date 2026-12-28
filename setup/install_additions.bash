@@ -47,8 +47,7 @@ done
 if [[ -x tools/snaphu-v2.0.7/bin/snaphu ]]; then
     echo "skip SNAPHU build (exists)"
 else
-    wget --no-check-certificate https://web.stanford.edu/group/radar/softwareandlinks/sw/snaphu/snaphu-v2.0.7.tar.gz -P tools
-    tar -xvf tools/snaphu-v2.0.7.tar.gz -C tools
+    tar -xf "$MINSAR_HOME/additions/snaphu/snaphu-v2.0.7.tar.gz" -C tools
     perl -pi -e 's/\/usr\/local/\$(PWD)\/snaphu-v2.0.7/g' tools/snaphu-v2.0.7/src/Makefile
     [[ "$(uname)" == "Linux" ]] && perl -pi -e 's/-arch\s+\S+\s+//g' tools/snaphu-v2.0.7/src/Makefile
     make -C tools/snaphu-v2.0.7/src
