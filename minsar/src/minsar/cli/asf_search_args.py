@@ -6,6 +6,8 @@ import shapely.wkt
 import asf_search as asf
 from asf_search.constants import INTERNAL
 import datetime
+import csv
+import sys
 import argparse
 import os
 import re
@@ -67,7 +69,7 @@ def create_parser(iargs=None, namespace=None):
     parser.add_argument('--platform', nargs='?', default='S1', metavar='SENTINEL1, ALOS2, NISAR', help='Platform to search')
     parser.add_argument('--parallel', type=int, default=6, help='Number of parallel downloads (Default: 6)')
     parser.add_argument('--parallel-unpack', type=int, default=8, metavar='N', help='Number of --post-download-cmd run at once (Default: 8)')
-    parser.add_argument('--print', dest='print', action='store_true', help='Print the whole search results')
+    parser.add_argument('--print', dest='print', action='store_true', help='Print selected granules as CSV (one per line). Without --download, progress goes to stderr.')
     parser.add_argument('--download', action='store_true', help='Download the data')
     parser.add_argument('--dir', metavar='FOLDER', help='Specify path to download the data, if not specified, the data will be downloaded in SCRATCHDIR directory')
     parser.add_argument('--post-download-cmd', metavar='CMD', default=None,
@@ -341,11 +343,26 @@ def _write_vertex_files(inps):
             f.write(url + '\n')
 
 
+def _print_granules(products):
+    """Print a stable header and one CSV row per selected ASF granule."""
+    if not products:
+        return
+    fields = list(dict.fromkeys(
+        key for product in products for key in product.properties
+        if key not in ('centerLat', 'centerLon')
+    ))
+    writer = csv.writer(sys.stdout, lineterminator='\n')
+    writer.writerow(fields)
+    for product in products:
+        writer.writerow(' '.join(str(product.properties.get(key, '')).splitlines()) for key in fields)
+
+
 def main(iargs=None, namespace=None):
     """Main function to execute the search and download."""
     inps = create_parser(iargs, namespace)
 
-    print("Searching for data...\n")
+    progress = sys.stdout if inps.download else sys.stderr
+    print("Searching for data...\n", file=progress)
 
     results = asf.search(
         platform=inps.platform,
@@ -362,31 +379,29 @@ def main(iargs=None, namespace=None):
     )
 
     result_list, excluded_count = _filter_results_by_exclude_season(results, inps.exclude_season_bounds)
-    print(f"Found {len(results)} results.")
+    print(f"Found {len(results)} results.", file=progress)
     if inps.exclude_season_bounds:
-        print(f"After --exclude-season={inps.exclude_season}: {len(result_list)} results (excluded {excluded_count}).")
+        print(f"After --exclude-season={inps.exclude_season}: {len(result_list)} results (excluded {excluded_count}).", file=progress)
     result_list, duplicate_count = _dedupe_products_by_file_id(result_list)
     if duplicate_count:
-        print(f"After removing duplicate file ids: {len(result_list)} results (removed {duplicate_count}).")
+        print(f"After removing duplicate file ids: {len(result_list)} results (removed {duplicate_count}).", file=progress)
     if inps.processing_level in (asf.PRODUCT_TYPE.GUNW, asf.PRODUCT_TYPE.GSLC):
         result_list = _keep_one_nisar_version(result_list)
-        print(f"After keeping one version per date or date pair: {len(result_list)} results.")
+        print(f"After keeping one version per date or date pair: {len(result_list)} results.", file=progress)
     if inps.frame is not None:
         result_list = _filter_results_by_frame(result_list, inps.frame)
-        print(f"After --frame={','.join(map(str, inps.frame))}: {len(result_list)} results.")
+        print(f"After --frame={','.join(map(str, inps.frame))}: {len(result_list)} results.", file=progress)
     if inps.first_covering_frame and inps.intersectsWith:
         frames = sorted({f for f in map(_frame_number, result_list) if f is not None})
         result_list, chosen = _select_first_covering_frame(result_list, inps.intersectsWith)
         if chosen is None:
-            print(f"No single frame covers the AOI; keeping all frames {frames}.")
+            print(f"No single frame covers the AOI; keeping all frames {frames}.", file=progress)
         else:
-            print(f"Frames {frames} found; keeping frame {chosen}, the first that covers the AOI: {len(result_list)} results.")
-    if inps.print and len(result_list) > 0:
-            print(', '.join(k for k in result_list[0].properties.keys() if k not in ['centerLat', 'centerLon']))
+            print(f"Frames {frames} found; keeping frame {chosen}, the first that covers the AOI: {len(result_list)} results.", file=progress)
 
     ######### Check full coverage if requested #########
     if inps.fullcover:
-        print(f"Checking full coverage of the search area for {len(result_list)} results...")
+        print(f"Checking full coverage of the search area for {len(result_list)} results...", file=progress)
         region = parse_polygon(inps.intersectsWith)
         bbox = box(region[0], region[2], region[1], region[3])
         kept = []
@@ -397,9 +412,8 @@ def main(iargs=None, namespace=None):
                 kept.append(r)
         result_list = kept
 
-    for r in result_list:
-        if inps.print:
-            print(', '.join(str(v) for k, v in r.properties.items() if k not in ['centerLat', 'centerLon']))
+    if inps.print:
+        _print_granules(result_list)
 
     if inps.download == True:
         print(f"Downloading {len(result_list)} results...")
@@ -436,7 +450,7 @@ def main(iargs=None, namespace=None):
         print("Done")
         return result_list
 
-    print("Done.")
+    print("Done.", file=progress)
     return results
 
 
