@@ -1610,7 +1610,7 @@ def create_parser() -> argparse.ArgumentParser:
                         help='Print parseable key=value lines for the best orbit. Requires --flight-dir and exactly one --platform (e.g. S1). '
                              'Sentinel-1: most full-AOI dates, then edge margin, then incidence. '
                              'Prints asc_nimages and desc_nimages. Sentinel-1 also prints asc_nbursts and desc_nbursts, ALOS-2 asc_frame and desc_frame. '
-                             'NISAR/ALOS-2: max incidence. '
+                             'NISAR: largest AOI coverage, then most images, then incidence. ALOS-2: max incidence. '
                              'Bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_nimages, $asc_nbursts.')
     return parser
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for get_sar_coverage.py --select orbit ranking (Sentinel-1)."""
+"""Unit tests for get_sar_coverage.py --select orbit ranking (Sentinel-1 and NISAR)."""
 import importlib.util
 import sys
 import types
@@ -155,13 +155,13 @@ class TestS1SelectSort(unittest.TestCase):
         best = gsc._best_orbit_for_direction(orbits, 'Ascending', 'Sentinel-1', metrics)
         self.assertEqual(best['orbit'], 2)
 
-    def test_nisar_unchanged_max_incidence(self):
-        """Non-S1 platforms ignore s1_metrics and use max incidence."""
+    def test_nisar_prefers_aoi_coverage(self):
+        """A track grazing the AOI loses even with more images and higher incidence."""
         orbits = [
-            {'orbit': 100, 'inc': 30.0, 'subswath': '-', 'count': 10},
-            {'orbit': 200, 'inc': 35.0, 'subswath': '-', 'count': 5},
+            {'orbit': 100, 'inc': 35.0, 'subswath': '-', 'count': 10, 'aoi_cover': 0.05},
+            {'orbit': 200, 'inc': 30.0, 'subswath': '-', 'count': 5, 'aoi_cover': 1.0},
         ]
-        fake_metrics = {(100, 'Ascending'): {'n_acquisitions_removed': 999, 'n_intersecting_dates': 1000, 'min_dist_m': 0.0}}
+        fake_metrics = {(200, 'Ascending'): {'n_acquisitions_removed': 999, 'n_intersecting_dates': 1000, 'min_dist_m': 0.0}}
         best = gsc._best_orbit_for_direction(orbits, 'Ascending', 'NISAR', fake_metrics)
         self.assertEqual(best['orbit'], 200)
 
