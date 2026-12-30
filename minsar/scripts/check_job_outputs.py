@@ -3,6 +3,7 @@
 # Authors: Sara Mirzaee, Falk Amelung
 #######################
 import argparse
+import re
 import os
 from minsar.job_submission import check_words_in_file
 import minsar.utils.process_utilities as putils
@@ -24,6 +25,17 @@ ARGPARSE_ERROR_STRINGS = [
 ESD_PAIRS_MISREG_PHRASE = "No points left for reliable ESD estimate"
 USER_ERROR_ESD_PAIRS_MISREG = (
     "No points left for reliable ESD estimate (NESD coregistration)."
+)
+
+AZIMUTH_LIST_SIZE = re.compile(
+    r'File "[^"\n]*estimateAzimuthMisreg\.py", line \d+, in main\s+'
+    r"if val\.size\s*==\s*0\s*:\s+"
+    r"AttributeError: 'list' object has no attribute 'size'"
+)
+USER_ERROR_AZIMUTH_OVERLAP = (
+    "estimateAzimuthMisreg.py failed at val.size. Check the paired .o file for "
+    "skipped burst overlaps and verify that the MinSAR ISCE2 patch is installed. "
+    "If there is no overlap, consider --geometry or wider burst coverage."
 )
 
 
@@ -69,21 +81,27 @@ def date_from_job_output_basename(path):
 
 def record_pairs_misreg_esd_errors(job_name, error_files, matched_error_strings, esd_diagnosed_e_files):
     """
-    Sentinel-1 pairs misreg (*.e): ESD exhaustion — print USER ERROR once per job scan;
+    Report each distinct Sentinel-1 pairs_misreg diagnostic once per job scan;
     add matching *.e paths to esd_diagnosed_e_files so generic 'Traceback' is not duplicated.
     """
     if PAIRS_MISREG_JOB_MARKER not in job_name:
         return
-    printed = False
+    printed = set()
     for ef in error_files:
-        if check_words_in_file(ef, ESD_PAIRS_MISREG_PHRASE):
+        text = Path(ef).read_text(errors="replace")
+        if ESD_PAIRS_MISREG_PHRASE in text:
+            message = USER_ERROR_ESD_PAIRS_MISREG
+        elif AZIMUTH_LIST_SIZE.search(text):
+            message = USER_ERROR_AZIMUTH_OVERLAP
+        else:
+            continue
+        # Keep the generic error when another traceback shares this log.
+        if text.count("Traceback (most recent call last)") <= 1:
             esd_diagnosed_e_files.add(job_output_canonical_path(ef))
-            if not printed:
-                print(USER_ERROR_ESD_PAIRS_MISREG)
-                printed = True
-            matched_error_strings.append(
-                USER_ERROR_ESD_PAIRS_MISREG + " (" + os.path.basename(ef) + ")\n"
-            )
+        if message not in printed:
+            print(message)
+            printed.add(message)
+        matched_error_strings.append(message + " (" + os.path.basename(ef) + ")\n")
 
 
 def cmd_line_parser(iargs=None):
