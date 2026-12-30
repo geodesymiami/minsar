@@ -161,6 +161,8 @@ def build_commands(params):
     plot_data_cmd_parts.extend([
         "--resolution", "01s",
         "--contour", "3",
+        # PlotData takes two lat:lon corners, unlike viewPS's lat and lon ranges.
+        f"--subset={min_lat:.3f}:{min_lon:.3f},{max_lat:.3f}:{max_lon:.3f}",
         "--lalo", f"{fmt.format(params['point_lat'])}", f"{fmt.format(params['point_lon'])}",
     ])
     if ref_lat is not None and ref_lon is not None:
