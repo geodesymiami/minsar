@@ -30,6 +30,7 @@ USER_ERROR_ESD_PAIRS_MISREG = (
 AZIMUTH_LIST_SIZE = re.compile(
     r'File "[^"\n]*estimateAzimuthMisreg\.py", line \d+, in main\s+'
     r"if val\.size\s*==\s*0\s*:\s+"
+    r"(?:[~^]+\s+)?"
     r"AttributeError: 'list' object has no attribute 'size'"
 )
 USER_ERROR_AZIMUTH_OVERLAP = (
@@ -89,19 +90,19 @@ def record_pairs_misreg_esd_errors(job_name, error_files, matched_error_strings,
     printed = set()
     for ef in error_files:
         text = Path(ef).read_text(errors="replace")
+        messages = []
         if ESD_PAIRS_MISREG_PHRASE in text:
-            message = USER_ERROR_ESD_PAIRS_MISREG
-        elif AZIMUTH_LIST_SIZE.search(text):
-            message = USER_ERROR_AZIMUTH_OVERLAP
-        else:
-            continue
+            messages.append(USER_ERROR_ESD_PAIRS_MISREG)
+        if AZIMUTH_LIST_SIZE.search(text):
+            messages.append(USER_ERROR_AZIMUTH_OVERLAP)
         # Keep the generic error when another traceback shares this log.
-        if text.count("Traceback (most recent call last)") <= 1:
+        if messages and text.count("Traceback (most recent call last)") <= 1:
             esd_diagnosed_e_files.add(job_output_canonical_path(ef))
-        if message not in printed:
-            print(message)
-            printed.add(message)
-        matched_error_strings.append(message + " (" + os.path.basename(ef) + ")\n")
+        for message in messages:
+            if message not in printed:
+                print(message)
+                printed.add(message)
+            matched_error_strings.append(message + " (" + os.path.basename(ef) + ")\n")
 
 
 def cmd_line_parser(iargs=None):
