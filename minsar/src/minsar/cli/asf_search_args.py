@@ -343,6 +343,17 @@ def _write_vertex_files(inps):
             f.write(url + '\n')
 
 
+def _csv_cell(value):
+    """Keep one line per product and treat formula-like text as text."""
+    text = ' '.join(str(value).splitlines())
+    if text.lstrip().startswith(('=', '+', '-', '@')):
+        try:
+            float(text)
+        except ValueError:
+            return "'" + text
+    return text
+
+
 def _print_granules(products):
     """Print a stable header and one CSV row per selected ASF granule."""
     if not products:
@@ -351,10 +362,13 @@ def _print_granules(products):
         key for product in products for key in product.properties
         if key not in ('centerLat', 'centerLon')
     ))
+    # burst_download.bash uses the leading date and the file ID for filtering.
+    if 'stopTime' in fields and 'fileID' in fields:
+        fields = ['stopTime', 'fileID'] + [f for f in fields if f not in ('stopTime', 'fileID')]
     writer = csv.writer(sys.stdout, lineterminator='\n')
-    writer.writerow(fields)
+    writer.writerow(_csv_cell(key) for key in fields)
     for product in products:
-        writer.writerow(' '.join(str(product.properties.get(key, '')).splitlines()) for key in fields)
+        writer.writerow(_csv_cell(product.properties.get(key, '')) for key in fields)
 
 
 def main(iargs=None, namespace=None):
