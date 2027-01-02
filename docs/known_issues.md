@@ -24,6 +24,15 @@ Currently you need to add the scenes into `topsStack.excludeDates`.  We plan to 
 For **`run_*_pairs_misreg*`** jobs, if `*.e` contains **`No points left for reliable ESD estimate`**, `check_job_outputs.py` reports it and `minsarApp.bash` reruns a new Sentinel-1 stack with `topsStack.coregistration = geometry` (written into the template). The switch and the failed pairs are recorded in `coregistration_switch.log` and shown in the final summary. A stack update or a run with `--isce-stop` exits with the error.
 
 
+If `estimateAzimuthMisreg.py` fails at `if val.size == 0` with
+`AttributeError: 'list' object has no attribute 'size'`, inspect the matching
+`.o` file for skipped overlap interferograms. Check that the active ISCE2
+installation uses MinSAR's `additions/isce2/contrib/stack/topsStack/estimateAzimuthMisreg.py`.
+A single burst provides no adjacent burst overlap for ESD. If confirmed, use
+`--geometry` or widen burst coverage when downloading. This diagnostic alone
+does not trigger the automatic geometry switch.
+
+
 * Other potential errors for which excpetions are raised
 ```
                    'Segmentation fault',
