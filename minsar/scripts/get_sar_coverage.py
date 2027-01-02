@@ -70,7 +70,7 @@ Examples:
   get_sar_coverage.py -23.393:-23.097,-68.356:-68.175 --platform S1   # negative lat (or use -- before AOI)
   get_sar_coverage.py 36.322:36.502,25.306:25.502 --platform S1 --flight-dir asc --start-date 20230101 --end-date 20241231
 
-Select (--select): requires --flight-dir and exactly one platform (--platform S1 or NISAR or ALOS2). Without --flight-dir it exits with a user error and prints no selection. asc or desc prints that pass; both, asc,desc, or desc,asc prints one orbit per pass. Prints asc_relorbit, asc_label, asc_nimages, desc_relorbit, desc_label, desc_nimages to stdout (progress to stderr). asc_nimages and desc_nimages are the table count: acquisition dates whose footprint fully covers the AOI. Sentinel-1 also prints asc_nbursts and desc_nbursts (distinct bursts on that orbit that cover the AOI). ALOS-2 also prints asc_frame and desc_frame (the first frame that covers the AOI, or a comma list of all frames that touch it when none does). In bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_label, $asc_nimages, $asc_nbursts. For Sentinel-1, the requested pass picks the orbit with the most dates whose footprint fully covers the AOI (then edge margin, then incidence); NISAR the orbit whose footprints cover most of the AOI (then most images, then incidence); ALOS-2 max incidence.
+Select (--select): requires --flight-dir and exactly one platform (--platform S1 or NISAR or ALOS2). Without --flight-dir it exits with a user error and prints no selection. asc or desc prints that pass; both, asc,desc, or desc,asc prints one orbit per pass. Prints asc_relorbit, asc_label, asc_nimages, desc_relorbit, desc_label, desc_nimages to stdout (progress to stderr). asc_nimages and desc_nimages are the table count: acquisition dates whose footprint fully covers the AOI. Sentinel-1 also prints asc_nbursts and desc_nbursts (distinct bursts on that orbit that cover the AOI). ALOS-2 also prints asc_frame and desc_frame (the first frame that covers the AOI, or a comma list of all frames that touch it when none does). In bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_label, $asc_nimages, $asc_nbursts. For Sentinel-1, the requested pass picks the orbit with the most dates whose footprint fully covers the AOI (then edge margin, then incidence); NISAR the largest AOI coverage rounded to a whole percent (then most images, then incidence); ALOS-2 max incidence.
 
 Notes:
   NISAR RSLC data availability depends on mission phase.
@@ -1610,7 +1610,7 @@ def create_parser() -> argparse.ArgumentParser:
                         help='Print parseable key=value lines for the best orbit. Requires --flight-dir and exactly one --platform (e.g. S1). '
                              'Sentinel-1: most full-AOI dates, then edge margin, then incidence. '
                              'Prints asc_nimages and desc_nimages. Sentinel-1 also prints asc_nbursts and desc_nbursts, ALOS-2 asc_frame and desc_frame. '
-                             'NISAR/ALOS-2: max incidence. '
+                             'NISAR: largest AOI coverage rounded to a whole percent, then most images, then incidence. ALOS-2: max incidence. '
                              'Bash: eval $(get_sar_coverage.py AOI --platform S1 --flight-dir asc --select); then use $asc_relorbit, $asc_nimages, $asc_nbursts.')
     return parser
 
