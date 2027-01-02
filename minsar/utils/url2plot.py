@@ -163,6 +163,13 @@ def build_commands(params):
         "--contour", "3",
         "--lalo", f"{fmt.format(params['point_lat'])}", f"{fmt.format(params['point_lon'])}",
     ])
+    # PlotData sorts two lat:lon corners, so it cannot wrap a single subset.
+    if min_lon < -180 or max_lon > 180:
+        print("Map crosses the dateline. Leaving the PlotData view uncropped.", file=sys.stderr)
+    elif fmt.format(min_lat) == fmt.format(max_lat) or fmt.format(min_lon) == fmt.format(max_lon):
+        print("Map bounds collapse at three decimals. Leaving the PlotData view uncropped.", file=sys.stderr)
+    else:
+        plot_data_cmd_parts.append(f"--subset={min_lat:.3f}:{min_lon:.3f},{max_lat:.3f}:{max_lon:.3f}")
     if ref_lat is not None and ref_lon is not None:
         plot_data_cmd_parts.extend([f"--ref-lalo {fmt.format(ref_lat)} {fmt.format(ref_lon)}"])
 
