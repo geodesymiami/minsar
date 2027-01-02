@@ -1055,6 +1055,20 @@ def remove_ssh_warning_message_from_error_file(run_file):
 ##########################################################################
 ##########################################################################
 
+def remove_download_retry_lines_from_error_files(run_file):
+    """Removes the retry messages of the ERA5 download from *.e files (a download that fails for good raises a Traceback)"""
+
+    for item in natsorted(glob.glob(run_file + '*.e*')):
+        with open(item, 'r') as f:
+            lines = f.readlines()
+        new_lines = [line for line in lines if not line.startswith(('Recovering from HTTP error', 'Recovering from connection error'))]
+        if len(new_lines) != len(lines):
+            with open(item, 'w') as f:
+                f.writelines(new_lines)
+
+##########################################################################
+##########################################################################
+
 def remove_timeout_error_files(run_file):
     """Removes error files from timed out jobs """
 
