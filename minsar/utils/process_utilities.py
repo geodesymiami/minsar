@@ -446,9 +446,20 @@ def create_or_update_template(inps_dict):
 #########################################################################
 
 
+def _downloaded_burst_dir(work_dir):
+    """Return work_dir/BURST if it has data and SLC has no products (same rule as minsarApp.bash), else an empty string."""
+    slc_dir = os.path.join(work_dir, "SLC")
+    if glob.glob(os.path.join(slc_dir, "*.zip")) or glob.glob(os.path.join(slc_dir, "*.SAFE")):
+        return ""
+    burst_dir = os.path.join(work_dir, "BURST")
+    return burst_dir if glob.glob(os.path.join(burst_dir, "*")) else ""
+
+
 def _point_default_slc_dir_at_burst_download(inps):
     """Use BURST as the ISCE SLC directory when bursts were downloaded there and slcDir is still the SLC default."""
     download_dir = os.environ.get("MINSAR_DOWNLOAD_DIR", "").strip()
+    if not download_dir and inps.prefix == "tops":
+        download_dir = _downloaded_burst_dir(inps.work_dir)
     if not download_dir or os.path.basename(os.path.normpath(download_dir)) != "BURST":
         return
     slc_key = inps.prefix + "Stack.slcDir"

@@ -34,6 +34,15 @@ def write_memory_units_file(inps, job_obj):
     print('memory units:', memory_units.write_memory_units(inps.work_dir, entries))
 
 
+def exit_if_no_safe_files(slc_dir):
+    """Exit if slc_dir (a directory, or a file listing SAFE files) has no Sentinel-1 products for stackSentinel.py."""
+    if os.path.isfile(slc_dir):
+        return
+    if not any(glob.glob(os.path.join(slc_dir, 'S1*_IW_SLC*' + suffix)) for suffix in ('zip', 'SAFE')):
+        print(f"No SAFE files found in {os.path.abspath(slc_dir)}", file=sys.stderr)
+        sys.exit(1)
+
+
 def main(iargs=None):
     inps = putils.cmd_line_parse(iargs, script='create_runfiles')
 
@@ -77,6 +86,10 @@ def main(iargs=None):
     if inps.print_stack_options:
         print(stack_options_signature(inps.Stack_template))
         return None
+
+    # before run_files and configs are removed
+    if inps.prefix == 'tops':
+        exit_if_no_safe_files(inps.template['topsStack.slcDir'])
 
     # make run file:
     run_files_dirname = "run_files"
