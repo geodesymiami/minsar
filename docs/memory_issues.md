@@ -173,6 +173,13 @@ Walltime of single-node `minsarApp.job` (`--start miaplpy`, 1 node of skx-dev, 2
 | MendoBlueSlidesAlos2D169 (2026-12-28) | MiaplPy step 9 | `TIMEOUT` at 2 h (3885260) |
 | MendoN1Alos2D169 (2026-12-28) | MiaplPy step 9 | `TIMEOUT` at 2 h (3885263) |
 
+Walltime of single-node `minsarApp.job`, full run from the download (1 node of pvc, 8 h):
+
+| Dataset | Step reached | Result |
+|---|---|---|
+| LaPazSouthSenA76, 443 dates, 1637 x 4938 (2026-12-31) | MiaplPy step 9, 363 phase-linking patches done | `TIMEOUT` at 8 h (3900136), batch MaxRSS 62 GB. The resubmission from step 9 (3901991) needed 6:13 h for step 9 alone, peak 16 GB |
+| LaPazSouthSenD54, 1635 x 4382 (2026-12-31) | MiaplPy step 9, 330 phase-linking patches done | `TIMEOUT` at 8 h (3900259), batch MaxRSS 53 GB. The resubmission from step 9 (3902482) completed in 3:15 h |
+
 ## Out-of-memory signatures
 
 - Python `MemoryError`, or numpy `failed to map segment from shared object`: task exits 1.
