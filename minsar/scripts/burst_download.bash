@@ -326,15 +326,14 @@ fi
 # 3c. Drop dates with degraded burst synchronisation (MPC disclaimer #273; window defined in remove_problem_data.py)
 dates_before_exclude="$dates"
 dates=$(python3 -c "
-import sys
+import csv, sys
 from minsar.scripts.remove_problem_data import _in_window, _timestamp_from_filename
 listing, iso_dates = sys.argv[1], sys.argv[2:]
 affected = set()
 with open(listing) as f:
-    for line in f:
-        fields = line.split(', ')
-        if len(fields) > 1 and line[:10] in iso_dates and _in_window(_timestamp_from_filename(fields[1])):
-            affected.add(line[:10])
+    for fields in csv.reader(f, skipinitialspace=True):
+        if len(fields) > 1 and fields[0][:10] in iso_dates and _in_window(_timestamp_from_filename(fields[1])):
+            affected.add(fields[0][:10])
 if affected:
     print('Excluded acquisitions (degraded burst synchronisation, MPC disclaimer #273): ' + ', '.join(sorted(affected)), file=sys.stderr)
 for d in iso_dates:
